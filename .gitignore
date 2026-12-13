@@ -26,3 +26,5 @@ compile_commands.json
 # サンプルのビルド成果物
 /examples/**/target/
 /examples/**/kirx.lock
+
+/tests/projects-dx/*/target/

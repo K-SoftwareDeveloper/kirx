@@ -1,0 +1,100 @@
+import dx.d3d12;
+import cpp "window.hpp";
+
+extern cpp {
+    d3d12.Window open_window();
+    void wait_for_close(d3d12.Window window);
+}
+
+void check(i32 hr) {
+    if (hr < 0) {
+        Result<void, string> failure = Err("HRESULT {hr}");
+        failure.expect("D3D12");
+    }
+}
+
+void main() {
+    auto window = open_window();
+    auto factory = d3d12.Factory{};
+    auto adapter = d3d12.Adapter{};
+    auto device = d3d12.Device{};
+    auto queue = d3d12.Queue{};
+    auto chain = d3d12.SwapChain{};
+    auto swap = d3d12.SwapChain3{};
+    check(d3d12.CreateFactory(0, ref factory));
+    check(d3d12.EnumAdapters1(factory, 0, ref adapter));
+    check(d3d12.CreateDevice(adapter, d3d12.D3D_FEATURE_LEVEL_11_0, ref device));
+    auto direct = d3d12.D3D12_COMMAND_LIST_TYPE_DIRECT;
+    check(d3d12.CreateCommandQueue(device, d3d12.QueueDesc{Type: direct}, ref queue));
+    auto format = d3d12.DXGI_FORMAT_R8G8B8A8_UNORM;
+    auto desc = d3d12.SwapDesc{
+        Width: 800, Height: 600, Format: format, SampleDesc: d3d12.SampleDesc{Count: 1},
+        BufferUsage: d3d12.DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2,
+        SwapEffect: d3d12.DXGI_SWAP_EFFECT_FLIP_DISCARD
+    };
+    check(d3d12.CreateSwapChainForHwnd(factory, queue, window, desc, ref chain));
+    check(d3d12.QueryInterface(chain, d3d12.SwapChain3IID(), ref swap));
+
+    auto buffer = d3d12.Resource{};
+    auto heap = d3d12.Heap{};
+    check(d3d12.GetBuffer(swap, d3d12.GetCurrentBackBufferIndex(swap), ref buffer));
+    auto heapDesc = d3d12.HeapDesc{Type: d3d12.D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: 1};
+    check(d3d12.CreateDescriptorHeap(device, heapDesc, ref heap));
+    auto rtv = d3d12.GetCPUDescriptorHandleForHeapStart(heap);
+    d3d12.CreateRenderTargetView(device, buffer, rtv);
+
+    auto vs = d3d12.Blob{};
+    auto ps = d3d12.Blob{};
+    auto signature = d3d12.Blob{};
+    auto root = d3d12.Root{};
+    auto pipeline = d3d12.Pipeline{};
+    check(d3d12.Compile("float4 vs(uint i:SV_VertexID):SV_Position \{ float2 p[3]=\{float2(0,.8),float2(.7,-.7),float2(-.7,-.7)\}; return float4(p[i],0,1); \}", "vs", "vs_5_0", ref vs));
+    check(d3d12.Compile("float4 ps(float4 p:SV_Position):SV_Target \{ return float4(p.x/800,p.y/600,.9,1); \}", "ps", "ps_5_0", ref ps));
+    check(d3d12.SerializeEmptyRootSignature(0, ref signature));
+    check(d3d12.CreateRootSignature(device, signature, ref root));
+    auto state = d3d12.DefaultPipeline(root, vs, ps, format);
+    check(d3d12.CreateGraphicsPipelineState(device, state, ref pipeline));
+
+    auto allocator = d3d12.Allocator{};
+    auto commands = d3d12.Commands{};
+    auto fence = d3d12.Fence{};
+    check(d3d12.CreateFence(device, 0, ref fence));
+    check(d3d12.CreateCommandAllocator(device, direct, ref allocator));
+    check(d3d12.CreateCommandList(device, direct, allocator, pipeline, ref commands));
+    auto present = d3d12.D3D12_RESOURCE_STATE_PRESENT;
+    auto target = d3d12.D3D12_RESOURCE_STATE_RENDER_TARGET;
+    d3d12.Transition(commands, buffer, present, target);
+    d3d12.SetGraphicsRootSignature(commands, root);
+    d3d12.RSSetViewports(commands, d3d12.Viewport{Width: 800.0, Height: 600.0, MaxDepth: 1.0});
+    d3d12.RSSetScissorRects(commands, d3d12.Rect{right: 800, bottom: 600});
+    d3d12.OMSetRenderTargets(commands, rtv);
+    d3d12.ClearRenderTargetView(commands, rtv, 0.03, 0.04, 0.08, 1.0);
+    d3d12.IASetPrimitiveTopology(commands, d3d12.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    d3d12.DrawInstanced(commands, 3, 1, 0, 0);
+    d3d12.Transition(commands, buffer, target, present);
+    check(d3d12.Close(commands));
+    d3d12.ExecuteCommandLists(queue, commands);
+    check(d3d12.Present(swap, 1, 0));
+    auto event = d3d12.NewEvent();
+    check(d3d12.Signal(queue, fence, 1));
+    check(d3d12.SetEventOnCompletion(fence, 1, event));
+    if (d3d12.Wait(event) != 0u32) { check(-1); }
+    d3d12.DestroyEvent(event);
+    wait_for_close(window);
+    auto remaining_fence = d3d12.Release(ref fence);
+    auto remaining_commands = d3d12.Release(ref commands);
+    auto remaining_allocator = d3d12.Release(ref allocator);
+    auto remaining_pipeline = d3d12.Release(ref pipeline);
+    auto remaining_root = d3d12.Release(ref root);
+    auto remaining_signature = d3d12.Release(ref signature);
+    auto remaining_ps = d3d12.Release(ref ps);
+    auto remaining_vs = d3d12.Release(ref vs);
+    auto remaining_heap = d3d12.Release(ref heap);
+    auto remaining_buffer = d3d12.Release(ref buffer);
+    auto remaining_swap = d3d12.Release(ref swap);
+    auto remaining_chain = d3d12.Release(ref chain);
+    auto remaining_queue = d3d12.Release(ref queue);
+    auto remaining_device = d3d12.Release(ref device);
+    auto remaining_adapter = d3d12.Release(ref adapter);
+    auto remaining_factory = d3d12.Release(ref factory);
+}

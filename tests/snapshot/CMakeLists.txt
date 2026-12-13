@@ -208,3 +208,15 @@ get_property(kirx_tests DIRECTORY PROPERTY TESTS)
 if(kirx_tests)
     set_property(TEST ${kirx_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION "KIRX_LANG=set:ja")
 endif()
+
+if(WIN32)
+    add_test(NAME project-dx/com
+        COMMAND kirx_snapshot_runner $<TARGET_FILE:kirx> ${PROJECT_SOURCE_DIR}/tests/projects-dx/com)
+    add_test(NAME example-dx/triangle
+        COMMAND ${CMAKE_COMMAND}
+            -DKIRX=$<TARGET_FILE:kirx>
+            -DPROJECT=${PROJECT_SOURCE_DIR}/examples/dx12_triangle
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/example-dx-triangle
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/build_example.cmake)
+    set_tests_properties(project-dx/com example-dx/triangle PROPERTIES LABELS dx TIMEOUT 300)
+endif()

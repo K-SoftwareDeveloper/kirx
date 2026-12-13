@@ -1,0 +1,116 @@
+import cpp "kirx_dx.hpp";
+
+extern cpp {
+    public const u32 D3D_FEATURE_LEVEL_11_0;
+    public const u32 D3D12_COMMAND_LIST_TYPE_DIRECT;
+    public const u32 DXGI_FORMAT_R8G8B8A8_UNORM;
+    public const u32 DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    public const u32 DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    public const u32 D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    public const u32 D3D12_RESOURCE_STATE_PRESENT;
+    public const u32 D3D12_RESOURCE_STATE_RENDER_TARGET;
+    public const u32 D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+    public const u32 D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+}
+
+extern cpp "kirx_dx" {
+    public struct Factory {}
+    public u32 AddRef(Factory obj);
+    public u32 Release(ref Factory obj);
+    public struct Adapter {}
+    public u32 AddRef(Adapter obj);
+    public u32 Release(ref Adapter obj);
+    public struct Device {}
+    public u32 AddRef(Device obj);
+    public u32 Release(ref Device obj);
+    public struct Queue {}
+    public u32 AddRef(Queue obj);
+    public u32 Release(ref Queue obj);
+    public struct SwapChain {}
+    public u32 AddRef(SwapChain obj);
+    public u32 Release(ref SwapChain obj);
+    public struct SwapChain3 {}
+    public u32 AddRef(SwapChain3 obj);
+    public u32 Release(ref SwapChain3 obj);
+    public struct Allocator {}
+    public u32 AddRef(Allocator obj);
+    public u32 Release(ref Allocator obj);
+    public struct Commands {}
+    public u32 AddRef(Commands obj);
+    public u32 Release(ref Commands obj);
+    public struct Fence {}
+    public u32 AddRef(Fence obj);
+    public u32 Release(ref Fence obj);
+    public struct Heap {}
+    public u32 AddRef(Heap obj);
+    public u32 Release(ref Heap obj);
+    public struct Resource {}
+    public u32 AddRef(Resource obj);
+    public u32 Release(ref Resource obj);
+    public struct Root {}
+    public u32 AddRef(Root obj);
+    public u32 Release(ref Root obj);
+    public struct Pipeline {}
+    public u32 AddRef(Pipeline obj);
+    public u32 Release(ref Pipeline obj);
+    public struct Blob {}
+    public u32 AddRef(Blob obj);
+    public u32 Release(ref Blob obj);
+    public struct Guid {}
+    public struct Window {}
+    public struct Event {}
+    public struct CpuHandle {}
+    public struct PipelineDesc { u32 SampleMask; u32 NumRenderTargets; }
+    public struct SampleDesc { u32 Count; u32 Quality; }
+    public struct QueueDesc { u32 Type; i32 Priority; u32 Flags; u32 NodeMask; }
+    public struct HeapDesc { u32 Type; u32 NumDescriptors; u32 Flags; u32 NodeMask; }
+    public struct SwapDesc {
+        u32 Width;
+        u32 Height;
+        u32 Format;
+        SampleDesc SampleDesc;
+        u32 BufferUsage;
+        u32 BufferCount;
+        u32 SwapEffect;
+        u32 Flags;
+    }
+    public struct Viewport { f32 TopLeftX; f32 TopLeftY; f32 Width; f32 Height; f32 MinDepth; f32 MaxDepth; }
+    public struct Rect { i32 left; i32 top; i32 right; i32 bottom; }
+
+    public Guid SwapChain3IID();
+    public i32 QueryInterface(SwapChain chain, Guid iid, ref SwapChain3 output);
+    public i32 CreateFactory(u32 flags, ref Factory output);
+    public i32 EnumAdapters1(Factory factory, u32 index, ref Adapter output);
+    public i32 CreateDevice(Adapter adapter, u32 level, ref Device output);
+    public i32 CreateCommandQueue(Device device, QueueDesc desc, ref Queue output);
+    public i32 CreateSwapChainForHwnd(Factory factory, Queue queue, Window window, SwapDesc desc, ref SwapChain output);
+    public u32 GetCurrentBackBufferIndex(SwapChain3 chain);
+    public i32 GetBuffer(SwapChain3 chain, u32 index, ref Resource output);
+    public i32 Present(SwapChain3 chain, u32 interval, u32 flags);
+    public i32 CreateDescriptorHeap(Device device, HeapDesc desc, ref Heap output);
+    public CpuHandle GetCPUDescriptorHandleForHeapStart(Heap heap);
+    public void CreateRenderTargetView(Device device, Resource resource, CpuHandle handle);
+    public i32 CreateCommandAllocator(Device device, u32 kind, ref Allocator output);
+    public i32 CreateCommandList(Device device, u32 kind, Allocator allocator, Pipeline pipeline, ref Commands output);
+    public i32 Close(Commands commands);
+    public void ExecuteCommandLists(Queue queue, Commands commands);
+    public void Transition(Commands commands, Resource resource, u32 before, u32 after);
+    public i32 CreateFence(Device device, u64 initial, ref Fence output);
+    public i32 Signal(Queue queue, Fence fence, u64 value);
+    public i32 SetEventOnCompletion(Fence fence, u64 value, Event event);
+    public Event NewEvent();
+    public u32 Wait(Event event);
+    public void DestroyEvent(Event event);
+    public i32 SerializeEmptyRootSignature(u32 flags, ref Blob output);
+    public i32 CreateRootSignature(Device device, Blob blob, ref Root output);
+    public i32 Compile(string source, string entry, string target, ref Blob output);
+    public PipelineDesc DefaultPipeline(Root root, Blob vs, Blob ps, u32 format);
+    public i32 CreateGraphicsPipelineState(Device device, PipelineDesc desc, ref Pipeline output);
+    public void SetGraphicsRootSignature(Commands commands, Root root);
+    public void RSSetViewports(Commands commands, Viewport viewport);
+    public void RSSetScissorRects(Commands commands, Rect rect);
+    public void OMSetRenderTargets(Commands commands, CpuHandle handle);
+    public void ClearRenderTargetView(Commands commands, CpuHandle handle, f32 red, f32 green, f32 blue, f32 alpha);
+    public void IASetPrimitiveTopology(Commands commands, u32 kind);
+    public void DrawInstanced(Commands commands, u32 vertices, u32 instances, u32 start, u32 first);
+}

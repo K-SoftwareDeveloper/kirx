@@ -1,0 +1,17 @@
+import dx.d3d12;
+
+i32 main() {
+    auto factory = d3d12.Factory{};
+    if (d3d12.CreateFactory(0, ref factory) < 0) {
+        return 1;
+    }
+    auto alias = factory;
+    auto count = d3d12.AddRef(alias);
+    auto after = d3d12.Release(ref alias);
+    auto remaining = d3d12.Release(ref factory);
+    if (count < 2u32 || after == 0u32) {
+        return 2;
+    }
+    println("DXGI factory"); // expect: DXGI factory
+    return 0;
+}

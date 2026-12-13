@@ -26,6 +26,8 @@ if(CMAKE_HOST_WIN32)
     set(exe ".exe")
 endif()
 foreach(file bin/kirx${exe} share/kirx/runtime/include/kirx/runtime.hpp
+             share/kirx/lib/dx/kirx.toml share/kirx/lib/dx/src/d3d12.kirx
+             share/kirx/lib/dx/src/kirx_dx.hpp
              share/kirx/lib/gfx/kirx.toml share/kirx/lib/gfx/src/glfw.kirx
              share/kirx/lib/gfx/src/vulkan.kirx share/kirx/lib/gfx/src/raw/vk.kirx
              share/kirx/lib/gfx/src/gfx_glfw.h share/kirx/lib/gfx/src/gfx_vulkan_loader.h
