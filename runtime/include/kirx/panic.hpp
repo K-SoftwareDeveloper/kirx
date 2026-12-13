@@ -19,6 +19,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <source_location>
 #include <string_view>
@@ -38,18 +39,17 @@ inline void write_stderr(std::string_view text) noexcept {
 
 // message を表示してプログラムを止める。戻ってこない。
 [[noreturn]] inline void
-panic(std::string_view message,
-      const std::source_location location = std::source_location::current()) noexcept {
+panic_at(std::string_view message, std::string_view path, std::uint_least32_t number) noexcept {
     std::fflush(stdout);
 
     detail::write_stderr("panic: ");
     detail::write_stderr(message);
     detail::write_stderr("\n  --> ");
-    detail::write_stderr(location.file_name());
+    detail::write_stderr(path);
     detail::write_stderr(":");
     std::array<char, 16> line{};
     const char* const end =
-        std::to_chars(line.data(), line.data() + line.size(), location.line()).ptr;
+        std::to_chars(line.data(), line.data() + line.size(), number).ptr;
     detail::write_stderr(
         std::string_view{line.data(), static_cast<std::size_t>(end - line.data())});
     detail::write_stderr("\n");
@@ -60,6 +60,12 @@ panic(std::string_view message,
         std::abort();
     }
     std::_Exit(kPanicExitCode);
+}
+
+[[noreturn]] inline void
+panic(std::string_view message,
+      const std::source_location location = std::source_location::current()) noexcept {
+    panic_at(message, location.file_name(), location.line());
 }
 
 // 到達しないはずの場所（意味解析で到達しないと確かめた、関数の終わりなど）に置く。

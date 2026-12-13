@@ -404,13 +404,13 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
     if (!program->analysis || diagnostics.has_errors()) {
         return kFailure;
     }
-    const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis));
+    const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis), sources);
     if (!ir) {
         std::println(stderr, "Unsupported LLVM input: use scalar functions and supported expressions");
         return kFailure;
     }
     if (binary.empty()) {
-        std::print("{}", *ir);
+        std::print("{}", ir->ir);
         return 0;
     }
     auto temp = make_work_dir();
@@ -418,12 +418,23 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
         return temp.error();
     }
     const auto path = temp->path() / "program.ll";
-    if (auto written = write_file(path, *ir); !written) {
+    if (auto written = write_file(path, ir->ir); !written) {
         print_diagnostic(written.error(), sources);
         return kFailure;
     }
-    const auto result = kirx::driver::run_command(
-        {"clang", "-O2", path.string(), "-o", binary.string()}, kirx::driver::compiler_env());
+    std::vector<std::string> command{"clang", "-O2", path.string(), "-o", binary.string()};
+    if (ir->runtime) {
+        const auto toolchain = kirx::driver::find_toolchain();
+        if (!toolchain) {
+            print_diagnostic(toolchain.error(), sources);
+            return kFailure;
+        }
+        const auto& include = toolchain->runtime_include;
+        command.front() = "clang++";
+        command.insert(command.end(), {"-std=c++23", "-I" + include.string(),
+                                       (include.parent_path() / "llvm_support.cpp").string()});
+    }
+    const auto result = kirx::driver::run_command(command, kirx::driver::compiler_env());
     if (!result || result->status != 0) {
         std::println(stderr, "LLVM build failed (clang): {}",
                      result ? result->output : result.error());
