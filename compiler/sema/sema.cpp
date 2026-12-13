@@ -577,6 +577,9 @@ std::string Analysis::cpp_name(const ast::Decl& decl) {
         name = st->name().name;
     }
     const ast::ExternCpp* info = decl.extern_cpp();
+    if (info && !info->specialization.empty()) {
+        name = info->specialization;
+    }
     const auto* fn = ast::dyn_cast<ast::FunctionDecl>(&decl);
     if (fn != nullptr && fn->is_constant() && (info == nullptr || info->ns.empty())) {
         return std::string{name}; // C のマクロのこともあるので、`::` を付けない

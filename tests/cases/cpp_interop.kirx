@@ -1,9 +1,17 @@
 // C++ との連携（docs/spec.md §9）。C++ の宣言を `extern cpp` に書いて使う
 import cpp "<cmath>";
+import cpp "<vector>";
+import cpp "<algorithm>";
 import cpp "<string>";
 import cpp "cpp_interop.hpp";
 
 extern cpp "std" {
+    "max<int>" i32 larger(i32 a, i32 b);
+    "vector<int>" struct IntVector {
+        IntVector();
+        void push_back(i32 value);
+        i32 back() const;
+    }
     f64 sqrt(f64 x);
     i32 stoi(string s);
 }
@@ -43,6 +51,9 @@ struct Pair {
 i32 total(Pair p) => p.left.count + p.right.count;
 
 void main() {
+    auto vector = IntVector();
+    vector.push_back(larger(21, 42));
+    println(vector.back()); // expect: 42
     // C++ の関数（std の関数も）
     println(sqrt(16.0));                    // expect: 4.0
     println(stoi("41") + 1);                // expect: 42
