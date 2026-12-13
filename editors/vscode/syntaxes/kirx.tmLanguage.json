@@ -258,7 +258,7 @@
       "patterns": [
         {
           "name": "keyword.control.kirx",
-          "match": "\\b(if|else|for|while|match|case|default|break|continue|return|defer|in|panic)\\b"
+          "match": "\\b(if|else|for|while|match|case|default|break|continue|return|defer|in|panic|async|await)\\b"
         },
         {
           "name": "storage.type.kirx",

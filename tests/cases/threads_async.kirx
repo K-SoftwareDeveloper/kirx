@@ -3,6 +3,10 @@ import std.thread;
 void main() {
     Channel<int> gate = Channel<int>();
     thread.scope((scope) {
+        auto answer = async scope { return 40; };
+        println(await answer + 2); // expect: 42
+        auto empty = async scope {};
+        await empty;
         auto task = scope.async(() => gate.receive() ?? 0);
         println(task.ready());     // expect: false
         auto sender = scope.async(() { gate.send(42); });
