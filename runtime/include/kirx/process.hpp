@@ -48,7 +48,7 @@ using Outcome = std::expected<T, std::error_code>;
 template <class Handle, class Read, class Wait>
 Outcome<Output> collect(Handle output, Handle errors, Read read, Wait wait) {
     Outcome<Bytes> stderr_bytes;
-    std::jthread stderr_reader([&] { stderr_bytes = read(std::move(errors)); });
+    std::thread stderr_reader([&] { stderr_bytes = read(std::move(errors)); });
     auto stdout_bytes = read(std::move(output));
     stderr_reader.join();
     auto status = wait();
