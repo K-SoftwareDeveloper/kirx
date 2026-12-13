@@ -633,6 +633,8 @@ enum class Builtin : std::uint8_t {
     // `thread.scope(f)`: 引数は f。型は f の戻り値の型。
     ThreadScope,
     // `s.spawn(f)` / `h.join()`
+    ScopeAsync,
+    HandleAwait,
     ScopeSpawn,
     HandleThen,
     HandleJoin,

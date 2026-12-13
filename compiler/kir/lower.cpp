@@ -1571,12 +1571,17 @@ private:
                     analysis_.builtin_member_of(*member)) {
                 const auto args = expr.args();
                 Expr* object = chain ? chain_value(*member, *chain) : nullptr;
+                auto operation = kir_builtin(*builtin);
+                if (operation == Builtin::ListSort && !args.empty()) {
+                    operation = Builtin::ListSortBy;
+                } else if (operation == Builtin::ScopeSpawn && member->member().name == "async") {
+                    operation = Builtin::ScopeAsync;
+                } else if (operation == Builtin::HandleJoin && member->member().name == "await") {
+                    operation = Builtin::HandleAwait;
+                }
                 return finish_chain(
                     expr.span(), type_of(expr), chain,
-                    make<BuiltinCallExpr>(expr.span(), inner_type,
-                                          *builtin == sema::BuiltinMember::ListSort && !args.empty()
-                                              ? Builtin::ListSortBy
-                                              : kir_builtin(*builtin),
+                    make<BuiltinCallExpr>(expr.span(), inner_type, operation,
                                           builtin_args(*member, *builtin,
                                                        std::span<const ast::Expr* const>{args},
                                                        object)));
