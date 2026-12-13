@@ -27,6 +27,9 @@ struct Emitter {
     std::unordered_map<const sema::Struct*, const Struct*> records;
 
     std::string ir_type(Type type) {
+        if (type.is_list()) {
+            return ir_type(type.element()).empty() ? std::string{} : "ptr";
+        }
         if (type.is_char()) {
             return "i32";
         }
@@ -35,7 +38,7 @@ struct Emitter {
         }
         if (type.is_array()) {
             auto item = ir_type(type.element());
-            if (item.empty()) {
+            if (type.element().is_list() || item.empty()) {
                 return {};
             }
             return std::format("[{} x {}]", type.array_size(), item);
@@ -43,6 +46,9 @@ struct Emitter {
         if (type.is_tuple() || type.is_struct()) {
             std::string fields;
             auto append = [&](Type field) {
+                if (field.is_list()) {
+                    return false;
+                }
                 auto item = ir_type(field);
                 if (item.empty()) {
                     return false;
@@ -289,6 +295,24 @@ struct Emitter {
         const auto to = e.type();
         const auto src = ir_type(from);
         const auto dst = ir_type(to);
+        if (from.is_char() && to.is_integer()) {
+            auto value = expression(*e.operand());
+            if (value.empty() || dst == "i32") {
+                return value;
+            }
+            return instruction(
+                std::format("{} i32 {} to {}", to.bit_width() < 32 ? "trunc" : "zext", value, dst));
+        }
+        if (from.is_integer() && to.is_char()) {
+            auto value = expression(*e.operand());
+            if (value.empty()) {
+                return {};
+            }
+            runtime = true;
+            declarations.insert("declare i32 @kirx_char(i64, ptr, i32)\n");
+            return instruction(std::format("call i32 @kirx_char(i64 {}, {})", offset64(from, value),
+                                           location(e.span())));
+        }
         if (src.empty() || !from.is_numeric() || !to.is_numeric()) {
             return {};
         }
@@ -360,9 +384,130 @@ struct Emitter {
             "{} {} {} to i64", type.is_signed_integer() ? "sext" : "zext", ir_type(type), value));
     }
 
+    std::string location(source::Span span) {
+        const auto& file = sources.file(span.file);
+        return std::format("ptr {}, i32 {}", literal(file.path()),
+                           file.line_column(span.begin).line);
+    }
+
+    std::string size_of(Type type) {
+        return "i64 ptrtoint (ptr getelementptr (" + ir_type(type) + ", ptr null, i32 1) to i64)";
+    }
+
+    std::string scratch(const std::string& type) {
+        auto slot = std::format("%tmp{}", next++);
+        allocations += "  " + slot + " = alloca " + type + "\n";
+        return slot;
+    }
+
+    void list_push(const std::string& slot, Type item, const std::string& value) {
+        runtime = true;
+        declarations.insert("declare ptr @kirx_list_push(ptr, i64, i32)\n");
+        auto dest = instruction(std::format("call ptr @kirx_list_push(ptr {}, {}, i32 {})", slot,
+                                            size_of(item), item.is_list() ? 1 : 0));
+        write_value(ir_type(item), dest, value);
+    }
+
+    std::string list_literal(const ListLiteralExpr& list) {
+        auto slot = scratch("ptr");
+        write_value("ptr", slot, "null");
+        for (auto* element : list.elements()) {
+            auto value = expression(*element);
+            if (value.empty()) {
+                return {};
+            }
+            list_push(slot, list.type().element(), value);
+        }
+        return instruction("load ptr, ptr " + slot);
+    }
+
+    std::string list_length(const std::string& list) {
+        declarations.insert("declare i32 @kirx_list_len(ptr)\n");
+        return instruction("call i32 @kirx_list_len(ptr " + list + ")");
+    }
+
+    std::string list_contains(const std::string& list, Type item, const std::string& needle) {
+        if (!item.is_numeric() && !item.is_bool() && !item.is_char() && !item.is_string()) {
+            return {};
+        }
+        declarations.insert("declare ptr @kirx_list_item(ptr, i32)\n");
+        auto length = list_length(list);
+        auto id = std::to_string(next++);
+        jump("search" + id);
+        label("search" + id);
+        jump("check" + id);
+        label("check" + id);
+        auto index = instruction(
+            std::format("phi i32 [ 0, %search{} ], [ %next{}, %element{} ]", id, id, id));
+        auto more = instruction("icmp ult i32 " + index + ", " + length);
+        text += std::format("  br i1 {}, label %element{}, label %done{}\n", more, id, id);
+        label("element" + id);
+        auto ptr = instruction("call ptr @kirx_list_item(ptr " + list + ", i32 " + index + ")");
+        auto type = ir_type(item);
+        auto value = instruction("load " + type + ", ptr " + ptr);
+        std::string equal;
+        if (item.is_string()) {
+            declarations.insert("declare i32 @kirx_compare(ptr, ptr)\n");
+            auto cmp = instruction("call i32 @kirx_compare(ptr " + value + ", ptr " + needle + ")");
+            equal = instruction("icmp eq i32 " + cmp + ", 0");
+        } else {
+            equal = instruction(std::string(item.is_float() ? "fcmp oeq " : "icmp eq ") + type +
+                                " " + value + ", " + needle);
+        }
+        text +=
+            std::format("  %next{} = add i32 {}, 1\n  br i1 {}, label %done{}, label %check{}\n",
+                        id, index, equal, id, id);
+        label("done" + id);
+        return instruction(std::format("phi i1 [ false, %check{} ], [ true, %element{} ]", id, id));
+    }
+
+    std::string list_builtin(const BuiltinCallExpr& call) {
+        auto& object = *call.args().front();
+        auto item = object.type().element();
+        if (ir_type(item).empty()) {
+            return {};
+        }
+        runtime = true;
+        auto slot = address(object, true);
+        if (slot.empty()) {
+            return {};
+        }
+        switch (call.builtin()) {
+            case Builtin::ListPush: {
+                auto value = expression(*call.args()[1]);
+                if (value.empty()) {
+                    return {};
+                }
+                list_push(slot, item, value);
+                return "void";
+            }
+            case Builtin::ListClear:
+                write_value("ptr", slot, "null");
+                return "void";
+            case Builtin::ListPop: {
+                auto out = scratch(ir_type(item));
+                declarations.insert("declare void @kirx_list_pop(ptr, ptr, i64, ptr, i32)\n");
+                text += std::format("  call void @kirx_list_pop(ptr {}, ptr {}, {}, {})\n", slot,
+                                    out, size_of(item), location(call.span()));
+                return instruction("load " + ir_type(item) + ", ptr " + out);
+            }
+            case Builtin::ListLen:
+                return list_length(instruction("load ptr, ptr " + slot));
+            case Builtin::ListContains: {
+                auto needle = expression(*call.args()[1]);
+                if (needle.empty()) {
+                    return {};
+                }
+                return list_contains(instruction("load ptr, ptr " + slot), item, needle);
+            }
+            default:
+                return {};
+        }
+    }
+
     std::string indexed(const IndexExpr& access, bool temporary) {
         auto array = access.object()->type();
-        if (!array.is_array() || ir_type(array).empty()) {
+        if ((!array.is_array() && !array.is_list()) || ir_type(array).empty()) {
             return {};
         }
         auto base = address(*access.object(), temporary);
@@ -372,6 +517,14 @@ struct Emitter {
         }
         auto indexType = access.index()->type();
         auto index = offset64(indexType, value);
+        if (array.is_list()) {
+            runtime = true;
+            declarations.insert("declare ptr @kirx_list_at(ptr, i64, i32, i32, ptr, i32)\n");
+            return instruction(
+                std::format("call ptr @kirx_list_at(ptr {}, i64 {}, i32 {}, i32 {}, {})", base,
+                            index, indexType.is_signed_integer() ? 1 : 0,
+                            access.is_write() || !temporary ? 1 : 0, location(access.span())));
+        }
         // Unsigned comparison also rejects sign-extended negative indices.
         auto valid = instruction(std::format("icmp ult i64 {}, {}", index, array.array_size()));
         auto id = std::to_string(next++);
@@ -500,6 +653,32 @@ struct Emitter {
         if (e.kind() == ExprKind::BoolConst) {
             return cast<BoolConstExpr>(&e)->value() ? "true" : "false";
         }
+        if (e.kind() == ExprKind::BuiltinCall) {
+            auto& call = *cast<BuiltinCallExpr>(&e);
+            if (!call.args().empty() && call.args().front()->type().is_list()) {
+                return list_builtin(call);
+            }
+            if (call.builtin() == Builtin::StringChars) {
+                auto input = expression(*call.args()[0]);
+                if (input.empty()) {
+                    return {};
+                }
+                runtime = true;
+                declarations.insert("declare ptr @kirx_chars(ptr)\n");
+                return instruction("call ptr @kirx_chars(ptr " + input + ")");
+            }
+            if (call.builtin() == Builtin::StringSplit) {
+                auto input = expression(*call.args()[0]);
+                auto sep = expression(*call.args()[1]);
+                if (input.empty() || sep.empty()) {
+                    return {};
+                }
+                runtime = true;
+                declarations.insert("declare ptr @kirx_split(ptr, ptr, ptr, i32)\n");
+                return instruction(std::format("call ptr @kirx_split(ptr {}, ptr {}, {})", input,
+                                               sep, location(call.span())));
+            }
+        }
         const auto type = ir_type(e.type());
         if (type.empty() && !(e.type().is_void() &&
                               (e.kind() == ExprKind::Call || e.kind() == ExprKind::MethodCall))) {
@@ -533,6 +712,9 @@ struct Emitter {
                 operand);
         }
         if (e.kind() == ExprKind::StructLiteral || e.kind() == ExprKind::ListLiteral) {
+            if (e.type().is_list()) {
+                return list_literal(*cast<ListLiteralExpr>(&e));
+            }
             return aggregate(e, type);
         }
         if (e.kind() == ExprKind::BuiltinCall) {
@@ -583,7 +765,13 @@ struct Emitter {
             if (slot.empty()) {
                 return {};
             }
-            return instruction("load " + type + ", ptr " + slot);
+            auto loaded = instruction("load " + type + ", ptr " + slot);
+            if (e.type().is_list()) {
+                runtime = true;
+                declarations.insert("declare void @kirx_list_share(ptr)\n");
+                text += "  call void @kirx_list_share(ptr " + loaded + ")\n";
+            }
+            return loaded;
         }
         if (e.kind() == ExprKind::CompoundAssign) {
             const auto* update = cast<CompoundAssignExpr>(&e);
@@ -674,8 +862,8 @@ struct Emitter {
             return {};
         }
         const auto& op = *cast<BinaryExpr>(&e);
-        if (op.lhs()->type().is_array() || op.lhs()->type().is_tuple() ||
-            op.lhs()->type().is_struct()) {
+        if (op.lhs()->type().is_list() || op.lhs()->type().is_array() ||
+            op.lhs()->type().is_tuple() || op.lhs()->type().is_struct()) {
             return {};
         }
         const auto lhs = expression(*op.lhs());
@@ -898,7 +1086,7 @@ struct Emitter {
                 case StmtKind::Expr: {
                     const auto* expr = cast<ExprStmt>(stmt)->expr();
                     if (expr->kind() == ExprKind::BuiltinCall) {
-                        if (!print(*cast<BuiltinCallExpr>(expr))) {
+                        if (!print(*cast<BuiltinCallExpr>(expr)) && expression(*expr).empty()) {
                             return false;
                         }
                     } else if (expression(*expr).empty()) {

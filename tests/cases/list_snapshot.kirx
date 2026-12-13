@@ -1,0 +1,40 @@
+// Copy-on-write through nested indices, methods and ref arguments.
+struct Counter {
+    int value;
+    void bump() { value++; }
+}
+
+void append(ref List<List<int>> row) { row[0].push(3); }
+
+void main() {
+    List<List<int>> grid = [[1, 2], [4]];
+    auto before = grid;
+    append(ref grid);
+    grid[1][0]++;
+    println(before[0].len); // expect: 2
+    println(before[1][0]); // expect: 4
+    println(grid[0].pop()); // expect: 3
+    println(grid[1][0]); // expect: 5
+
+    List<Counter> counters = [Counter{1}];
+    auto snapshot = counters;
+    counters[0].bump();
+    println(snapshot[0].value); // expect: 1
+    println(counters[0].value); // expect: 2
+
+    auto parts = "あ,,う,".split(",");
+    println(parts.len); // expect: 4
+    println(parts.contains("あ")); // expect: true
+    println(parts.contains("")); // expect: true
+    println(parts.contains("え")); // expect: false
+
+    auto letters = "a界😀".chars();
+    println(letters.len); // expect: 3
+    println(letters[2]); // expect: 😀
+    println(letters.contains('界')); // expect: true
+
+    List<f64> numbers = [0.0];
+    println(numbers.contains(-0.0)); // expect: true
+    numbers.clear();
+    println(numbers.contains(0.0)); // expect: false
+}
