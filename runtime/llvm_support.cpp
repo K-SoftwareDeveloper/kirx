@@ -1,8 +1,10 @@
 // C ABI helpers for operations whose observable behavior must match the C++ backend.
 #include "kirx/format.hpp"
+#include "kirx/list.hpp"
 #include "kirx/panic.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <unordered_set>
 #include <vector>
@@ -151,4 +153,127 @@ extern "C" const Text* kirx_fmt_f32(float a, const char* pattern) {
 
 extern "C" const Text* kirx_fmt_f64(double a, const char* pattern) {
     return formatted(a, pattern);
+}
+
+namespace {
+// Each slot is aligned for the scalar and aggregate types emitted by this backend.
+// Handles remain stable even when a push grows the outer vector.
+using Slot = std::vector<std::uint64_t>;
+
+struct ListStorage {
+    std::vector<Slot> items;
+    bool shared = false;
+    bool nested = false;
+};
+
+std::vector<std::unique_ptr<ListStorage>> lists;
+
+// Nested handles reside inside byte-copied element storage.
+ListStorage* read_list(const void* slot) {
+    ListStorage* value = nullptr;
+    std::memcpy(&value, slot, sizeof(value));
+    return value;
+}
+
+ListStorage* writable(void* slot) {
+    auto* previous = read_list(slot);
+    if (previous && !previous->shared) {
+        return previous;
+    }
+    auto& result = lists.emplace_back(std::make_unique<ListStorage>());
+    if (previous) {
+        result->items = previous->items;
+        result->nested = previous->nested;
+        if (result->nested) {
+            for (auto& item : result->items) {
+                ListStorage* child = nullptr;
+                std::memcpy(&child, item.data(), sizeof(child));
+                if (child) {
+                    child->shared = true;
+                }
+            }
+        }
+    }
+    auto* handle = result.get();
+    std::memcpy(slot, &handle, sizeof(handle));
+    return handle;
+}
+} // namespace
+
+extern "C" void kirx_list_share(ListStorage* list) {
+    if (list) {
+        list->shared = true;
+    }
+}
+
+extern "C" int kirx_list_len(const ListStorage* list) {
+    return list ? static_cast<int>(list->items.size()) : 0;
+}
+
+extern "C" void* kirx_list_push(void* slot, std::uint64_t size, int nested) {
+    auto* list = writable(slot);
+    list->nested = nested != 0;
+    if (list->items.size() >= static_cast<std::size_t>(INT32_MAX)) {
+        kirx::rt::panic(KIRX_MSG("長さが int に収まらない", "length does not fit in int"));
+    }
+    return list->items.emplace_back(std::max<std::uint64_t>(1, (size + 7) / 8)).data();
+}
+
+extern "C" void* kirx_list_at(void* slot, std::uint64_t index, int sign, int write,
+                              const char* path, int line) {
+    if (sign && index > INT64_MAX) {
+        kirx::rt::panic_at(KIRX_MSG("リストの添字が負の数", "list index is negative"), path, line);
+    }
+    if (auto* current = read_list(slot); !current || index >= current->items.size()) {
+        kirx::rt::panic_at(KIRX_MSG("リストの添字が範囲外", "list index out of range"), path, line);
+    }
+    auto* list = write ? writable(slot) : read_list(slot);
+    return list->items[index].data();
+}
+
+extern "C" void kirx_list_pop(void* slot, void* out, std::uint64_t size, const char* path,
+                              int line) {
+    if (auto* current = read_list(slot); !current || current->items.empty()) {
+        kirx::rt::panic_at(KIRX_MSG("空のリストから pop しようとした", "pop from an empty list"),
+                           path, line);
+    }
+    auto& items = writable(slot)->items;
+    std::memcpy(out, items.back().data(), size);
+    items.pop_back();
+}
+
+extern "C" const void* kirx_list_item(const ListStorage* list, int index) {
+    return list->items[index].data();
+}
+
+extern "C" ListStorage* kirx_split(const Text* input, const Text* sep, const char* path, int line) {
+    if (!sep || !sep->size()) {
+        kirx::rt::panic_at(
+            KIRX_MSG("split の区切りが空文字列", "split separator is an empty string"), path, line);
+    }
+    ListStorage* list = nullptr;
+    auto parts = kirx::rt::split(string_value(input), *sep);
+    for (const auto& part : parts) {
+        auto* value = keep(part);
+        std::memcpy(kirx_list_push(&list, sizeof(value), 0), &value, sizeof(value));
+    }
+    return list;
+}
+
+extern "C" ListStorage* kirx_chars(const Text* input) {
+    ListStorage* list = nullptr;
+    for (auto value : kirx::rt::chars(string_value(input))) {
+        std::memcpy(kirx_list_push(&list, sizeof(value), 0), &value, sizeof(value));
+    }
+    return list;
+}
+
+extern "C" std::uint32_t kirx_char(std::uint64_t value, const char* path, int line) {
+    if (!kirx::rt::convert_detail::is_scalar_value(value)) {
+        kirx::rt::panic_at(
+            KIRX_MSG("char に変換できない値（Unicode のスカラ値ではない）",
+                     "value cannot be converted to char (not a Unicode scalar value)"),
+            path, line);
+    }
+    return static_cast<std::uint32_t>(value);
 }
