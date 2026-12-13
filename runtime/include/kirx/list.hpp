@@ -95,17 +95,20 @@ public:
 
     // i 番目の要素を読む。範囲外なら panic。
     template <Integer I>
-    [[nodiscard]] const T& get(I index,
-                               std::source_location loc = std::source_location::current()) const {
+    [[nodiscard]] typename std::vector<T>::const_reference
+    get(I index, std::source_location loc = std::source_location::current()) const {
+        const std::size_t i = checked_index(index, loc);
+        // vector<bool> reads by value and writes through a proxy.
         // 添字は checked_index で確かめてある
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-        return (*data_)[checked_index(index, loc)];
+        return std::as_const(*data_)[i];
     }
 
     // i 番目の要素を書き換えるための参照。範囲外なら panic。ほかと共有していれば先に複製する。
     // 返した参照は、このリストを次に書き換えるまで有効。
     template <Integer I>
-    [[nodiscard]] T& at_mut(I index, std::source_location loc = std::source_location::current()) {
+    [[nodiscard]] typename std::vector<T>::reference
+    at_mut(I index, std::source_location loc = std::source_location::current()) {
         const std::size_t i = checked_index(index, loc);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
         return mutable_data()[i];

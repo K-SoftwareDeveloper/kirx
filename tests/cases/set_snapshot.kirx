@@ -1,0 +1,38 @@
+void main() {
+    Set<int> a = [3, -2, 3, 1];
+    auto copy = a;
+    auto values = a.items();
+    println(a.insert(1)); // expect: false
+    println(a.insert(0)); // expect: true
+    println(a.remove(3)); // expect: true
+    println(a.remove(3)); // expect: false
+    println(copy.contains(3)); // expect: true
+    println(values[0]); // expect: -2
+    values[0] = 99;
+    for (auto n in a) {
+        println(n);
+        a.clear();
+    }
+    // expect: -2
+    // expect: 0
+    // expect: 1
+    println(a.len); // expect: 0
+    println(copy.items()[0]); // expect: -2
+
+    Set<string> words = ["世界", "a", "", "a"];
+    println(words.len); // expect: 3
+    println(words.contains("世" + "界")); // expect: true
+    println(words.items()[2]); // expect: 世界
+    Set<u64> ids = [18446744073709551615u64, 1u64];
+    println(ids.items()[1]); // expect: 18446744073709551615
+    Set<bool> flags = [true, false, true];
+    println(flags.items()[0]); // expect: false
+    auto bits = flags.items();
+    bits[0] = true;
+    println(bits[0]); // expect: true
+    println(flags.items()[0]); // expect: false
+    Set<char> letters = ['界', 'a'];
+    println(letters.contains('界')); // expect: true
+    Set<i8> small = [-1, 3];
+    println(small.items()[0]); // expect: -1
+}

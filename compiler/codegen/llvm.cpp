@@ -27,6 +27,11 @@ struct Emitter {
     std::unordered_map<const sema::Struct*, const Struct*> records;
 
     std::string ir_type(Type type) {
+        if (type.is_set()) {
+            auto item = type.element();
+            return item.is_integer() || item.is_string() || item.is_bool() || item.is_char() ? "ptr"
+                                                                                             : "";
+        }
         if (type.is_list()) {
             return ir_type(type.element()).empty() ? std::string{} : "ptr";
         }
@@ -38,7 +43,7 @@ struct Emitter {
         }
         if (type.is_array()) {
             auto item = ir_type(type.element());
-            if (type.element().is_list() || item.empty()) {
+            if (type.element().is_set() || type.element().is_list() || item.empty()) {
                 return {};
             }
             return std::format("[{} x {}]", type.array_size(), item);
@@ -46,7 +51,7 @@ struct Emitter {
         if (type.is_tuple() || type.is_struct()) {
             std::string fields;
             auto append = [&](Type field) {
-                if (field.is_list()) {
+                if (field.is_list() || field.is_set()) {
                     return false;
                 }
                 auto item = ir_type(field);
@@ -403,9 +408,32 @@ struct Emitter {
     void list_push(const std::string& slot, Type item, const std::string& value) {
         runtime = true;
         declarations.insert("declare ptr @kirx_list_push(ptr, i64, i32)\n");
-        auto dest = instruction(std::format("call ptr @kirx_list_push(ptr {}, {}, i32 {})", slot,
-                                            size_of(item), item.is_list() ? 1 : 0));
+        auto dest =
+            instruction(std::format("call ptr @kirx_list_push(ptr {}, {}, i32 {})", slot,
+                                    size_of(item), item.is_list() || item.is_set() ? 1 : 0));
         write_value(ir_type(item), dest, value);
+    }
+
+    std::string set_operation(const std::string& slot, Type item, const std::string& value,
+                              Builtin op) {
+        runtime = true;
+        declarations.insert("declare i32 @kirx_set_operation(ptr, ptr, i32, i32)\n");
+        auto key = scratch(ir_type(item));
+        write_value(ir_type(item), key, value);
+        // Mirror the key tag used by key_order in llvm_support.cpp.
+        int tag = item.is_string() ? 0
+                  : item.is_bool() ? 1
+                  : item.is_char() ? 4
+                                   : static_cast<int>(item.bit_width() / 8);
+        if (item.is_signed_integer()) {
+            tag = -tag;
+        }
+        auto result = instruction(std::format(
+            "call i32 @kirx_set_operation(ptr {}, ptr {}, i32 {}, i32 {})", slot, key, tag,
+            op == Builtin::SetContains ? 0
+            : op == Builtin::SetInsert ? 1
+                                       : -1));
+        return instruction("icmp ne i32 " + result + ", 0");
     }
 
     std::string list_literal(const ListLiteralExpr& list) {
@@ -416,7 +444,11 @@ struct Emitter {
             if (value.empty()) {
                 return {};
             }
-            list_push(slot, list.type().element(), value);
+            if (list.type().is_set()) {
+                set_operation(slot, list.type().element(), value, Builtin::SetInsert);
+            } else {
+                list_push(slot, list.type().element(), value);
+            }
         }
         return instruction("load ptr, ptr " + slot);
     }
@@ -461,10 +493,10 @@ struct Emitter {
         return instruction(std::format("phi i1 [ false, %check{} ], [ true, %element{} ]", id, id));
     }
 
-    std::string list_builtin(const BuiltinCallExpr& call) {
+    std::string collection_builtin(const BuiltinCallExpr& call) {
         auto& object = *call.args().front();
         auto item = object.type().element();
-        if (ir_type(item).empty()) {
+        if (ir_type(object.type()).empty()) {
             return {};
         }
         runtime = true;
@@ -473,6 +505,21 @@ struct Emitter {
             return {};
         }
         switch (call.builtin()) {
+            case Builtin::SetItems: {
+                auto value = instruction("load ptr, ptr " + slot);
+                declarations.insert("declare void @kirx_list_share(ptr)\n");
+                text += "  call void @kirx_list_share(ptr " + value + ")\n";
+                return value;
+            }
+            case Builtin::SetContains:
+            case Builtin::SetInsert:
+            case Builtin::SetRemove: {
+                auto value = expression(*call.args()[1]);
+                if (value.empty()) {
+                    return {};
+                }
+                return set_operation(slot, item, value, call.builtin());
+            }
             case Builtin::ListPush: {
                 auto value = expression(*call.args()[1]);
                 if (value.empty()) {
@@ -481,6 +528,7 @@ struct Emitter {
                 list_push(slot, item, value);
                 return "void";
             }
+            case Builtin::SetClear:
             case Builtin::ListClear:
                 write_value("ptr", slot, "null");
                 return "void";
@@ -491,6 +539,7 @@ struct Emitter {
                                     out, size_of(item), location(call.span()));
                 return instruction("load " + ir_type(item) + ", ptr " + out);
             }
+            case Builtin::SetLen:
             case Builtin::ListLen:
                 return list_length(instruction("load ptr, ptr " + slot));
             case Builtin::ListContains: {
@@ -655,8 +704,9 @@ struct Emitter {
         }
         if (e.kind() == ExprKind::BuiltinCall) {
             auto& call = *cast<BuiltinCallExpr>(&e);
-            if (!call.args().empty() && call.args().front()->type().is_list()) {
-                return list_builtin(call);
+            if (!call.args().empty() &&
+                (call.args().front()->type().is_list() || call.args().front()->type().is_set())) {
+                return collection_builtin(call);
             }
             if (call.builtin() == Builtin::StringChars) {
                 auto input = expression(*call.args()[0]);
@@ -712,7 +762,7 @@ struct Emitter {
                 operand);
         }
         if (e.kind() == ExprKind::StructLiteral || e.kind() == ExprKind::ListLiteral) {
-            if (e.type().is_list()) {
+            if (e.type().is_list() || e.type().is_set()) {
                 return list_literal(*cast<ListLiteralExpr>(&e));
             }
             return aggregate(e, type);
@@ -766,7 +816,7 @@ struct Emitter {
                 return {};
             }
             auto loaded = instruction("load " + type + ", ptr " + slot);
-            if (e.type().is_list()) {
+            if (e.type().is_list() || e.type().is_set()) {
                 runtime = true;
                 declarations.insert("declare void @kirx_list_share(ptr)\n");
                 text += "  call void @kirx_list_share(ptr " + loaded + ")\n";
@@ -862,8 +912,9 @@ struct Emitter {
             return {};
         }
         const auto& op = *cast<BinaryExpr>(&e);
-        if (op.lhs()->type().is_list() || op.lhs()->type().is_array() ||
-            op.lhs()->type().is_tuple() || op.lhs()->type().is_struct()) {
+        if (op.lhs()->type().is_set() || op.lhs()->type().is_list() ||
+            op.lhs()->type().is_array() || op.lhs()->type().is_tuple() ||
+            op.lhs()->type().is_struct()) {
             return {};
         }
         const auto lhs = expression(*op.lhs());
