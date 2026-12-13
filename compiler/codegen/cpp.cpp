@@ -2766,6 +2766,7 @@ private:
                 case kir::Builtin::AtomicFetchSub:
                 case kir::Builtin::AtomicExchange:
                 case kir::Builtin::ChannelSend:
+                case kir::Builtin::HandleThen:
                 case kir::Builtin::ScopeSpawn:
                 case kir::Builtin::ListParMap:
                 case kir::Builtin::ListParFilter:
@@ -3019,6 +3020,8 @@ private:
             case kir::Builtin::ThreadScope:
                 return std::format("{}thread_scope<{}>({})", kRuntime, cpp_type(e.type()),
                                    expr(*args.front()));
+            case kir::Builtin::HandleThen:
+                return member_call("then");
             case kir::Builtin::ScopeSpawn:
                 return member_call("spawn");
             case kir::Builtin::HandleJoin:

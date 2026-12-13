@@ -9,6 +9,13 @@ void main() {
         println(task.await());     // expect: 42
         println(task.ready());     // expect: true
         sender.await();
+        auto chained = scope.async(() => gate.receive() ?? 0).then((v) => v + 1);
+        println(chained.ready());  // expect: false
+        gate.send(41);
+        println(chained.await());  // expect: 42
+        auto done = scope.async(() {}).then(() => 7).then((v) { gate.send(v); });
+        done.await();
+        println(gate.receive() ?? 0); // expect: 7
         println(sender.ready());   // expect: true
     });
 }

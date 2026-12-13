@@ -5779,6 +5779,13 @@ private:
             .mutates = false,
         },
         BuiltinMemberInfo{
+            .member = BuiltinMember::HandleThen,
+            .object = TypeKind::ThreadHandle,
+            .name = "then",
+            .is_method = true,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
             .member = BuiltinMember::HandleReady,
             .object = TypeKind::ThreadHandle,
             .name = "ready",
@@ -5917,6 +5924,7 @@ private:
             case BuiltinMember::ListEnumerate:
             case BuiltinMember::ListForEach:
             case BuiltinMember::MutexUpdate:
+            case BuiltinMember::HandleThen:
             case BuiltinMember::ScopeSpawn:
             case BuiltinMember::ListParMap:
             case BuiltinMember::ListParFilter:
@@ -6006,6 +6014,7 @@ private:
             case BuiltinMember::ListEnumerate:
             case BuiltinMember::ListForEach:
             case BuiltinMember::MutexUpdate:
+            case BuiltinMember::HandleThen:
             case BuiltinMember::ScopeSpawn:
             case BuiltinMember::ListParMap:
             case BuiltinMember::ListParFilter:
@@ -9414,6 +9423,7 @@ private:
             case BuiltinMember::ListEnumerate:
             case BuiltinMember::ListForEach:
             case BuiltinMember::MutexUpdate:
+            case BuiltinMember::HandleThen:
             case BuiltinMember::ScopeSpawn:
             case BuiltinMember::ListParMap:
             case BuiltinMember::ListParFilter:
@@ -9599,13 +9609,19 @@ private:
                 require_type(args.front(), fn, want, std::nullopt);
                 return finish(TypeKind::Void);
             }
+            case BuiltinMember::HandleThen:
             case BuiltinMember::ScopeSpawn: {
+                const std::array input{element};
+                const bool pass_value = member == BuiltinMember::HandleThen && !element.is_void();
+                const auto params = std::span<const Type>{input}.first(pass_value ? 1U : 0U);
                 const Type fn = check_function_arg(
-                    args.front(), result_.function_type(std::span<const Type>{}, TypeKind::Error),
-                    info.name, "fn() -> T");
+                    args.front(), result_.function_type(params, TypeKind::Error),
+                    info.name, pass_value ? std::format("fn({}) -> T", t) : "fn() -> T");
                 if (fn.is_error()) {
                     return finish(TypeKind::Error);
                 }
+                require_type(args.front(), fn, result_.function_type(params, fn.return_type()),
+                             std::nullopt);
                 check_thread_function(args.front(), info.name);
                 const Type ret = fn.return_type();
                 if (!ret.is_error() && !is_sendable(ret)) {

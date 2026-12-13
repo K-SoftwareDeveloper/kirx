@@ -262,6 +262,8 @@ std::string_view builtin_name(Builtin builtin) {
             return "channel.close";
         case Builtin::ScopeSpawn:
             return "scope.spawn";
+        case Builtin::HandleThen:
+            return "handle.then";
         case Builtin::HandleJoin:
             return "handle.join";
         case Builtin::HandleReady:

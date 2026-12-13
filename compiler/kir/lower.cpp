@@ -1226,6 +1226,8 @@ private:
                 return Builtin::ChannelClose;
             case sema::BuiltinMember::ScopeSpawn:
                 return Builtin::ScopeSpawn;
+            case sema::BuiltinMember::HandleThen:
+                return Builtin::HandleThen;
             case sema::BuiltinMember::HandleJoin:
                 return Builtin::HandleJoin;
             case sema::BuiltinMember::HandleReady:

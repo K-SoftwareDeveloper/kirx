@@ -36,6 +36,7 @@ void main() {
         fn() -> int f = work;
         s.spawn(f);                         // expect-error: E0362
         s.spawn(work);
+        auto bad = s.async(work).then((v) => v + n.value); // expect-error: E0362
     });
     List<int> xs = [1, 2, 3];
     xs.par_for_each([ref x](int v) { x = v; }); // expect-error: E0362

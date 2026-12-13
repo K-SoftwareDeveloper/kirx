@@ -214,34 +214,64 @@ public:
 
     bool ready() const { return ready_.load(std::memory_order_acquire); }
 
-    // join（1 回だけ）。
     Stored take(std::source_location loc) {
         wait();
-        const std::scoped_lock lock{mutex_};
-        if (taken_ || !result_) {
-            panic(KIRX_MSG("同じスレッドの結果を 2 回 join した", "joined the same thread twice"),
-                  loc);
-        }
-        taken_ = true;
+        std::unique_lock lock{completion_mutex_};
+        claim(loc);
+        completed_.wait(lock, [this] { return ready(); });
         return std::move(*result_);
+    }
+
+    // Publish and subscribe under the same lock, but never run user code under it.
+    void subscribe(std::function<void(Stored)> callback, std::source_location loc) {
+        {
+            const std::scoped_lock lock{completion_mutex_};
+            claim(loc);
+            if (!ready()) {
+                continuation_ = std::move(callback);
+                return;
+            }
+        }
+        callback(std::move(*result_));
+    }
+
+    template <typename F>
+    void complete(F&& f) {
+        if constexpr (std::is_void_v<T>) {
+            f();
+            result_.emplace();
+        } else {
+            result_.emplace(f());
+        }
+        std::function<void(Stored)> callback;
+        {
+            const std::scoped_lock lock{completion_mutex_};
+            ready_.store(true, std::memory_order_release);
+            callback = std::move(continuation_);
+        }
+        completed_.notify_all();
+        if (callback) {
+            callback(std::move(*result_));
+        }
     }
 
     template <typename F>
     void start(F f) {
-        thread_ = std::thread{
-            [this, f = std::move(f)] mutable {
-                if constexpr (std::is_void_v<T>) {
-                    f();
-                    result_.emplace();
-                } else {
-                    result_.emplace(f());
-                }
-                ready_.store(true, std::memory_order_release);
-            },
-        };
+        thread_ = std::thread{[this, f = std::move(f)] mutable { complete(f); }};
     }
 
 private:
+    void claim(std::source_location loc) {
+        if (taken_) {
+            panic(KIRX_MSG("同じスレッドの結果を 2 回 join した", "joined the same thread twice"),
+                  loc);
+        }
+        taken_ = true;
+    }
+
+    std::mutex completion_mutex_;
+    std::condition_variable completed_;
+    std::function<void(Stored)> continuation_;
     std::mutex mutex_;
     std::thread thread_;
     std::optional<Stored> result_;
@@ -261,6 +291,25 @@ public:
         : state_(std::move(state)) {}
 
     bool ready() const { return state_->ready(); }
+
+    template <typename F>
+    auto then(F f, std::source_location loc = std::source_location::current()) const {
+        using Stored = typename detail::ThreadState<T>::Stored;
+        auto invoke = [f = std::move(f)](Stored value) mutable {
+            if constexpr (std::is_void_v<T>) {
+                return f();
+            } else {
+                return f(std::move(value));
+            }
+        };
+        using U = std::invoke_result_t<decltype(invoke)&, Stored>;
+        auto next = std::make_shared<detail::ThreadState<U>>();
+        auto action = std::make_shared<decltype(invoke)>(std::move(invoke));
+        state_->subscribe([next, action](Stored value) {
+            next->complete([&] { return (*action)(std::move(value)); });
+        }, loc);
+        return ThreadHandle<U>{std::move(next)};
+    }
 
     // スレッドが終わるのを待って、結果を受け取る（1 回だけ）。
     T join(std::source_location loc = std::source_location::current()) const {
