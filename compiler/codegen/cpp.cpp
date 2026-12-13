@@ -855,6 +855,7 @@ public:
                 }
             }
         }
+        const std::size_t include_at = out_.size();
         line("");
         line(std::format("namespace {} {{", kNamespace));
         line("");
@@ -932,7 +933,7 @@ public:
                 entry_point();
             }
         }
-        return std::move(out_);
+        return finish_file(include_at);
     }
 
     // 書き出すモジュールに、C++ の関数のラッパーがあれば true（Part::Bridge のファイルが要る）。
@@ -1027,6 +1028,7 @@ private:
         line("#include <exception>");
         line("#include <source_location>");
         line("#include <utility>");
+        const std::size_t include_at = out_.size();
         line("");
         line(std::format("namespace {} {{", kNamespace));
         if (!only_) {
@@ -1049,7 +1051,7 @@ private:
         }
         line("");
         line(std::format("}} // namespace {}", kNamespace));
-        return std::move(out_);
+        return finish_file(include_at);
     }
 
     // C++ の関数のラッパーの宣言（definition なら定義の頭）。最後の引数は、呼んだ所の位置
@@ -1213,6 +1215,7 @@ private:
     Part part_;
 
     std::string out_;
+    bool needs_fs_ = false;
     int indent_ = 0;
     // 今の関数の defer の数（C++ の変数名に使う）と、関数が defer を含むか。
     int defer_count_ = 0;
@@ -1226,6 +1229,13 @@ private:
     // -----------------------------------------------------------------------
     // 出力
     // -----------------------------------------------------------------------
+
+    std::string finish_file(std::size_t include_at) {
+        if (needs_fs_) {
+            out_.insert(include_at, "#include <kirx/fs.hpp>\n");
+        }
+        return std::move(out_);
+    }
 
     void line(std::string_view text) {
         if (!text.empty()) {
@@ -2846,6 +2856,7 @@ private:
             case kir::Builtin::Print:
                 return free_call("print");
             case kir::Builtin::Native:
+                needs_fs_ = needs_fs_ || e.native().starts_with("fs_");
                 return free_call(e.native());
             case kir::Builtin::StringLen:
             case kir::Builtin::ListLen:

@@ -2,12 +2,18 @@
 // 確かめる。
 #include "kirx/stdlib.hpp"
 
+#include "kirx/defer.hpp"
+#include "kirx/fs.hpp"
+#include "platform/platform.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace rt = kirx::rt;
@@ -39,6 +45,33 @@ TEST_CASE("文字列を整える", "[runtime][stdlib]") {
     CHECK(rt::str_slice(String{"aあb"}, 1, 4).view() == "あ");
     CHECK(rt::str_slice(String{"abc"}, 3, 3).view().empty());
 }
+
+#if !defined(_WIN32)
+TEST_CASE("std.fs: リンク自体の種別とリンク先の列挙", "[runtime][stdlib]") {
+    namespace fs = std::filesystem;
+    const auto directory = kirx::platform::make_temp_dir("kirx-fs-");
+    REQUIRE(directory.has_value());
+    const rt::Defer cleanup{[&] {
+        std::error_code error;
+        fs::remove_all(*directory, error);
+    }};
+    const fs::path child = *directory / "child";
+    fs::create_directory(child);
+    const fs::path link = *directory / "link";
+    fs::create_directory_symlink("child", link);
+    const fs::path broken = *directory / "broken";
+    fs::create_symlink("absent", broken);
+    CHECK(rt::fs_kind(String{link.native()}).value().view() == "symlink");
+    CHECK(rt::fs_kind(String{broken.native()}).value().view() == "symlink");
+    CHECK(rt::fs_list_dir(String{link.native()}).value().size() == 0);
+    CHECK_FALSE(rt::fs_create_directories(String{link.native()}).value());
+    CHECK_FALSE(rt::fs_list_dir(String{broken.native()}).has_value());
+#if defined(__linux__)
+    fs::create_symlink("absent", *directory / std::string(1, static_cast<char>(0xFF)));
+    CHECK_FALSE(rt::fs_list_dir(String{directory->native()}).has_value());
+#endif
+}
+#endif
 
 TEST_CASE("文字列を探す", "[runtime][stdlib]") {
     CHECK(rt::str_find(String{"abcabc"}, String{"c"}) == std::optional<std::int32_t>{2});

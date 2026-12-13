@@ -1,0 +1,7 @@
+import std.fs { join };
+
+public string child(string parent, string name) => join(parent, name).unwrap();
+
+public string asset_path<T>(string root, T item, fn(T) -> string name) {
+    return join(root, name(item)).unwrap();
+}

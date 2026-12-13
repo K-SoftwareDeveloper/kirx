@@ -9,6 +9,7 @@ set(KIRX_RT_HEADERS
     kirx/convert.hpp
     kirx/defer.hpp
     kirx/format.hpp
+    kirx/fs.hpp
     kirx/generic.hpp
     kirx/int.hpp
     kirx/io.hpp
