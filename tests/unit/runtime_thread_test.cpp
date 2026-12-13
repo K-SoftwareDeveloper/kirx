@@ -118,3 +118,18 @@ TEST_CASE("thread: parallel list methods", "[runtime][thread]") {
     });
     CHECK(*nested.begin() == 2);
 }
+
+TEST_CASE("thread: continuations before and after completion", "[runtime][thread]") {
+    kirx::rt::thread_scope<void>([](const ThreadScope& scope) {
+        for (int i = 0; i < 32; ++i) {
+            const auto initial = scope.spawn([i] { return i; });
+            if (i % 2 == 0) {
+                while (!initial.ready()) {
+                    std::this_thread::yield();
+                }
+            }
+            const auto next = initial.then([](int n) { return n + 1; });
+            CHECK(next.join() == i + 1);
+        }
+    });
+}

@@ -690,6 +690,7 @@ enum class BuiltinMember : std::uint8_t {
     // `s.spawn(f)`: f（fn() -> T）を新しいスレッドで動かす（thread.Handle<T>）。
     ScopeSpawn,
     // `h.join()`: スレッドが終わるのを待って結果を受け取る（T）。
+    HandleThen,
     HandleJoin,
     HandleReady,
     // リストの並列版のメソッド（スレッドプールで動かす）。渡す関数の決まりは map などと同じで、
