@@ -19,11 +19,19 @@ public:
     T get() const { return value; }
     void set(T v) { value = v; }
 };
+template<class T, class U> U scale(T factor, const U& value) { return value * factor; }
+template<class T, class U> struct Pair {
+    T a;
+    U b;
+    Pair(T x, U y) : a(x), b(y) {}
+    U product() const { return a * b; }
+};
+inline void increment(int& x) { ++x; }
 void unsupported(int *p);
 }
 """)
     api = root / "api.kirx"
-    command = [sys.executable, tool, header, "--type", "i32", "--type", "f64", "-o", api]
+    command = [sys.executable, tool, header, "--type", "i32", "--type", "f64", "--type", "i32,f64", "-o", api]
     generated = subprocess.run(command, capture_output=True, text=True, check=True)
     assert "Skipping unsupported" in generated.stderr
     original = api.read_bytes()
@@ -37,6 +45,11 @@ void main() {
     box.set(api.add(box.get(), 1));
     println(api.twice(box.get()));
     println(api.twice(1.25));
+    int factor = 2;
+    api.increment(ref factor);
+    println(api.scale(factor, 0.5));
+    auto pair = api.Pair_i32_f64(factor, 2.5);
+    println(pair.product());
 }
 """)
-    assert subprocess.check_output([sys.argv[1], "run", main], text=True) == "42\n2.5\n"
+    assert subprocess.check_output([sys.argv[1], "run", main], text=True) == "42\n2.5\n1.5\n7.5\n"

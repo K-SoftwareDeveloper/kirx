@@ -29,8 +29,38 @@ TEMPLATE_PARAMS = (Kind.TEMPLATE_TYPE_PARAMETER, Kind.TEMPLATE_NON_TYPE_PARAMETE
                    Kind.TEMPLATE_TEMPLATE_PARAMETER)
 
 
+def type_group(value):
+    group = tuple(part.strip() for part in value.split(","))
+    if any(t not in CPP or t == "void" for t in group):
+        raise argparse.ArgumentTypeError(f"unsupported type group: {value}")
+    return group
+
+
+def bindings(children, groups):
+    params = [child for child in children if child.kind in TEMPLATE_PARAMS]
+    if not params or any(p.kind != Kind.TEMPLATE_TYPE_PARAMETER or not p.spelling
+                         for p in params):
+        return
+    for group in dict.fromkeys(groups):
+        if len(group) == len(params):
+            yield dict(zip((p.spelling for p in params), group, strict=True))
+
+
 def scalar(t, mapping):
-    return mapping.get(t.spelling, SCALARS.get(t.get_canonical().kind))
+    return mapping.get(t.spelling.removeprefix("const "), SCALARS.get(t.get_canonical().kind))
+
+
+def parameter(t, mapping):
+    if t.kind != TypeKind.LVALUEREFERENCE:
+        value = scalar(t, mapping)
+        return (value, CPP[value]) if value else None
+    target = t.get_pointee()
+    value = scalar(target, mapping)
+    if not value or target.is_volatile_qualified():
+        return None
+    if target.is_const_qualified():
+        return value, f"const {CPP[value]}&"
+    return f"ref {value}", f"{CPP[value]}&"
 
 
 def records(node, types):
@@ -39,11 +69,11 @@ def records(node, types):
     children = list(node.get_children())
     substitutions = [({}, node.spelling, node.spelling)]
     if node.kind == Kind.CLASS_TEMPLATE:
-        params = [c for c in children if c.kind in TEMPLATE_PARAMS]
-        if len(params) != 1 or params[0].kind != Kind.TEMPLATE_TYPE_PARAMETER:
-            return
-        substitutions = [({params[0].spelling: t}, f"{node.spelling}_{t}",
-                          f"{node.spelling}<{CPP[t]}>") for t in types]
+        substitutions = []
+        for mapping in bindings(children, types):
+            args = ", ".join(CPP[t] for t in mapping.values())
+            suffix = "_".join(mapping.values())
+            substitutions.append((mapping, f"{node.spelling}_{suffix}", f"{node.spelling}<{args}>"))
     for mapping, alias, native in substitutions:
         methods = []
         for method in children:
@@ -87,21 +117,17 @@ def signatures(node, types):
         return
     children = list(node.get_children())
     params = [child.type for child in children if child.kind == Kind.PARM_DECL]
-    template = [
-        child for child in children if child.kind in TEMPLATE_PARAMS]
-    substitutions = [{}]
-    if node.kind == Kind.FUNCTION_TEMPLATE:
-        if len(template) != 1 or template[0].kind != Kind.TEMPLATE_TYPE_PARAMETER:
-            return
-        name = template[0].spelling
-        if not any(p.spelling == name for p in params):
-            return
-        substitutions = [{name: t} for t in types]
-    for mapping in substitutions:
-        converted = [scalar(t, mapping) for t in [node.result_type, *params]]
-        if None in converted:
+    choices = bindings(children, types) if node.kind == Kind.FUNCTION_TEMPLATE else [{}]
+    for mapping in choices:
+        result = scalar(node.result_type, mapping)
+        args = [parameter(t, mapping) for t in params]
+        if not result or None in args:
             continue
-        yield tuple(converted)
+        # Return-only parameters cannot be disambiguated by KIRX overload resolution.
+        if not all(any(t.spelling in (name, f"const {name} &", f"{name} &")
+                       for t in params) for name in mapping):
+            continue
+        yield result, args
 
 
 def main():
@@ -109,8 +135,8 @@ def main():
     parser.add_argument("header", type=Path)
     parser.add_argument("-o", "--output", type=Path, required=True, help="New .kirx file beside the header")
     parser.add_argument("--type", action="append", default=[],
-                        choices=sorted(set(SCALARS.values()) - {"void"}),
-                        help="Instantiate single-type function templates (repeatable)")
+                        type=type_group,
+                        help="Concrete template arguments, e.g. i32,f64 (repeatable)")
     parser.add_argument("--flag", action="append", default=[], help="Clang option, e.g. --flag=-Iinc")
     args = parser.parse_args()
     header = args.header.resolve(strict=True)
@@ -143,20 +169,22 @@ def main():
         signatures_for_node = list(signatures(node, args.type))
         if not signatures_for_node:
             print(f"Skipping {node.displayname}", file=sys.stderr)
-        for result, *params in signatures_for_node:
+        for result, arguments in signatures_for_node:
+            params = [arg[0] for arg in arguments]
+            native_types = [arg[1] for arg in arguments]
             name = node.spelling
             qualified = "::" + "::".join((*namespace, name))
             key = (name, *params)
             if key in seen:
-                if seen[key] != (qualified, result):
+                if seen[key] != (qualified, result, native_types):
                     parser.error(f"ambiguous KIRX signature for {qualified}")
                 continue
-            seen[key] = (qualified, result)
+            seen[key] = (qualified, result, native_types)
             kirx_args = ", ".join(f"{t} arg{i}" for i, t in enumerate(params))
             declarations_out.append(f"    public {result} {name}({kirx_args});")
             # Select the concrete overload before KIRX's integer conversions.
-            cpp_args = ", ".join(f"{CPP[t]} arg{i}" for i, t in enumerate(params))
-            types = ", ".join(CPP[t] for t in params)
+            cpp_args = ", ".join(f"{t} arg{i}" for i, t in enumerate(native_types))
+            types = ", ".join(native_types)
             values = ", ".join(f"arg{i}" for i in range(len(params)))
             wrappers.extend([
                 f"inline {CPP[result]} {name}({cpp_args}) {{",
