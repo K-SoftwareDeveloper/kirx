@@ -1181,13 +1181,14 @@ auto results = images.par_map((Image img) => img.resize(256, 256));
 
 `async s { ... }` はスコープ s に処理を登録し、`await h` はハンドル h から結果を取り出す。スコープ名とハンドル名は識別子で指定する。`await h + 2` は `(await h) + 2` と同じ意味になる。
 
-- `s.async(f)` は `s.spawn(f)` と同じく OS スレッドで処理を始める。`h.ready()` は結果の準備ができたかを待たずに返す。`h.await()` は `h.join()` と同じく呼び出し元のスレッドを止めて完了を待ち、結果を一度だけ受け取る。コルーチンによる中断・再開は未対応。
+- `async s { ... }` と `s.async(() => ...)` は OS スレッドでコルーチンを開始する。別のタスクのハンドルを値でキャプチャできる。ブロック内の `await h` と `h.await()` は結果が未完成ならコルーチンを中断する。開始時のスレッドは待機せずに終了し、結果を公開したスレッド上で処理が再開する。完了済みならその場で結果を受け取る。
+- 通常の関数、入れ子の通常ラムダ、defer 内での await と、すべての `h.join()` は呼び出し元で完了を待つ。`h.ready()` は待たずに確認する。await、join、then のいずれかで一度だけ結果を受け取れる。スコープを抜ける際には中断中のタスクも含めて完了を待つ。
 - `h.then(f)` は h の結果を一度だけ消費し、f の結果を受け取れる新しいハンドルを返す。h が未完了なら、待機用スレッドを作らず、完了したスレッド上で f を実行する。既に完了していれば登録したスレッドでその場で実行する。f は spawn と同じキャプチャ制限を受ける。h が void のときは引数なしの f を渡す。
 
 ```kirx
 thread.scope((s) {
     auto task = async s { return 21; };
-    auto result = task.then((value) => value * 2);
+    auto result = async s { return await task * 2; };
     println(await result); // 42
 });
 ```

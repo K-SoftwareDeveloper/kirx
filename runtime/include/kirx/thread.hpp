@@ -26,6 +26,8 @@
 #include <atomic>
 #include <concepts>
 #include <condition_variable>
+#include <coroutine>
+#include <cstdlib>
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -206,10 +208,15 @@ public:
     using Stored = std::conditional_t<std::is_void_v<T>, std::monostate, T>;
 
     void wait() override {
-        const std::scoped_lock lock{mutex_};
-        if (thread_.joinable()) {
-            thread_.join();
+        {
+            const std::scoped_lock lock{mutex_};
+            if (thread_.joinable()) {
+                thread_.join();
+            }
         }
+        // A coroutine's launch thread may have exited at the first suspension.
+        std::unique_lock lock{completion_mutex_};
+        completed_.wait(lock, [this] { return ready(); });
     }
 
     bool ready() const { return ready_.load(std::memory_order_acquire); }
@@ -218,8 +225,27 @@ public:
         wait();
         std::unique_lock lock{completion_mutex_};
         claim(loc);
-        completed_.wait(lock, [this] { return ready(); });
         return std::move(*result_);
+    }
+
+    template <typename Resume>
+    void launch(Resume resume) {
+        thread_ = std::thread{std::move(resume)};
+    }
+
+    bool suspend(std::coroutine_handle<> coroutine, std::optional<Stored>& destination,
+                 std::source_location loc) {
+        const std::scoped_lock lock{completion_mutex_};
+        claim(loc);
+        if (ready()) {
+            destination.emplace(std::move(*result_));
+            return false;
+        }
+        continuation_ = [coroutine, &destination](Stored value) {
+            destination.emplace(std::move(value));
+            coroutine.resume();
+        };
+        return true;
     }
 
     // Publish and subscribe under the same lock, but never run user code under it.
@@ -279,7 +305,60 @@ private:
     bool taken_ = false;
 };
 
+template <typename T>
+struct CoroutineResult {
+    std::optional<T> result;
+    void return_value(T value) { result.emplace(std::move(value)); }
+};
+
+template <>
+struct CoroutineResult<void> {
+    void return_void() {}
+};
+
+template <typename T>
+struct TaskAwaiter {
+    std::shared_ptr<ThreadState<T>> state;
+    std::source_location location;
+    std::optional<typename ThreadState<T>::Stored> result;
+
+    bool await_ready() const noexcept { return false; }
+    bool await_suspend(std::coroutine_handle<> coroutine) {
+        return state->suspend(coroutine, result, location);
+    }
+    T await_resume() {
+        if constexpr (!std::is_void_v<T>) {
+            return std::move(*result);
+        }
+    }
+};
+
 } // namespace detail
+
+// The frame owns the lambda closure across suspensions. Publish at final_suspend
+// after local variables (including defer guards) have been destroyed.
+template <typename T>
+struct AsyncTask {
+    using Value = T;
+    struct promise_type : detail::CoroutineResult<T> {
+        std::shared_ptr<void> closure;
+        std::shared_ptr<detail::ThreadState<T>> state;
+        AsyncTask get_return_object() {
+            return {std::coroutine_handle<promise_type>::from_promise(*this)};
+        }
+        std::suspend_always initial_suspend() const noexcept { return {}; }
+        std::suspend_never final_suspend() noexcept {
+            if constexpr (std::is_void_v<T>) {
+                state->complete([] {});
+            } else {
+                state->complete([this] { return std::move(*this->result); });
+            }
+            return {};
+        }
+        [[noreturn]] void unhandled_exception() const noexcept { std::abort(); }
+    };
+    std::coroutine_handle<promise_type> frame;
+};
 
 // `s.spawn(f)` で起動したスレッド。
 template <typename T>
@@ -291,6 +370,10 @@ public:
         : state_(std::move(state)) {}
 
     bool ready() const { return state_->ready(); }
+
+    auto suspend(std::source_location loc = std::source_location::current()) const {
+        return detail::TaskAwaiter<T>{state_, loc, {}};
+    }
 
     template <typename F>
     auto then(F f, std::source_location loc = std::source_location::current()) const {
@@ -349,6 +432,25 @@ public:
         }
         thread->start(std::move(f));
         return ThreadHandle<T>{std::move(thread)};
+    }
+
+    template <typename F>
+    auto async(F f, std::source_location loc = std::source_location::current()) const {
+        using T = typename std::invoke_result_t<F&>::Value;
+        auto state = std::make_shared<detail::ThreadState<T>>();
+        auto closure = std::make_shared<F>(std::move(f));
+        auto frame = (*closure)().frame;
+        frame.promise().closure = std::move(closure);
+        frame.promise().state = state;
+        {
+            const std::scoped_lock lock{state_->mutex};
+            if (state_->finished) {
+                panic("async on a finished thread.scope", loc);
+            }
+            state_->threads.push_back(state);
+            state->launch([frame] { frame.resume(); });
+        }
+        return ThreadHandle<T>{std::move(state)};
     }
 
     // 中で起動したスレッドがすべて終わるのを待つ（thread_scope が呼ぶ）。

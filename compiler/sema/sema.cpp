@@ -9625,7 +9625,7 @@ private:
                 }
                 require_type(args.front(), fn, result_.function_type(params, fn.return_type()),
                              std::nullopt);
-                check_thread_function(args.front(), info.name);
+                check_thread_function(args.front(), callee.member().name);
                 const Type ret = fn.return_type();
                 if (!ret.is_error() && !is_sendable(ret)) {
                     report_not_sendable(
@@ -9734,6 +9734,10 @@ private:
                     continue;
                 }
                 const Type type = capture.var->type();
+                if (method == "async" && type.kind() == TypeKind::ThreadHandle &&
+                    is_sendable(type.element())) {
+                    continue;
+                }
                 if (!type.is_error() && !is_sendable(type)) {
                     report_not_sendable(
                         type, lambda->span(),

@@ -1224,6 +1224,7 @@ private:
     // 今の関数の defer の数（C++ の変数名に使う）と、関数が defer を含むか。
     int defer_count_ = 0;
     bool has_defer_ = false;
+    bool coroutine_ = false;
     // 書き出している関数。
     const kir::Function* current_function_ = nullptr;
     // C++ の関数のラッパーのファイルを書き出している間 true（`#line` を出さない。C++ の
@@ -1968,6 +1969,10 @@ private:
             case StmtKind::Return: {
                 const auto* ret = kir::cast<kir::ReturnStmt>(&s);
                 line_directive(s.span());
+                if (coroutine_) {
+                    line(ret->value() ? std::format("co_return {};", expr(*ret->value())) : "co_return;");
+                    return;
+                }
                 if (ret->value() != nullptr && has_defer_ &&
                     kir::isa<kir::LocalRefExpr>(*ret->value())) {
                     // defer の本体は戻り値を作った後に実行する。ローカル変数をそのまま返すと
@@ -1999,7 +2004,11 @@ private:
                 // スコープを抜けるときにデストラクタが本体を実行する（後に作ったものから壊れる）
                 line_directive(s.span());
                 line(std::format("const {}Defer defer{}{{[&] {{", kRuntime, defer_count_++));
-                block_contents(*kir::cast<kir::DeferStmt>(&s)->body());
+                {
+                    const bool saved = std::exchange(coroutine_, false);
+                    block_contents(*kir::cast<kir::DeferStmt>(&s)->body());
+                    coroutine_ = saved;
+                }
                 line("}};");
                 return;
         }
@@ -2366,7 +2375,7 @@ private:
 
     // ラムダ。キャプチャは明示的に書く（値型はコピーなので、ラムダの中では読み取り専用）。
     // 本体は複数行になる（式の中に文を書く）。
-    std::string lambda(const kir::LambdaExpr& e) {
+    std::string lambda(const kir::LambdaExpr& e, bool async = false) {
         std::vector<std::string> captures;
         if (e.captures_this()) {
             // struct は値をコピーする（読み取り専用）。class は自身を指し、ラムダが生きている間
@@ -2404,7 +2413,9 @@ private:
         }
         const Type ret = e.type().return_type();
         const std::string head =
-            std::format("[{}]({}) -> {} {{\n", join(captures), join(params), cpp_type(ret));
+            std::format("[{}]({}) -> {} {{\n", join(captures), join(params),
+                        async ? std::format("{}AsyncTask<{}>", kRuntime, cpp_type(ret)) : cpp_type(ret));
+        const bool saved_coroutine = std::exchange(coroutine_, async);
 
         // 本体を別の文字列に書き出す
         std::string saved_out = std::exchange(out_, {});
@@ -2420,7 +2431,11 @@ private:
         if (!ret.is_void() && (stmts.empty() || !kir::isa<kir::ReturnStmt>(*stmts.back()))) {
             line(std::format("{}unreachable();", kRuntime));
         }
+        if (async && ret.is_void()) {
+            line("co_return;");
+        }
         --indent_;
+        coroutine_ = saved_coroutine;
         has_defer_ = saved_has_defer;
         const std::string body = std::exchange(out_, std::move(saved_out));
         return head + body + std::string(static_cast<std::size_t>(indent_) * 4, ' ') + "}";
@@ -2757,6 +2772,7 @@ private:
                 case kir::Builtin::ChannelReceive:
                 case kir::Builtin::ChannelClose:
                 case kir::Builtin::HandleReady:
+                case kir::Builtin::HandleAwait:
                 case kir::Builtin::HandleJoin:
                     return 1;
                 case kir::Builtin::MutexSet:
@@ -2767,6 +2783,7 @@ private:
                 case kir::Builtin::AtomicExchange:
                 case kir::Builtin::ChannelSend:
                 case kir::Builtin::HandleThen:
+                case kir::Builtin::ScopeAsync:
                 case kir::Builtin::ScopeSpawn:
                 case kir::Builtin::ListParMap:
                 case kir::Builtin::ListParFilter:
@@ -3022,6 +3039,16 @@ private:
                                    expr(*args.front()));
             case kir::Builtin::HandleThen:
                 return member_call("then");
+            case kir::Builtin::ScopeAsync:
+                if (const auto* fn = kir::dyn_cast<kir::LambdaExpr>(args.back())) {
+                    return std::format("{}.async({})", object(*args.front()), lambda(*fn, true));
+                }
+                return member_call("spawn");
+            case kir::Builtin::HandleAwait:
+                if (coroutine_) {
+                    return std::format("(co_await {}.suspend())", object(*args.front()));
+                }
+                return member_call("join");
             case kir::Builtin::ScopeSpawn:
                 return member_call("spawn");
             case kir::Builtin::HandleJoin:

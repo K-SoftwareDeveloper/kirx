@@ -260,6 +260,10 @@ std::string_view builtin_name(Builtin builtin) {
             return "channel.receive";
         case Builtin::ChannelClose:
             return "channel.close";
+        case Builtin::ScopeAsync:
+            return "scope.async";
+        case Builtin::HandleAwait:
+            return "handle.await";
         case Builtin::ScopeSpawn:
             return "scope.spawn";
         case Builtin::HandleThen:

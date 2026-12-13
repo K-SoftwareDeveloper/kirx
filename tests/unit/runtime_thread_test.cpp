@@ -133,3 +133,22 @@ TEST_CASE("thread: continuations before and after completion", "[runtime][thread
         }
     });
 }
+
+TEST_CASE("thread: pending await suspends until the producer publishes", "[runtime][thread]") {
+    using State = kirx::rt::detail::ThreadState<int>;
+    const auto producer = std::make_shared<State>();
+    const auto result = std::make_shared<State>();
+    const kirx::rt::ThreadHandle<int> input{producer};
+    const auto task = [input]() -> kirx::rt::AsyncTask<int> {
+        const int value = co_await input.suspend();
+        co_return value + 2;
+    };
+    auto frame = task().frame;
+    frame.promise().state = result;
+    // Run on this thread: resume must yield before we can publish the input.
+    frame.resume();
+    CHECK_FALSE(result->ready());
+    producer->complete([] { return 40; });
+    REQUIRE(result->ready());
+    CHECK(kirx::rt::ThreadHandle<int>{result}.join() == 42);
+}

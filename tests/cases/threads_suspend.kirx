@@ -1,0 +1,30 @@
+import std.thread;
+
+void main() {
+    Channel<int> gate = Channel<int>();
+    thread.scope((s) {
+        auto producer = async s { return gate.receive() ?? 0; };
+        auto calc = async s {
+            int base = 2;
+            auto value = await producer;
+            return base + value;
+        };
+        auto report = async s {
+            println(await calc); // expect: 42
+        };
+        auto end = async s {
+            await report;
+            return 7;
+        };
+        gate.send(40);
+        println(await end); // expect: 7
+        auto a = async s { return 20; };
+        auto b = async s { return 22; };
+        auto sum = async s { return await a + await b; };
+        println(await sum); // expect: 42
+        auto unused = async s { return true; };
+        auto shorted = async s { return false && await unused; };
+        println(await shorted); // expect: false
+        println(await unused); // expect: true
+    });
+}

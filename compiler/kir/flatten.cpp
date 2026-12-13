@@ -227,6 +227,11 @@ private:
         if (e == nullptr) {
             return false;
         }
+        // Keep suspension points outside generated C++ expression lambdas.
+        if (const auto* call = dyn_cast<BuiltinCallExpr>(e);
+            call && call->builtin() == Builtin::HandleAwait && !e->type().is_void()) {
+            return true;
+        }
         if (e->kind() == ExprKind::Seq) {
             return true;
         }
@@ -521,6 +526,12 @@ private:
             }
             case ExprKind::BuiltinCall: {
                 auto* c = cast<BuiltinCallExpr>(e);
+                if (c->builtin() == Builtin::HandleAwait && !c->type().is_void()) {
+                    if (has_seq(c->args().front())) {
+                        flatten_children(*e, pre);
+                    }
+                    return spill(e, pre);
+                }
                 if (c->builtin() == Builtin::OptionalCoalesce && has_seq(nth(c->args(), 1))) {
                     return coalesce(*c, pre);
                 }
