@@ -83,10 +83,10 @@ def records(node, types):
                 continue
             if method.type.is_function_variadic() or method.is_deleted_method():
                 continue
-            args = [scalar(p.type, mapping) for p in method.get_arguments()]
+            args = [parameter(p.type, mapping) for p in method.get_arguments()]
             if None in args:
                 continue
-            parameters = ", ".join(f"{t} arg{i}" for i, t in enumerate(args))
+            parameters = ", ".join(f"{t[0]} arg{i}" for i, t in enumerate(args))
             if method.kind == Kind.CONSTRUCTOR:
                 methods.append(f"        {alias}({parameters});")
                 continue
@@ -123,11 +123,14 @@ def signatures(node, types):
         args = [parameter(t, mapping) for t in params]
         if not result or None in args:
             continue
-        # Return-only parameters cannot be disambiguated by KIRX overload resolution.
-        if not all(any(t.spelling in (name, f"const {name} &", f"{name} &")
-                       for t in params) for name in mapping):
-            continue
-        yield result, args
+        # For non-deducible types give each specialization a distinct KIRX name.
+        explicit = not all(any(t.spelling in (name, f"const {name} &", f"{name} &")
+                               for t in params) for name in mapping)
+        suffix = "_" + "_".join(mapping.values()) if explicit else ""
+        native = node.spelling
+        if mapping:
+            native += "<" + ", ".join(CPP[t] for t in mapping.values()) + ">"
+        yield node.spelling + suffix, native, result, args
 
 
 def main():
@@ -169,11 +172,10 @@ def main():
         signatures_for_node = list(signatures(node, args.type))
         if not signatures_for_node:
             print(f"Skipping {node.displayname}", file=sys.stderr)
-        for result, arguments in signatures_for_node:
+        for name, native, result, arguments in signatures_for_node:
             params = [arg[0] for arg in arguments]
             native_types = [arg[1] for arg in arguments]
-            name = node.spelling
-            qualified = "::" + "::".join((*namespace, name))
+            qualified = "::" + "::".join((*namespace, native))
             key = (name, *params)
             if key in seen:
                 if seen[key] != (qualified, result, native_types):

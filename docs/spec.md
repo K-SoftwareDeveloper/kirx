@@ -664,7 +664,7 @@ void main() {
 | Phase 2 | libclang でヘッダを解析し、宣言を自動で取り込む（`import cpp "..."`） |
 | Phase 3 | C++ のテンプレートやクラスをそのまま使えるようにする |
 
-現時点の Phase 2 / 3 は `tools/import_cpp.py` を明示的に実行して KIRX モジュールと C++ 補助ヘッダを作る方式です。
+現時点の Phase 2 / 3 は `kirx import-cpp` で同梱の Python ツールを実行し、 KIRX モジュールと C++ 補助ヘッダを作る方式です。
 型引数の組を `--type i32,f64` のように指定します。利用例と対応範囲は [README](../README.md) を参照してください。
 
 ### 9.2 境界でのルール

@@ -372,3 +372,6 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/triplets/
 install(PROGRAMS ${PROJECT_SOURCE_DIR}/install.sh
     DESTINATION ${CMAKE_INSTALL_DATADIR}/kirx
 )
+install(FILES ${PROJECT_SOURCE_DIR}/tools/import_cpp.py
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/kirx/tools
+)

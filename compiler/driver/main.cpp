@@ -933,6 +933,20 @@ int main(int argc, char** argv) {
     kirx::bindgen::Options bindgen_options;
     std::string bindgen_allow;
     std::string bindgen_output;
+    std::string cpp_header;
+    std::string cpp_output;
+    std::string python = "python3";
+    std::vector<std::string> cpp_types;
+    std::vector<std::string> clang_flags;
+    auto* import_cmd = app.add_subcommand("import-cpp", "Generate KIRX bindings using libclang");
+    import_cmd->add_option("header", cpp_header)->required();
+    import_cmd->add_option("-o,--output", cpp_output, "New .kirx file beside header")->required();
+    import_cmd->add_option("--python", python, "Python interpreter with clang.cindex");
+    import_cmd->add_option("--type", cpp_types, "Template arguments, e.g. i32,f64 (repeatable)")
+        ->expected(1, -1)->allow_extra_args(false);
+    import_cmd->add_option("--flag", clang_flags, "Clang parsing option (repeatable)")
+        ->expected(1, -1)->allow_extra_args(false);
+
     CLI::App* bindgen_cmd = app.add_subcommand(
         "bindgen", "Generate extern cpp declarations (.kirx) from a C header (needs libclang)");
     bindgen_cmd
@@ -977,6 +991,25 @@ int main(int argc, char** argv) {
     }
     if (add_cmd->parsed()) {
         return run_add(add_request);
+    }
+    if (import_cmd->parsed()) {
+        std::vector<std::string> command{
+            python, kirx::driver::cpp_import_tool().string(), "-o", cpp_output};
+        for (const auto& type : cpp_types) {
+            command.push_back("--type=" + type);
+        }
+        for (const auto& flag : clang_flags) {
+            command.push_back("--flag=" + flag);
+        }
+        command.emplace_back("--");
+        command.push_back(cpp_header);
+        const auto result = kirx::driver::run_command(command);
+        if (!result) {
+            std::println(stderr, "Cannot run {}: {}", python, result.error());
+            return kFailure;
+        }
+        std::print(stderr, "{}", result->output);
+        return result->status;
     }
     if (bindgen_cmd->parsed()) {
         return run_bindgen(std::move(bindgen_options), bindgen_allow, bindgen_output);
