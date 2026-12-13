@@ -89,6 +89,7 @@
 <li><a href="#math">数学 std.math</a></li>
 <li><a href="#io">ファイルと入出力 std.io</a></li>
 <li><a href="#fs">パスとディレクトリ std.fs</a></li>
+<li><a href="#json">JSON std.json</a></li>
 <li><a href="#time">時間 std.time</a></li>
 <li><a href="#test">テスト std.test</a></li>
 <li><a href="#thread">スレッド std.thread</a></li>
@@ -114,7 +115,7 @@
 <dl class="term directory">
 <dt>組み込み関数</dt><dd class="api-index"><a href="#fn-print">print</a><a href="#fn-println">println</a><a href="#fn-convert">型変換</a></dd>
 <dt>型</dt><dd class="api-index"><a href="#string">string</a><a href="#char">char</a><a href="#list">List</a><a href="#array">T[N]</a><a href="#map">Map</a><a href="#set">Set</a><a href="#optional">T?</a><a href="#result">Result</a></dd>
-<dt>モジュール</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#fs">std.fs</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
+<dt>モジュール</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#fs">std.fs</a><a href="#json">std.json</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
 <dt>描画</dt><dd class="api-index"><a href="#gfx-glfw">gfx.glfw</a><a href="#gfx-vulkan">gfx.vulkan</a><a href="vulkan.html">Vulkan バインディング</a></dd>
 </dl>
 <h3>形（シグネチャ）の読み方</h3>
@@ -1204,6 +1205,37 @@ void main() {
     for (string name in fs.list_dir(directory).unwrap()) {
         println(name);
     }
+}</code></pre>
+</section>
+<section id="json">
+<h2>JSON std.json</h2>
+<p><code>std.json</code> は <code>json.Value</code> の解析、取り出し、生成、文字列化に使います。値は変更不可で、コピーは内部データを共有します。</p>
+<div class="table"><table><thead><tr><th>関数</th><th>戻り値</th><th>動作</th></tr></thead><tbody>
+<tr><td><code>parse(text)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>JSON 値をひとつ読み込みます。失敗時は理由と先頭からのバイト位置（1 始まり）を返します。</td></tr>
+<tr><td><code>stringify(value)</code></td><td><code>string</code></td><td>インデントのない UTF-8 の JSON を返します。オブジェクトのキーは UTF-8 のバイト順です。</td></tr>
+<tr><td><code>kind(value)</code></td><td><code>string</code></td><td><code>null</code>、<code>boolean</code>、<code>integer</code>、<code>number</code>（浮動小数）、<code>string</code>、<code>array</code>、<code>object</code> のいずれかを返します。</td></tr>
+<tr><td><code>null_value()</code>, <code>boolean(value)</code>, <code>integer(value)</code>, <code>unsigned_integer(value)</code>, <code>object()</code></td><td><code>json.Value</code></td><td>順に JSON の null、真偽値、符号付き64ビット整数、符号なし64ビット整数、空のオブジェクトを作ります。</td></tr>
+<tr><td><code>number(value)</code>, <code>text(value)</code>, <code>array(values)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>有限の <code>f64</code>、UTF-8 文字列、値の配列を作ります。</td></tr>
+<tr><td><code>as_bool(value)</code>, <code>as_i64(value)</code>, <code>as_u64(value)</code>, <code>as_f64(value)</code>, <code>as_string(value)</code>, <code>as_array(value)</code></td><td>指定した型の Optional</td><td>値を指定した型で取り出します。型が違うか整数が範囲外なら <code>null</code> を返します。<code>as_f64</code> は整数も取り出せますが、丸めが生じることがあります。</td></tr>
+<tr><td><code>keys(value)</code></td><td><code>List&lt;string&gt;?</code></td><td>オブジェクトのキーを UTF-8 のバイト順に返します。ほかの値なら <code>null</code> を返します。</td></tr>
+<tr><td><code>get(value, key)</code></td><td><code>json.Value?</code></td><td>キーの値を返します。キーがないかオブジェクトでなければ空の Optional を、キーの値が JSON の null なら、その値を含む Optional を返します。</td></tr>
+<tr><td><code>set(value, key, replacement)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>キーを追加または置換した新しいオブジェクトを返します。</td></tr>
+</tbody></table></div>
+<p>整数は −2⁶³〜2⁶⁴−1 の範囲で正確に保持します。小数点または指数のある数は有限の <code>f64</code> に丸めます。範囲外の数値、復号後に同じになる重複キー、不正な UTF-8、対にならないサロゲート、先頭の BOM、末尾カンマはエラーです。解析と値の作成・更新で、配列とオブジェクトのネストは128段までです。</p>
+<p>例を試すには <code>{"enabled":false,"quality":2}</code> を <code>settings.json</code> に保存します。実行すると更新した JSON を <code>settings.updated.json</code> に書き出します。</p>
+<pre><code class="ks">import std.io;
+import std.json;
+
+Result&lt;void, string&gt; enable(string path, string destination) {
+    string text = io.read_file(path)?;
+    json.Value settings = json.parse(text)?;
+    json.Value updated = json.set(settings, "enabled", json.boolean(true))?;
+    return io.write_file(destination, json.stringify(updated));
+}
+
+void main() {
+    enable("settings.json", "settings.updated.json").unwrap();
+    println(io.read_file("settings.updated.json").unwrap());
 }</code></pre>
 </section>
 <section id="time">

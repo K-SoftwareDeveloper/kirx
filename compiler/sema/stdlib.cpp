@@ -116,6 +116,28 @@ constexpr std::array kFunctions{
     function("fs", "create_directories", "Result<bool, string>(string)", "fs_create_directories"),
     function("fs", "list_dir", "Result<List<string>, string>(string)", "fs_list_dir"),
 
+    // ---- std.json -----------------------------------------------------------------------
+    function("json", "parse", "Result<json.Value, string>(string)", "json_parse"),
+    function("json", "stringify", "string(json.Value)", "json_stringify"),
+    function("json", "kind", "string(json.Value)", "json_kind"),
+    function("json", "null_value", "json.Value()", "json_null"),
+    function("json", "boolean", "json.Value(bool)", "json_boolean"),
+    function("json", "integer", "json.Value(i64)", "json_integer"),
+    function("json", "unsigned_integer", "json.Value(u64)", "json_unsigned"),
+    function("json", "number", "Result<json.Value, string>(f64)", "json_number"),
+    function("json", "text", "Result<json.Value, string>(string)", "json_text"),
+    function("json", "array", "Result<json.Value, string>(List<json.Value>)", "json_array"),
+    function("json", "object", "json.Value()", "json_object"),
+    function("json", "as_bool", "bool?(json.Value)", "json_as_bool"),
+    function("json", "as_i64", "i64?(json.Value)", "json_as_i64"),
+    function("json", "as_u64", "u64?(json.Value)", "json_as_u64"),
+    function("json", "as_f64", "f64?(json.Value)", "json_as_f64"),
+    function("json", "as_string", "string?(json.Value)", "json_as_string"),
+    function("json", "as_array", "List<json.Value>?(json.Value)", "json_as_array"),
+    function("json", "keys", "List<string>?(json.Value)", "json_keys"),
+    function("json", "get", "json.Value?(json.Value, string)", "json_get"),
+    function("json", "set", "Result<json.Value, string>(json.Value, string, json.Value)", "json_set"),
+
     // ---- std.test（`kirx test`） -----------------------------------------------------
     // 条件が false なら、そのテストを失敗にする（panic）
     function("test", "assert", "void(bool)", "test_assert"),
@@ -149,7 +171,7 @@ std::span<const NativeFunction> native_functions() {
 
 bool is_native_module(std::string_view name) {
     return name == "math" || name == "io" || name == "fs" || name == "string" || name == "test" ||
-           name == "thread" || name == "time";
+           name == "thread" || name == "time" || name == "json";
 }
 
 } // namespace kirx::sema

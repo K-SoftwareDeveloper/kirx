@@ -13,6 +13,8 @@ set(KIRX_RT_HEADERS
     kirx/generic.hpp
     kirx/int.hpp
     kirx/io.hpp
+    kirx/json.hpp
+    kirx/json_value.hpp
     kirx/lang.hpp
     kirx/list.hpp
     kirx/map.hpp

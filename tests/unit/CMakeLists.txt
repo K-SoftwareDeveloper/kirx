@@ -44,6 +44,7 @@ add_executable(kirx_unit_tests
     runtime_box_test.cpp
     runtime_defer_test.cpp
     runtime_list_test.cpp
+    runtime_json_test.cpp
     runtime_map_test.cpp
     runtime_panic_test.cpp
     runtime_rc_test.cpp

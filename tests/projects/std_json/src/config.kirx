@@ -1,0 +1,11 @@
+import std.io;
+import std.json;
+
+public Result<json.Value, string> load(string path) {
+    string text = io.read_file(path)?;
+    return json.parse(text);
+}
+
+public Result<void, string> save(string path, json.Value settings) {
+    return io.write_file(path, json.stringify(settings));
+}

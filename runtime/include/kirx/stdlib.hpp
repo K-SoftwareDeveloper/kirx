@@ -68,8 +68,8 @@ inline String error_text(std::string_view what, const String& path, int error) {
     return String{text};
 }
 
-// text が正しい UTF-8 なら true（長すぎる符号化・サロゲート・範囲外は誤り）。
-inline bool is_valid_utf8(std::string_view text) noexcept {
+// UTF-8 が不正なら、最初の不正なバイト列の開始位置を返す。
+inline std::optional<std::size_t> invalid_utf8_offset(std::string_view text) noexcept {
     std::size_t i = 0;
     while (i < text.size()) {
         const auto c = static_cast<unsigned char>(text[i]);
@@ -89,25 +89,29 @@ inline bool is_valid_utf8(std::string_view text) noexcept {
             n = 3;
             cp = c & 0x07U;
         } else {
-            return false;
+            return i;
         }
         if (i + n >= text.size()) {
-            return false; // 続きのバイトが足りない
+            return i; // 続きのバイトが足りない
         }
         for (std::size_t k = 1; k <= n; ++k) {
             const auto d = static_cast<unsigned char>(text[i + k]);
             if ((d & 0xC0U) != 0x80U) {
-                return false;
+                return i;
             }
             cp = (cp << 6U) | (d & 0x3FU);
         }
         const char32_t min = n == 1 ? 0x80 : (n == 2 ? 0x800 : 0x10000);
         if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-            return false;
+            return i;
         }
         i += n + 1;
     }
-    return true;
+    return std::nullopt;
+}
+
+inline bool is_valid_utf8(std::string_view text) noexcept {
+    return !invalid_utf8_offset(text).has_value();
 }
 
 // ファイルを開く（mode は fopen と同じ。ASCII だけ）。パスは UTF-8。開けなければ nullptr で、

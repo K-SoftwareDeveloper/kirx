@@ -17,6 +17,7 @@
 #include "kirx/generic.hpp" // IWYU pragma: export
 #include "kirx/int.hpp"     // IWYU pragma: export
 #include "kirx/io.hpp"      // IWYU pragma: export
+#include "kirx/json_value.hpp" // IWYU pragma: export
 #include "kirx/list.hpp"    // IWYU pragma: export
 #include "kirx/map.hpp"     // IWYU pragma: export
 #include "kirx/panic.hpp"   // IWYU pragma: export
