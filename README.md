@@ -156,14 +156,16 @@ Python 3.10 以上と libclang、同じ版の Python バインディング（cla
 次の例では demo.hpp と同じディレクトリに生成物を置きます。
 
 ```sh
-python3 tools/import_cpp.py demo.hpp --type i32 --type f64 > api.kirx
+python3 tools/import_cpp.py demo.hpp --type i32 --type f64 -o api.kirx
 ```
 
 `import api;` で関数を呼べます。ヘッダに直接書かれた基本数値型・bool・void の自由関数と、
 型引数が1個で引数から型を推論できる関数テンプレートに対応します。
 `--type` はテンプレート用の具体型です。名前空間は平坦化されます。
-クラスやポインタ、制約付きテンプレートは対象外です。生成した宣言とスキップの警告を確認してください。
-補助ヘッダ `demo.hpp.kirx.hpp` は上書きしないので、再生成時は古い生成物を移動してください。
+値型クラスの公開コンストラクタとメソッドも取り込めます。例えば
+`template<class T> class Box` の整数版は `api.Box_i32(42)` として構築できます。
+ポインタ・参照引数、複数の型パラメータ、制約付きテンプレートは対象外です。生成した宣言とスキップの警告を確認してください。
+`api.kirx` と補助ヘッダ `demo.hpp.kirx.hpp` は上書きしないので、再生成時は古い生成物を移動してください。
 動作確認には `python3 tests/cli/import_cpp.py build/release/compiler/kirx` を使います。
 
 ### LLVM IR の出力（実験的）

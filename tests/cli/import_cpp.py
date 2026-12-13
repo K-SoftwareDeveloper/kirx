@@ -12,19 +12,30 @@ with tempfile.TemporaryDirectory() as tmp:
 namespace demo {
 inline int add(int x, int y) { return x + y; }
 template<class T> T twice(T x) { return x + x; }
+template<class T> class Box {
+    T value;
+public:
+    Box(T v) : value(v) {}
+    T get() const { return value; }
+    void set(T v) { value = v; }
+};
 void unsupported(int *p);
 }
 """)
-    generated = subprocess.run(
-        [sys.executable, tool, header, "--type", "i32", "--type", "f64"],
-        capture_output=True, text=True, check=True)
+    api = root / "api.kirx"
+    command = [sys.executable, tool, header, "--type", "i32", "--type", "f64", "-o", api]
+    generated = subprocess.run(command, capture_output=True, text=True, check=True)
     assert "Skipping unsupported" in generated.stderr
-    (root / "api.kirx").write_text(generated.stdout)
+    original = api.read_bytes()
+    assert subprocess.run(command, capture_output=True).returncode != 0
+    assert api.read_bytes() == original
     main = root / "main.kirx"
     main.write_text("""
 import api;
 void main() {
-    println(api.twice(api.add(20, 1)));
+    auto box = api.Box_i32(20);
+    box.set(api.add(box.get(), 1));
+    println(api.twice(box.get()));
     println(api.twice(1.25));
 }
 """)
