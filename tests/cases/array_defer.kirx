@@ -1,0 +1,39 @@
+// A return captures its result before running deferred blocks.
+int read(ref int n, bool early) {
+    defer {
+        int captured = n;
+        defer n += 1;
+        n = captured * 2;
+    }
+    if (early) {
+        return n;
+    }
+    defer n += 2;
+    return n;
+}
+
+void main() {
+    int n = 3;
+    println(read(ref n, true));  // expect: 3
+    println(n);                  // expect: 7
+    println(read(ref n, false)); // expect: 7
+    println(n);                  // expect: 19
+
+    int[3] xs = [1, 2, 3];
+    int i = 0;
+    xs[i++] += 4;
+    println(xs[0]); // expect: 5
+    println(i);     // expect: 1
+
+    defer println(99);
+    for (auto x in xs) {
+        defer println(x);
+        if (x == 5) {
+            continue;
+        }
+        break;
+    }
+    // expect: 5
+    // expect: 2
+    // expect: 99
+}

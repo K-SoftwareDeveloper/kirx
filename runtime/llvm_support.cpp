@@ -27,3 +27,10 @@ extern "C" [[noreturn]] void kirx_div_zero(int remainder, const char* path, std:
     }
     kirx::rt::panic_at(KIRX_MSG("0 で割った", "division by zero"), path, line);
 }
+
+extern "C" [[noreturn]] void kirx_array_bounds(int negative, const char* path, std::uint32_t line) {
+    if (negative != 0) {
+        kirx::rt::panic_at(KIRX_MSG("配列の添字が負の数", "array index is negative"), path, line);
+    }
+    kirx::rt::panic_at(KIRX_MSG("配列の添字が範囲外", "array index out of range"), path, line);
+}

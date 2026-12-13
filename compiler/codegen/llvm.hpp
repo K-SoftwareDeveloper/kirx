@@ -12,7 +12,7 @@ class Module;
 }
 
 namespace kirx::codegen {
-// Experimental release-mode scalar subset. Reject unsupported KIR as a unit.
+// Experimental release-mode backend. Reject unsupported KIR as a unit.
 struct LlvmProgram {
     std::string ir;
     bool runtime = false;

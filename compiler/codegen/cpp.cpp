@@ -2274,6 +2274,13 @@ private:
     std::string compound_assign(const kir::CompoundAssignExpr& e) {
         const std::string target = expr(*e.target());
         const std::string value = expr(*e.value());
+        // Keep a single reference to the array element so xs[i++] updates i only once.
+        if (e.target()->kind() == kir::ExprKind::Index &&
+            kir::cast<kir::IndexExpr>(e.target())->object()->type().is_array()) {
+            return std::format(
+                "[&] {{ auto& slot = {}; const auto lhs = slot; return slot = {}; }}()", target,
+                apply(e.op(), e.type(), "lhs", value));
+        }
         if (!order_matters(effects_of(*e.target()), effects_of(*e.value()))) {
             return std::format("({} = {})", target, apply(e.op(), e.type(), target, value));
         }

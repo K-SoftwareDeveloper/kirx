@@ -26,6 +26,16 @@ struct Emitter {
     std::unordered_map<const sema::Struct*, const Struct*> records;
 
     std::string ir_type(Type type) {
+        if (type.is_pointer()) {
+            return "ptr";
+        }
+        if (type.is_array()) {
+            auto item = ir_type(type.element());
+            if (item.empty()) {
+                return {};
+            }
+            return std::format("[{} x {}]", type.array_size(), item);
+        }
         if (type.is_tuple() || type.is_struct()) {
             std::string fields;
             auto append = [&](Type field) {
@@ -163,6 +173,9 @@ struct Emitter {
 
     // Allocate once per invocation, even for locals declared inside loops.
     void allocate(const Local& local) {
+        if (locals.contains(&local)) {
+            return; // A defer body may be emitted at several exits.
+        }
         const auto slot = std::format("%slot{}", locals.size());
         allocations += "  " + slot + " = alloca " + ir_type(local.type()) + "\n";
         locals.emplace(&local, slot);
@@ -247,8 +260,56 @@ struct Emitter {
 
     std::unordered_map<const Field*, std::string> statics;
 
+    std::string offset64(Type type, const std::string& value) {
+        if (type.bit_width() == 64) {
+            return value;
+        }
+        return instruction(std::format(
+            "{} {} {} to i64", type.is_signed_integer() ? "sext" : "zext", ir_type(type), value));
+    }
+
+    std::string indexed(const IndexExpr& access, bool temporary) {
+        auto array = access.object()->type();
+        if (!array.is_array() || ir_type(array).empty()) {
+            return {};
+        }
+        auto base = address(*access.object(), temporary);
+        auto value = expression(*access.index());
+        if (base.empty() || value.empty()) {
+            return {};
+        }
+        auto indexType = access.index()->type();
+        auto index = offset64(indexType, value);
+        // Unsigned comparison also rejects sign-extended negative indices.
+        auto valid = instruction(std::format("icmp ult i64 {}, {}", index, array.array_size()));
+        auto id = std::to_string(next++);
+        text += std::format("  br i1 {}, label %valid{}, label %bounds{}\n", valid, id, id);
+        label("bounds" + id);
+        runtime = true;
+        declarations.insert("declare void @kirx_array_bounds(i32, ptr, i32) noreturn\n");
+        std::string negative = "0";
+        if (indexType.is_signed_integer()) {
+            auto sign = instruction("icmp slt i64 " + index + ", 0");
+            negative = instruction("zext i1 " + sign + " to i32");
+        }
+        auto span = access.span();
+        const auto& file = sources.file(span.file);
+        text +=
+            std::format("  call void @kirx_array_bounds(i32 {}, ptr {}, i32 {})\n  unreachable\n",
+                        negative, literal(file.path()), file.line_column(span.begin).line);
+        label("valid" + id);
+        return instruction(
+            std::format("getelementptr {}, ptr {}, i64 0, i64 {}", ir_type(array), base, index));
+    }
+
     // Materialize rvalues once for borrowed temporaries.
     std::string address(const Expr& e, bool temporary = false) {
+        if (e.kind() == ExprKind::Index) {
+            return indexed(*cast<IndexExpr>(&e), temporary);
+        }
+        if (e.kind() == ExprKind::Deref) {
+            return expression(*cast<DerefExpr>(&e)->pointer());
+        }
         if (e.kind() == ExprKind::StaticField) {
             auto it = statics.find(&cast<StaticFieldExpr>(&e)->field());
             return it == statics.end() ? std::string{} : it->second;
@@ -373,7 +434,26 @@ struct Emitter {
         if (e.kind() == ExprKind::StructLiteral || e.kind() == ExprKind::ListLiteral) {
             return aggregate(e, type);
         }
-        if (e.kind() == ExprKind::StaticField || e.kind() == ExprKind::LocalRef ||
+        if (e.kind() == ExprKind::BuiltinCall) {
+            auto& call = *cast<BuiltinCallExpr>(&e);
+            if (call.args().size() != 1 || !call.args()[0]->type().is_array()) {
+                return {};
+            }
+            auto& array = *call.args()[0];
+            auto ptr = address(array, true);
+            if (ptr.empty()) {
+                return {};
+            }
+            if (call.builtin() == Builtin::ListLen) {
+                return std::to_string(array.type().array_size());
+            }
+            if (call.builtin() == Builtin::ListAsPtr || call.builtin() == Builtin::ListAsMutPtr) {
+                return ptr;
+            }
+            return {};
+        }
+        if (e.kind() == ExprKind::Deref || e.kind() == ExprKind::Index ||
+            e.kind() == ExprKind::StaticField || e.kind() == ExprKind::LocalRef ||
             e.kind() == ExprKind::This || e.kind() == ExprKind::Field ||
             e.kind() == ExprKind::TupleField) {
             auto slot = address(e, true);
@@ -384,38 +464,41 @@ struct Emitter {
         }
         if (e.kind() == ExprKind::CompoundAssign) {
             const auto* update = cast<CompoundAssignExpr>(&e);
-            if (update->target()->kind() != ExprKind::StaticField &&
-                update->target()->kind() != ExprKind::LocalRef &&
-                update->target()->kind() != ExprKind::Field &&
-                update->target()->kind() != ExprKind::TupleField) {
-                return {};
-            }
-            BinaryExpr operation{e.span(), e.type(), update->op(), update->target(),
-                                 update->value()};
-            const AssignExpr assignment{e.span(), update->target(), &operation};
-            return expression(assignment);
-        }
-        if (e.kind() == ExprKind::Assign || e.kind() == ExprKind::IncDec) {
-            const auto* inc = e.kind() == ExprKind::IncDec ? cast<IncDecExpr>(&e) : nullptr;
-            const auto* target = inc ? inc->target() : cast<AssignExpr>(&e)->target();
-            auto slot = address(*target);
+            auto slot = address(*update->target());
             if (slot.empty()) {
                 return {};
             }
-            if (inc) {
-                const auto old = expression(*target);
-                const auto updated =
-                    instruction(std::format("{}{} {} {}, {}", e.type().is_float() ? "f" : "",
-                                            inc->is_increment() ? "add" : "sub", type, old,
-                                            e.type().is_float() ? "1.0" : "1"));
-                write_value(type, slot, updated);
-                return inc->is_prefix() ? updated : old;
-            }
-            const auto value = expression(*cast<AssignExpr>(&e)->value());
+            auto old = instruction("load " + type + ", ptr " + slot);
+            BinaryExpr operation{e.span(), e.type(), update->op(), update->target(),
+                                 update->value()};
+            auto value = arithmetic(operation, old, type);
             if (!value.empty()) {
                 write_value(type, slot, value);
             }
             return value;
+        }
+        if (e.kind() == ExprKind::Assign) {
+            const auto& assign = *cast<AssignExpr>(&e);
+            auto value = expression(*assign.value());
+            auto slot = address(*assign.target());
+            if (value.empty() || slot.empty()) {
+                return {};
+            }
+            write_value(type, slot, value);
+            return value;
+        }
+        if (e.kind() == ExprKind::IncDec) {
+            auto* inc = cast<IncDecExpr>(&e);
+            auto slot = address(*inc->target());
+            if (slot.empty() || !e.type().is_numeric()) {
+                return {};
+            }
+            auto old = instruction("load " + type + ", ptr " + slot);
+            auto updated = instruction(std::format("{}{} {} {}, {}", e.type().is_float() ? "f" : "",
+                                                   inc->is_increment() ? "add" : "sub", type, old,
+                                                   e.type().is_float() ? "1.0" : "1"));
+            write_value(type, slot, updated);
+            return inc->is_prefix() ? updated : old;
         }
         if (e.kind() == ExprKind::Call || e.kind() == ExprKind::MethodCall) {
             auto* method = e.kind() == ExprKind::MethodCall ? cast<MethodCallExpr>(&e) : nullptr;
@@ -468,7 +551,8 @@ struct Emitter {
             return {};
         }
         const auto& op = *cast<BinaryExpr>(&e);
-        if (op.lhs()->type().is_tuple() || op.lhs()->type().is_struct()) {
+        if (op.lhs()->type().is_array() || op.lhs()->type().is_tuple() ||
+            op.lhs()->type().is_struct()) {
             return {};
         }
         const auto lhs = expression(*op.lhs());
@@ -496,9 +580,31 @@ struct Emitter {
             return instruction(
                 std::format("phi i1 [ {}, %{} ], [ {}, %computed{} ]", !both, short_path, rhs, id));
         }
-        const auto rhs = expression(*op.rhs());
+        return arithmetic(op, lhs, type);
+    }
+
+    std::string arithmetic(const BinaryExpr& op, const std::string& lhs, const std::string& type) {
+        auto rhs = expression(*op.rhs());
         if (rhs.empty()) {
             return {};
+        }
+        return binary_value(op, lhs, rhs, type);
+    }
+
+    std::string binary_value(const BinaryExpr& op, const std::string& lhs, const std::string& rhs,
+                             const std::string& type) {
+        if (op.lhs()->type().is_pointer()) {
+            auto element = ir_type(op.lhs()->type().element());
+            if (element.empty() || !op.rhs()->type().is_integer() ||
+                (op.op() != BinaryOp::Add && op.op() != BinaryOp::Sub)) {
+                return {};
+            }
+            auto offset = offset64(op.rhs()->type(), rhs);
+            if (op.op() == BinaryOp::Sub) {
+                offset = instruction("sub i64 0, " + offset);
+            }
+            return instruction(
+                std::format("getelementptr {}, ptr {}, i64 {}", element, lhs, offset));
         }
         // No nsw/nuw: release arithmetic wraps.
         const auto binary = [&](std::string_view opcode) {
@@ -592,14 +698,27 @@ struct Emitter {
         }
     }
 
-    bool block(const BlockStmt& body, const std::string& loop = {}) {
+    std::vector<const BlockStmt*> deferred;
+
+    // Each exit gets its own cleanup code. Sibling branches retain the same pending actions.
+    bool cleanup(std::size_t depth) {
+        for (auto i = deferred.size(); i > depth; --i) {
+            if (!block(*deferred[i - 1])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool block(const BlockStmt& body, const std::string& loop = {}, std::size_t loop_depth = 0) {
+        auto depth = deferred.size();
         for (const auto* stmt : body.stmts()) {
             if (terminated) {
                 break;
             }
             switch (stmt->kind()) {
                 case StmtKind::Block:
-                    if (!block(*cast<BlockStmt>(stmt), loop)) {
+                    if (!block(*cast<BlockStmt>(stmt), loop, loop_depth)) {
                         return false;
                     }
                     break;
@@ -632,12 +751,18 @@ struct Emitter {
                 case StmtKind::Return: {
                     const auto* result = cast<ReturnStmt>(stmt)->value();
                     if (!result) {
+                        if (!cleanup(0)) {
+                            return false;
+                        }
                         text += void_return;
                         terminated = true;
                         break;
                     }
                     const auto value = expression(*result);
                     if (value.empty()) {
+                        return false;
+                    }
+                    if (!cleanup(0)) {
                         return false;
                     }
                     text += "  ret " + ir_type(result->type()) + " " + value + "\n";
@@ -654,13 +779,13 @@ struct Emitter {
                     text +=
                         std::format("  br i1 {}, label %yes{}, label %no{}\n", condition, id, id);
                     label("yes" + id);
-                    if (!block(*branch.then_branch(), loop)) {
+                    if (!block(*branch.then_branch(), loop, loop_depth)) {
                         return false;
                     }
                     const bool left_ended = terminated;
                     jump("merge" + id);
                     label("no" + id);
-                    if (branch.else_branch() && !block(*branch.else_branch(), loop)) {
+                    if (branch.else_branch() && !block(*branch.else_branch(), loop, loop_depth)) {
                         return false;
                     }
                     if (!left_ended || !terminated) {
@@ -680,7 +805,7 @@ struct Emitter {
                     }
                     text += std::format("  br i1 {}, label %body{}, label %exit{}\n", cond, id, id);
                     label("body" + id);
-                    if (!block(*iteration.body(), id)) {
+                    if (!block(*iteration.body(), id, deferred.size())) {
                         return false;
                     }
                     jump("step" + id);
@@ -694,15 +819,20 @@ struct Emitter {
                 }
                 case StmtKind::Continue:
                 case StmtKind::Break:
-                    if (loop.empty()) {
+                    if (loop.empty() || !cleanup(loop_depth)) {
                         return false;
                     }
                     jump((stmt->kind() == StmtKind::Break ? "exit" : "step") + loop);
                     break;
                 case StmtKind::Defer:
-                    return false;
+                    deferred.push_back(cast<DeferStmt>(stmt)->body());
+                    break;
             }
         }
+        if (!terminated && !cleanup(depth)) {
+            return false;
+        }
+        deferred.resize(depth);
         return true;
     }
 
