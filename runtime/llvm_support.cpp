@@ -3,7 +3,9 @@
 #include "kirx/list.hpp"
 #include "kirx/panic.hpp"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <unordered_set>
@@ -276,4 +278,84 @@ extern "C" std::uint32_t kirx_char(std::uint64_t value, const char* path, int li
             path, line);
     }
     return static_cast<std::uint32_t>(value);
+}
+
+namespace {
+// Sets share the list representation so items() can hand out a COW snapshot.
+// The key tag is the signed byte width (negative for signed integers), or zero for text.
+template <class T>
+T read_key(const void* data) {
+    T value;
+    std::memcpy(&value, data, sizeof(value));
+    return value;
+}
+
+template <class T>
+int compare_keys(const void* a, const void* b) {
+    auto x = read_key<T>(a);
+    auto y = read_key<T>(b);
+    return (x > y) - (x < y);
+}
+
+int key_order(const void* a, const void* b, int tag) {
+    switch (tag) {
+        case 0:
+            return kirx_compare(read_key<const Text*>(a), read_key<const Text*>(b));
+        case -1:
+            return compare_keys<std::int8_t>(a, b);
+        case -2:
+            return compare_keys<std::int16_t>(a, b);
+        case -4:
+            return compare_keys<std::int32_t>(a, b);
+        case -8:
+            return compare_keys<std::int64_t>(a, b);
+        case 1:
+            return compare_keys<std::uint8_t>(a, b);
+        case 2:
+            return compare_keys<std::uint16_t>(a, b);
+        case 4:
+            return compare_keys<std::uint32_t>(a, b);
+        case 8:
+            return compare_keys<std::uint64_t>(a, b);
+        default:
+            std::abort();
+    }
+}
+} // namespace
+
+extern "C" int kirx_set_operation(void* slot, const void* key, int tag, int operation) {
+    auto* current = read_list(slot);
+    std::ptrdiff_t index = 0;
+    bool found = false;
+    if (current) {
+        auto& items = current->items;
+        auto it = std::lower_bound(items.begin(), items.end(), key,
+                                   [tag](const Slot& item, const void* target) {
+                                       return key_order(item.data(), target, tag) < 0;
+                                   });
+        index = it - items.begin();
+        found = it != items.end() && key_order(it->data(), key, tag) == 0;
+    }
+    // 0 queries membership, +1 inserts, -1 removes.
+    if (operation == 0) {
+        return found;
+    }
+    const bool insert = operation > 0;
+    // Duplicate inserts and absent removals must not detach the buffer.
+    if (found == insert) {
+        return 0;
+    }
+    auto& items = writable(slot)->items;
+    if (insert) {
+        if (items.size() >= static_cast<std::size_t>(INT32_MAX)) {
+            kirx::rt::panic(KIRX_MSG("長さが int に収まらない", "length does not fit in int"));
+        }
+        Slot value(1);
+        std::memcpy(value.data(), key,
+                    tag == 0 ? sizeof(const Text*) : static_cast<std::size_t>(std::abs(tag)));
+        items.insert(items.begin() + index, std::move(value));
+    } else {
+        items.erase(items.begin() + index);
+    }
+    return 1;
 }

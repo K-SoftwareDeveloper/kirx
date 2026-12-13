@@ -71,7 +71,7 @@ endif()
 find_program(CLANGXX_DRIVER clang++)
 if(CLANG_DRIVER AND CLANGXX_DRIVER)
     foreach(sample integers floats fizzbuzz function_features ref_params aggregate_values structs arrays array_defer
-                   strings string_interpolation text_lifetime defer params unique_struct lists list_snapshot range_for tuples chars)
+                   strings string_interpolation text_lifetime defer params unique_struct lists list_snapshot range_for tuples chars set_snapshot)
         set(source "${CMAKE_CURRENT_LIST_DIR}/../cases/${sample}.kirx")
         execute_process(COMMAND "${KIRX}" run "${source}" --release
             OUTPUT_VARIABLE reference COMMAND_ERROR_IS_FATAL ANY)
