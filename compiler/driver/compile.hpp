@@ -31,6 +31,7 @@ struct ProgramOptions {
     // `kirx test` 用にコンパイルする。入口の main は要らず、テストを走らせる main を作る
     // （codegen::CppOptions::test_entry_point）。テストは入口のパッケージのモジュールから探す。
     bool test = false;
+    bool library = false;
     // import されていなくても読むモジュールのファイル（入口のパッケージの src/ の中）。
     // `kirx test` で、src/ の .kirx ファイルすべてのテストを走らせるのに使う。
     std::vector<std::filesystem::path> extra_modules;

@@ -242,3 +242,13 @@ set_tests_properties(cli/unicode-path PROPERTIES
     TIMEOUT 900
     ENVIRONMENT "${kirx_unicode_env}"
 )
+
+add_test(NAME cli/export-cpp
+    COMMAND ${CMAKE_COMMAND}
+        -DKIRX=$<TARGET_FILE:kirx>
+        -DCXX=${CMAKE_CXX_COMPILER}
+        -DRUNTIME=${PROJECT_SOURCE_DIR}/runtime/include
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/export-work
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/export.cmake
+)
+set_tests_properties(cli/export-cpp PROPERTIES LABELS cli TIMEOUT 120)
