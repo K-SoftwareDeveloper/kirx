@@ -105,6 +105,12 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
 
+      - name: Test C++ template imports
+        if: matrix.preset == 'debug' && matrix.compiler.name == 'clang-19'
+        run: |
+          sudo apt-get install -y --no-install-recommends python3-clang-19
+          /usr/bin/python3 tests/cli/import_cpp.py build/debug/compiler/kirx
+
       - name: Upload vcpkg logs on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
