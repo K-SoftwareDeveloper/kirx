@@ -191,24 +191,34 @@ inline std::expected<void, String> write(const String& path, const String& text,
 
 // ---- std.string: 文字列 ------------------------------------------------------------------
 
-[[nodiscard]] inline String str_trim_start(const String& s) {
-    std::string_view text = s.view();
+namespace stdlib_detail {
+
+[[nodiscard]] inline std::string_view trim_start_view(std::string_view text) noexcept {
     while (!text.empty() && stdlib_detail::is_space(text.front())) {
         text.remove_prefix(1);
     }
-    return String{text};
+    return text;
 }
 
-[[nodiscard]] inline String str_trim_end(const String& s) {
-    std::string_view text = s.view();
+[[nodiscard]] inline std::string_view trim_end_view(std::string_view text) noexcept {
     while (!text.empty() && stdlib_detail::is_space(text.back())) {
         text.remove_suffix(1);
     }
-    return String{text};
+    return text;
+}
+
+} // namespace stdlib_detail
+
+[[nodiscard]] inline String str_trim_start(const String& s) {
+    return String{stdlib_detail::trim_start_view(s.view())};
+}
+
+[[nodiscard]] inline String str_trim_end(const String& s) {
+    return String{stdlib_detail::trim_end_view(s.view())};
 }
 
 [[nodiscard]] inline String str_trim(const String& s) {
-    return str_trim_end(str_trim_start(s));
+    return String{stdlib_detail::trim_end_view(stdlib_detail::trim_start_view(s.view()))};
 }
 
 [[nodiscard]] inline bool str_starts_with(const String& s, const String& prefix) noexcept {
