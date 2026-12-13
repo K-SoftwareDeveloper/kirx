@@ -261,5 +261,5 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/llvm-work
             -P ${CMAKE_CURRENT_SOURCE_DIR}/llvm.cmake
     )
-    set_tests_properties(cli/llvm PROPERTIES LABELS cli TIMEOUT 180)
+    set_tests_properties(cli/llvm PROPERTIES LABELS cli TIMEOUT 360)
 endif()

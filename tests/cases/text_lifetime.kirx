@@ -1,0 +1,22 @@
+// A copy survives later iterations, including nested loops and ref writes.
+void build(ref string result) {
+    string saved = "";
+    for (auto i in 0..30) {
+        for (auto j in 0..2) {
+            result += "あ";
+        }
+        if (i == 2) {
+            saved = result;
+        }
+    }
+    println(saved.len); // expect: 18
+    println(saved.contains("ああ")); // expect: true
+    println(saved.contains("い")); // expect: false
+}
+
+void main() {
+    string result = "";
+    build(ref result);
+    println(result.len); // expect: 180
+    println("{'界'} {true} {18446744073709551615u64}"); // expect: 界 true 18446744073709551615
+}
