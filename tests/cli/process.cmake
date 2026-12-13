@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.25)
 
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}/child dir 日本語")
-file(WRITE "${WORK}/marker.txt" "parent\n")
-file(WRITE "${WORK}/child dir 日本語/marker.txt" "child\n")
+file(WRITE "${WORK}/marker.txt" "parent")
+file(WRITE "${WORK}/child dir 日本語/marker.txt" "child")
 file(COPY_FILE "${PROBE}" "${WORK}/process helper 日本語.exe")
 file(WRITE "${WORK}/with spaces and no native format.exe" "ordinary text\n")
 if(NOT CMAKE_HOST_WIN32)
@@ -36,7 +36,7 @@ void main() {
         first.join();
         second.join();
     });
-    test.assert_eq(io.read_file("marker.txt").unwrap(), "parent\n");
+    test.assert_eq(io.read_file("marker.txt").unwrap(), "parent");
     test.assert(process.run("./missing.exe", [], null).is_err());
     test.assert(process.run("./process helper 日本語.exe", [], "missing directory").is_err());
     test.assert(process.run("./with spaces and no native format.exe", [], null).is_err());
