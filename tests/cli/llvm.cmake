@@ -6,7 +6,13 @@ i32 factorial(i32 n) {
     if (n <= 1) { return 1; } else { return n * factorial(n - 1); }
 }
 i32 main() {
-    auto scale = add(5, 2);
+    int scale = 0;
+    for (int i = 0; i < 10; i++) {
+        if (i == 2) { continue; }
+        if (i == 5) { break; }
+        scale = add(scale, i);
+    }
+    while (scale > 7) { scale--; }
     return scale * factorial(3);
 }
 ]=])
@@ -23,4 +29,16 @@ execute_process(COMMAND "${KIRX}" emit-llvm unsupported.kirx WORKING_DIRECTORY "
     RESULT_VARIABLE result OUTPUT_VARIABLE ir)
 if(result EQUAL 0 OR NOT ir STREQUAL "")
     message(FATAL_ERROR "Unexpected IR for unsupported input")
+endif()
+
+find_program(CLANG_DRIVER clang)
+if(CLANG_DRIVER)
+    execute_process(COMMAND "${KIRX}" build input.kirx --llvm --release -o "llvm test.exe"
+        WORKING_DIRECTORY "${WORK}" COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND "${WORK}/llvm test.exe" RESULT_VARIABLE built)
+    execute_process(COMMAND "${KIRX}" run input.kirx --llvm --release
+        WORKING_DIRECTORY "${WORK}" RESULT_VARIABLE ran)
+    if(NOT built STREQUAL "42" OR NOT ran STREQUAL "42")
+        message(FATAL_ERROR "Unexpected LLVM build/run results ${built}, ${ran}")
+    endif()
 endif()

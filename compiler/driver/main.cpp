@@ -390,7 +390,7 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
     return kirx::driver::project_output(build);
 }
 
-int emit_llvm(const std::filesystem::path& file) {
+int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& binary = {}) {
     SourceManager sources;
     DiagnosticEngine diagnostics;
     const std::vector<kirx::driver::Package> packages{
@@ -409,7 +409,26 @@ int emit_llvm(const std::filesystem::path& file) {
         std::println(stderr, "Unsupported LLVM input: expected i32 functions with supported expressions and terminating returns");
         return kFailure;
     }
-    std::print("{}", *ir);
+    if (binary.empty()) {
+        std::print("{}", *ir);
+        return 0;
+    }
+    auto temp = make_work_dir();
+    if (!temp) {
+        return temp.error();
+    }
+    const auto path = temp->path() / "program.ll";
+    if (auto written = write_file(path, *ir); !written) {
+        print_diagnostic(written.error(), sources);
+        return kFailure;
+    }
+    const auto result = kirx::driver::run_command(
+        {"clang", "-O2", path.string(), "-o", binary.string()}, kirx::driver::compiler_env());
+    if (!result || result->status != 0) {
+        std::println(stderr, "LLVM build failed (clang): {}",
+                     result ? result->output : result.error());
+        return kFailure;
+    }
     return 0;
 }
 
@@ -521,11 +540,15 @@ int run_program(const std::filesystem::path& binary, const std::vector<std::stri
     return status;
 }
 
-int run_run(std::string source, bool release, std::vector<std::string> args) {
+int run_run(std::string source, bool release, bool llvm, std::vector<std::string> args) {
     if (!source.empty() && !source.ends_with(kirx::source::kExtension)) {
         // `kirx run -- a b`（プロジェクトを実行する）の a は、プログラムの引数
         args.insert(args.begin(), std::move(source));
         source.clear();
+    }
+    if (llvm && (source.empty() || !release)) {
+        std::println(stderr, "--llvm requires a .kirx file and --release");
+        return kFailure;
     }
     if (source.empty()) {
         const std::optional<Project> project = find_project();
@@ -544,6 +567,9 @@ int run_run(std::string source, bool release, std::vector<std::string> args) {
     }
     const std::filesystem::path binary =
         work_dir->path() / ("program" + std::string{kirx::platform::kExecutableSuffix});
+    if (llvm) {
+        return emit_llvm(source, binary) == 0 ? run_program(binary, args) : kFailure;
+    }
     const BuildRequest request{
         .source = source,
         .output = binary,
@@ -842,6 +868,7 @@ int main(int argc, char** argv) {
     export_cmd->add_option("file", export_source)->required();
     export_cmd->add_option("-o,--output", export_directory, "New output directory")->required();
 
+    bool build_llvm = false;
     BuildRequest build_request;
     CLI::App* build_cmd =
         app.add_subcommand("build", "Build the project in this directory, or a .kirx file");
@@ -850,18 +877,21 @@ int main(int argc, char** argv) {
     std::string output;
     build_cmd->add_option("-o,--output", output,
                           "Output executable (default: the file name without .kirx)");
+    build_cmd->add_flag("--llvm", build_llvm, "Use experimental LLVM backend (single file, --release)");
     build_cmd->add_flag("--release", build_request.release,
                         "Optimize, and wrap around on integer overflow instead of panicking");
     build_cmd->add_option("--emit-cpp", build_request.emit_cpp,
                           "Also write the generated C++ to this path");
 
     std::string run_source;
+    bool run_llvm = false;
     bool run_release = false;
     std::vector<std::string> run_args;
     CLI::App* run_cmd =
         app.add_subcommand("run", "Build and run the project in this directory, or a .kirx file");
     run_cmd->add_option("file", run_source,
                         "The .kirx file to run (default: the project in this directory)");
+    run_cmd->add_flag("--llvm", run_llvm, "Use experimental LLVM backend (single file, --release)");
     run_cmd->add_flag("--release", run_release,
                       "Optimize, and wrap around on integer overflow instead of panicking");
     run_cmd->add_option("args", run_args, "Arguments for the program (after --)");
@@ -958,11 +988,19 @@ int main(int argc, char** argv) {
         return export_cpp(export_source, export_directory);
     }
     if (build_cmd->parsed()) {
+        if (build_llvm) {
+            if (build_request.source.empty() || !build_request.release || !build_request.emit_cpp.empty()) {
+                std::println(stderr, "--llvm requires a file and --release, and excludes --emit-cpp");
+                return kFailure;
+            }
+            return emit_llvm(build_request.source, output.empty() ? default_output(build_request.source)
+                                                                  : std::filesystem::path{output});
+        }
         build_request.output = output;
         return run_build(std::move(build_request));
     }
     if (run_cmd->parsed()) {
-        return run_run(run_source, run_release, run_args);
+        return run_run(run_source, run_release, run_llvm, run_args);
     }
     if (test_cmd->parsed()) {
         return run_test(test_source, test_filter, test_release);
