@@ -941,7 +941,20 @@ private:
     }
 
     // `型 名前` の並び（変数の宣言の始まり）。`a < b > c` のような式も宣言とみなす。
+    [[nodiscard]] bool scoped_async() const {
+        return at(TokenKind::Identifier) && text(peek()) == "async" &&
+               peek(1).is(TokenKind::Identifier) && peek(2).is(TokenKind::LBrace);
+    }
+
+    [[nodiscard]] bool prefix_await() const {
+        return at(TokenKind::Identifier) && text(peek()) == "await" &&
+               peek(1).is(TokenKind::Identifier) && !peek(2).is(TokenKind::Equal);
+    }
+
     [[nodiscard]] bool looks_like_var_decl() const {
+        if (scoped_async() || prefix_await()) {
+            return false;
+        }
         if (at(TokenKind::KwConst) || at(TokenKind::KwAuto)) {
             return true;
         }
@@ -2278,6 +2291,27 @@ private:
 
     ast::Expr* parse_prefix() {
         const Token& t = peek();
+        // Desugar to the existing scope and handle methods so capture and result
+        // checks stay identical for both spellings. Keep ordinary calls named
+        // async(...) and await(...) available to existing programs.
+        if (scoped_async()) {
+            advance();
+            auto* scope = arena_.make<ast::NameExpr>(identifier(advance()));
+            auto* member = arena_.make<ast::MemberExpr>(span_from(t.span.begin), scope, identifier(t));
+            const auto begin = peek().span.begin;
+            auto* body = parse_block();
+            auto* fn = arena_.make<ast::LambdaExpr>(span_from(begin), std::span<ast::LambdaCapture>{},
+                                                    std::span<ast::LambdaParam>{}, nullptr, body);
+            return arena_.make<ast::CallExpr>(span_from(t.span.begin), member,
+                                              arena_.copy(std::vector<ast::Expr*>{fn}));
+        }
+        if (prefix_await()) {
+            advance();
+            auto* task = parse_expr(kPrefixBindingPower);
+            const auto full = span_from(t.span.begin);
+            auto* member = arena_.make<ast::MemberExpr>(full, task, identifier(t));
+            return arena_.make<ast::CallExpr>(full, member, std::span<ast::Expr*>{});
+        }
         if (const std::optional<ast::UnaryOp> op = prefix_op(t.kind)) {
             advance();
             ast::Expr* operand = parse_expr(kPrefixBindingPower);

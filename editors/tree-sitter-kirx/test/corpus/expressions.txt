@@ -218,3 +218,38 @@ void main() {
           (member_expression
             (identifier)
             (tuple_index)))))))
+
+============================================================
+スコープ付き async と await
+============================================================
+
+void main() {
+    auto task = async scope { return 40; };
+    println(await task + 2);
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (type_identifier)
+    (identifier)
+    (parameter_list)
+    (block
+      (variable_declaration
+        (auto)
+        (identifier)
+        (scoped_async_expression
+          (identifier)
+          (block
+            (return_statement
+              (integer_literal)))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (argument_list
+            (argument
+              (binary_expression
+                (await_expression
+                  (identifier))
+                (integer_literal)))))))))

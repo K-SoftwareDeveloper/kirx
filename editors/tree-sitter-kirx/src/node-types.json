@@ -30,6 +30,10 @@
         "named": true
       },
       {
+        "type": "await_expression",
+        "named": true
+      },
+      {
         "type": "binary_expression",
         "named": true
       },
@@ -95,6 +99,10 @@
       },
       {
         "type": "raw_string_literal",
+        "named": true
+      },
+      {
+        "type": "scoped_async_expression",
         "named": true
       },
       {
@@ -386,6 +394,22 @@
         ]
       },
       "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "await_expression",
+    "named": true,
+    "fields": {
+      "task": {
         "multiple": false,
         "required": true,
         "types": [
@@ -1965,6 +1989,32 @@
     }
   },
   {
+    "type": "scoped_async_expression",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
+      "scope": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "scoped_type_identifier",
     "named": true,
     "fields": {
@@ -2579,8 +2629,16 @@
     "named": false
   },
   {
+    "type": "async",
+    "named": false
+  },
+  {
     "type": "auto",
     "named": true
+  },
+  {
+    "type": "await",
+    "named": false
   },
   {
     "type": "block_comment",

@@ -175,6 +175,7 @@
 (visibility) @keyword.modifier
 
 "fn" @keyword.function
+["async" "await"] @keyword
 
 "operator" @keyword.operator
 

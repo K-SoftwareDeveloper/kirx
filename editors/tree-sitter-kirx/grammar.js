@@ -386,6 +386,8 @@ module.exports = grammar({
     _expression: $ => choice(
       $._primary_expression,
       $.unary_expression,
+      $.scoped_async_expression,
+      $.await_expression,
       $.binary_expression,
       $.assignment_expression,
       $.call_expression,
@@ -449,6 +451,9 @@ module.exports = grammar({
       optional(seq(field('name', $.identifier), ':')),
       field('value', $._expression),
     ),
+
+    scoped_async_expression: $ => seq('async', field('scope', $.identifier), field('body', $.block)),
+    await_expression: $ => prec(PREC.unary, seq('await', field('task', $._expression))),
 
     unary_expression: $ => prec(PREC.unary, seq(
       field('operator', choice('-', '!', '~', '++', '--', '&', '*')),
