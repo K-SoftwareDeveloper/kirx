@@ -215,6 +215,7 @@ if(WIN32)
     add_test(NAME example-dx/triangle
         COMMAND ${CMAKE_COMMAND}
             -DKIRX=$<TARGET_FILE:kirx>
+            -DRUN_DX_WARP=ON
             -DPROJECT=${PROJECT_SOURCE_DIR}/examples/dx12_triangle
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/example-dx-triangle
             -P ${CMAKE_CURRENT_SOURCE_DIR}/build_example.cmake)

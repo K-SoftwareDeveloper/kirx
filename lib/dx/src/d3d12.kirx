@@ -80,6 +80,7 @@ extern cpp "kirx_dx" {
     public Guid SwapChain3IID();
     public i32 QueryInterface(SwapChain chain, Guid iid, ref SwapChain3 output);
     public i32 CreateFactory(u32 flags, ref Factory output);
+    public i32 EnumWarpAdapter(Factory factory, ref Adapter output);
     public i32 EnumAdapters1(Factory factory, u32 index, ref Adapter output);
     public i32 CreateDevice(Adapter adapter, u32 level, ref Device output);
     public i32 CreateCommandQueue(Device device, QueueDesc desc, ref Queue output);

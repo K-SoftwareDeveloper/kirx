@@ -1,6 +1,11 @@
 #pragma once
 #include "kirx_dx.hpp"
 
+inline bool warp_test() {
+    wchar_t value[2]{};
+    return GetEnvironmentVariableW(L"KIRX_DX_WARP_TEST", value, 2) == 1 && value[0] == L'1';
+}
+
 inline kirx_dx::Window open_window() {
     auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW wc{};
@@ -18,6 +23,10 @@ inline kirx_dx::Window open_window() {
 }
 
 inline void wait_for_close(kirx_dx::Window window) {
+    if (warp_test()) {
+        DestroyWindow(window.handle);
+        return;
+    }
     MSG msg{};
     while (IsWindow(window.handle) && GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
