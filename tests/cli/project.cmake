@@ -102,6 +102,24 @@ file(TIMESTAMP "${app}/target/kirx-state.txt" state_after "%s")
 expect_eq("変更なしのビルドでの gen/main.cpp の更新時刻" "${after}" "${before}")
 expect_eq("変更なしのビルドでの kirx-state.txt の更新時刻" "${state_after}" "${state_before}")
 
+# CMake のビルド時設定も引き続き有効。
+set(previous_parallel "$ENV{CMAKE_BUILD_PARALLEL_LEVEL}")
+set(ENV{CMAKE_BUILD_PARALLEL_LEVEL} invalid)
+kirx_run(code out err "${app}" build)
+expect_eq("不正な並列数のビルド終了コード" "${code}" "1")
+if(NOT err MATCHES "CMAKE_BUILD_PARALLEL_LEVEL")
+    message(FATAL_ERROR "CMake の並列数のエラーが報告されていない: ${err}")
+endif()
+set(ENV{CMAKE_BUILD_PARALLEL_LEVEL} "${previous_parallel}")
+if(previous_parallel STREQUAL "")
+    unset(ENV{CMAKE_BUILD_PARALLEL_LEVEL})
+endif()
+
+# CMake キャッシュを失った場合は、記録した構成から復元する。
+file(REMOVE "${app}/target/release/cmake/CMakeCache.txt")
+kirx_run(code out err "${app}" build --release)
+expect_eq("キャッシュを削除した後のビルド終了コード（${err}）" "${code}" "0")
+
 # 同じ宣言を保った実装変更と、公開シグネチャの変更をそれぞれ増分ビルドする。
 file(WRITE "${app}/src/math/ops.kirx" "public int add(int a, int b) => a - b;\n")
 kirx_run(code out err "${app}" run --release)
