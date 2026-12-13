@@ -406,7 +406,7 @@ int emit_llvm(const std::filesystem::path& file) {
     }
     const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis));
     if (!ir) {
-        std::println(stderr, "Unsupported LLVM input: expected single-return i32 functions");
+        std::println(stderr, "Unsupported LLVM input: expected i32 functions with supported expressions and terminating returns");
         return kFailure;
     }
     std::print("{}", *ir);
