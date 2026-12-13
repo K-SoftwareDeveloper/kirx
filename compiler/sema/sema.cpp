@@ -5765,6 +5765,27 @@ private:
             .mutates = false,
         },
         BuiltinMemberInfo{
+            .member = BuiltinMember::ScopeSpawn,
+            .object = TypeKind::ThreadScope,
+            .name = "async",
+            .is_method = true,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::HandleJoin,
+            .object = TypeKind::ThreadHandle,
+            .name = "await",
+            .is_method = true,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::HandleReady,
+            .object = TypeKind::ThreadHandle,
+            .name = "ready",
+            .is_method = true,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
             .member = BuiltinMember::ListParMap,
             .object = TypeKind::List,
             .name = "par_map",
@@ -5907,6 +5928,7 @@ private:
             case BuiltinMember::ChannelReceive:
             case BuiltinMember::ChannelClose:
             case BuiltinMember::HandleJoin:
+            case BuiltinMember::HandleReady:
                 return {};
             case BuiltinMember::MutexSet:
             case BuiltinMember::AtomicStore:
@@ -6003,6 +6025,7 @@ private:
             case BuiltinMember::ChannelClose:
                 return TypeKind::Void;
             case BuiltinMember::AtomicCompareExchange:
+            case BuiltinMember::HandleReady:
                 return TypeKind::Bool;
             case BuiltinMember::ChannelReceive:
                 return result_.optional_type(object.element());

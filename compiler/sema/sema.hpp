@@ -691,6 +691,7 @@ enum class BuiltinMember : std::uint8_t {
     ScopeSpawn,
     // `h.join()`: スレッドが終わるのを待って結果を受け取る（T）。
     HandleJoin,
+    HandleReady,
     // リストの並列版のメソッド（スレッドプールで動かす）。渡す関数の決まりは map などと同じで、
     // さらに別のスレッドに渡せるものでなければならない。`par_reduce(init, f)` の f は
     // fn(T, T) -> T（結合的で、init は単位元）。
