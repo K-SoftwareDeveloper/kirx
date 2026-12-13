@@ -15,6 +15,7 @@
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -672,7 +673,8 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
     }
     const std::filesystem::path stamp = cmake_dir / "kirx-configure.txt";
     const std::string key = join(configure, "\n");
-    if (read_file(stamp) != key || !std::filesystem::exists(cmake_dir / "build.ninja", ec)) {
+    if (read_file(stamp) != key || !std::filesystem::exists(cmake_dir / "build.ninja", ec) ||
+        !std::filesystem::exists(cmake_dir / "CMakeCache.txt", ec)) {
         if (build.vcpkg) {
             progress(
                 i18n::tr("C/C++ ライブラリを vcpkg で用意している（初めてのときは時間がかかる）"));
@@ -703,9 +705,18 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
             return std::unexpected{written.error()};
         }
     }
+    // Ninja 自身が必要な再構成を実行する。CMake のビルド時の環境設定がある場合と、
+    // Windows で作業ディレクトリを切り替える場合は従来どおり CMake に任せる。
+    // NOLINTBEGIN(concurrency-mt-unsafe)
+    const bool use_cmake = platform::kOs == platform::Os::Windows ||
+                           std::getenv("CMAKE_BUILD_PARALLEL_LEVEL") != nullptr ||
+                           std::getenv("VERBOSE") != nullptr;
+    // NOLINTEND(concurrency-mt-unsafe)
+    const std::vector<std::string> build_args =
+        use_cmake ? std::vector{cmake->string(), std::string{"--build"}, cmake_dir.string()}
+                  : std::vector{ninja->string(), std::string{"-C"}, cmake_dir.string()};
     if (auto built = time_build_step("native-build", [&] {
-            return run_step({cmake->string(), "--build", cmake_dir.string()},
-                            i18n::tr("生成した C++ のビルドに失敗した"));
+            return run_step(build_args, i18n::tr("生成した C++ のビルドに失敗した"));
         });
         !built) {
         return std::unexpected{built.error()};
