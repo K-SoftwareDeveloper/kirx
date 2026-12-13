@@ -3,6 +3,7 @@
 #include "kir/kir.hpp"
 #include "source/source_manager.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <format>
@@ -26,7 +27,10 @@ struct Emitter {
     std::unordered_map<const sema::Struct*, const Struct*> records;
 
     std::string ir_type(Type type) {
-        if (type.is_pointer()) {
+        if (type.is_char()) {
+            return "i32";
+        }
+        if (type.is_pointer() || type.is_string()) {
             return "ptr";
         }
         if (type.is_array()) {
@@ -105,6 +109,85 @@ struct Emitter {
         return name;
     }
 
+    bool indirect_strings = false;
+    std::size_t string_operations = 0;
+
+    std::string string_literal(std::string_view bytes) {
+        if (bytes.empty()) {
+            return "null";
+        }
+        runtime = true;
+        ++string_operations;
+        declarations.insert("declare ptr @kirx_text(ptr, i64)\n");
+        return instruction(
+            std::format("call ptr @kirx_text(ptr {}, i64 {})", literal(bytes), bytes.size()));
+    }
+
+    std::string concat(const std::string& a, const std::string& b) {
+        if (a == "null") {
+            return b;
+        }
+        if (b == "null") {
+            return a;
+        }
+        runtime = true;
+        ++string_operations;
+        declarations.insert("declare ptr @kirx_concat(ptr, ptr)\n");
+        return instruction("call ptr @kirx_concat(ptr " + a + ", ptr " + b + ")");
+    }
+
+    std::string format_value(Type type, std::string value, std::string spec) {
+        auto abi = ir_type(type);
+        std::string fn;
+        if (type.is_string()) {
+            if (spec.empty()) {
+                return value;
+            }
+            fn = "text";
+        } else if (type.is_char()) {
+            fn = "char";
+        } else if (type.is_bool()) {
+            fn = "bool";
+            abi = "i32";
+            value = instruction("zext i1 " + value + " to i32");
+        } else if (type.is_integer()) {
+            fn = type.is_signed_integer() ? "signed" : "unsigned";
+            abi = "i64";
+            value = offset64(type, value);
+        } else if (type.is_float()) {
+            fn = abi == "float" ? "f32" : "f64";
+            if (spec.contains('.') && !std::string_view{"feEgG"}.contains(spec.back())) {
+                spec += 'f';
+            }
+        } else {
+            return {};
+        }
+        runtime = true;
+        ++string_operations;
+        declarations.insert("declare ptr @kirx_fmt_" + fn + "(" + abi + ", ptr)\n");
+        auto pattern = literal(spec.empty() ? "" : "{:" + spec + "}");
+        return instruction(
+            std::format("call ptr @kirx_fmt_{}({} {}, ptr {})", fn, abi, value, pattern));
+    }
+
+    std::string interpolate(const InterpolateExpr& expr) {
+        auto result = string_literal(expr.texts().front());
+        std::size_t i = 1;
+        for (auto part : expr.values()) {
+            auto value = expression(*part.value);
+            if (value.empty()) {
+                return {};
+            }
+            auto item = format_value(part.value->type(), value, std::string{part.spec});
+            if (item.empty()) {
+                return {};
+            }
+            result = concat(result, item);
+            result = concat(result, string_literal(expr.texts()[i++]));
+        }
+        return result;
+    }
+
     bool print(const BuiltinCallExpr& call) {
         if ((call.builtin() != Builtin::Print && call.builtin() != Builtin::Println) ||
             call.args().size() != 1) {
@@ -133,7 +216,12 @@ struct Emitter {
                 return false;
             }
             const auto type = ir_type(arg.type());
-            if (arg.type().is_float()) {
+            if (arg.type().is_string() || arg.type().is_char()) {
+                runtime = true;
+                declarations.insert("declare void @kirx_print_text(ptr)\n");
+                auto handle = format_value(arg.type(), value, {});
+                text += "  call void @kirx_print_text(ptr " + handle + ")\n";
+            } else if (arg.type().is_float()) {
                 runtime = true;
                 const auto fn = type == "float" ? "@kirx_print_f32" : "@kirx_print_f64";
                 declarations.insert(std::format("declare void {}({})\n", fn, type));
@@ -178,6 +266,10 @@ struct Emitter {
         }
         const auto slot = std::format("%slot{}", locals.size());
         allocations += "  " + slot + " = alloca " + ir_type(local.type()) + "\n";
+        // A branch may skip the declaration, but its slot can still appear in a loop root set.
+        if (local.type().is_string()) {
+            allocations += "  store ptr null, ptr " + slot + "\n";
+        }
         locals.emplace(&local, slot);
     }
 
@@ -396,6 +488,15 @@ struct Emitter {
     }
 
     std::string expression(const Expr& e) {
+        if (e.kind() == ExprKind::StringConst) {
+            return string_literal(cast<StringConstExpr>(&e)->value());
+        }
+        if (e.kind() == ExprKind::CharConst) {
+            return std::to_string(static_cast<std::uint32_t>(cast<CharConstExpr>(&e)->value()));
+        }
+        if (e.kind() == ExprKind::Interpolate) {
+            return interpolate(*cast<InterpolateExpr>(&e));
+        }
         if (e.kind() == ExprKind::BoolConst) {
             return cast<BoolConstExpr>(&e)->value() ? "true" : "false";
         }
@@ -436,6 +537,28 @@ struct Emitter {
         }
         if (e.kind() == ExprKind::BuiltinCall) {
             auto& call = *cast<BuiltinCallExpr>(&e);
+            if (call.builtin() == Builtin::StringLen || call.builtin() == Builtin::StringContains) {
+                runtime = true;
+                auto lhs = expression(*call.args()[0]);
+                if (lhs.empty()) {
+                    return {};
+                }
+                if (call.builtin() == Builtin::StringLen) {
+                    declarations.insert("declare i32 @kirx_length(ptr)\n");
+                    return instruction("call i32 @kirx_length(ptr " + lhs + ")");
+                }
+                if (!call.args()[1]->type().is_string()) {
+                    return {};
+                }
+                auto rhs = expression(*call.args()[1]);
+                if (rhs.empty()) {
+                    return {};
+                }
+                declarations.insert("declare i32 @kirx_contains(ptr, ptr)\n");
+                auto found =
+                    instruction("call i32 @kirx_contains(ptr " + lhs + ", ptr " + rhs + ")");
+                return instruction("icmp ne i32 " + found + ", 0");
+            }
             if (call.args().size() != 1 || !call.args()[0]->type().is_array()) {
                 return {};
             }
@@ -593,6 +716,41 @@ struct Emitter {
 
     std::string binary_value(const BinaryExpr& op, const std::string& lhs, const std::string& rhs,
                              const std::string& type) {
+        if (op.lhs()->type().is_string()) {
+            if (!op.rhs()->type().is_string()) {
+                return {};
+            }
+            if (op.op() == BinaryOp::Add) {
+                return concat(lhs, rhs);
+            }
+            std::string predicate;
+            switch (op.op()) {
+                case BinaryOp::Eq:
+                    predicate = "eq";
+                    break;
+                case BinaryOp::Ne:
+                    predicate = "ne";
+                    break;
+                case BinaryOp::Lt:
+                    predicate = "slt";
+                    break;
+                case BinaryOp::Le:
+                    predicate = "sle";
+                    break;
+                case BinaryOp::Gt:
+                    predicate = "sgt";
+                    break;
+                case BinaryOp::Ge:
+                    predicate = "sge";
+                    break;
+                default:
+                    return {};
+            }
+            runtime = true;
+            declarations.insert("declare i32 @kirx_compare(ptr, ptr)\n");
+            auto cmp = instruction("call i32 @kirx_compare(ptr " + lhs + ", ptr " + rhs + ")");
+            return instruction("icmp " + predicate + " i32 " + cmp + ", 0");
+        }
         if (op.lhs()->type().is_pointer()) {
             auto element = ir_type(op.lhs()->type().element());
             if (element.empty() || !op.rhs()->type().is_integer() ||
@@ -797,6 +955,19 @@ struct Emitter {
                 case StmtKind::Loop: {
                     const auto& iteration = *cast<LoopStmt>(stmt);
                     const auto id = std::to_string(next++);
+                    // Collect only when every possible escaping string is a direct slot.
+                    // Aggregates and raw pointers can hide references, so keep those arenas intact.
+                    bool collect = !indirect_strings;
+                    std::vector<std::string> roots;
+                    for (const auto& [local, slot] : locals) {
+                        if (local->type().is_string()) {
+                            roots.push_back(slot);
+                        } else if (ir_type(local->type()).contains("ptr")) {
+                            collect = false;
+                        }
+                    }
+                    auto start = text.size();
+                    auto operations = string_operations;
                     jump("test" + id);
                     label("test" + id);
                     const auto cond = iteration.cond() ? expression(*iteration.cond()) : "true";
@@ -812,6 +983,20 @@ struct Emitter {
                     label("step" + id);
                     if (iteration.step() && expression(*iteration.step()).empty()) {
                         return false;
+                    }
+                    if (collect && (operations != string_operations || !roots.empty())) {
+                        runtime = true;
+                        declarations.insert("declare i64 @kirx_text_checkpoint()\n");
+                        declarations.insert("declare void @kirx_text_mark(ptr)\n");
+                        declarations.insert("declare void @kirx_text_collect(i64)\n");
+                        text.insert(start,
+                                    "  %checkpoint" + id + " = call i64 @kirx_text_checkpoint()\n");
+                        std::sort(roots.begin(), roots.end());
+                        for (const auto& root : roots) {
+                            auto handle = instruction("load ptr, ptr " + root);
+                            text += "  call void @kirx_text_mark(ptr " + handle + ")\n";
+                        }
+                        text += "  call void @kirx_text_collect(i64 %checkpoint" + id + ")\n";
                     }
                     jump("test" + id);
                     label("exit" + id);
@@ -850,6 +1035,7 @@ struct Emitter {
             fn.return_type().is_void() ? (main ? "i32" : "void") : ir_type(fn.return_type());
         text += "define " + result + " @" + names.at(&fn) + "(";
         bool receiver = fn.owner() && !fn.is_static();
+        indirect_strings = receiver && ir_type(fn.owner()->type()).contains("ptr");
         if (receiver) {
             text += "ptr %self";
         }
