@@ -1,0 +1,28 @@
+public i64 collections(int count) {
+    List<int> numbers = [];
+    for (int i in 0..count) {
+        numbers.push(i);
+    }
+    i64 total = 0;
+    for (int number in numbers) {
+        total = total + i64(number);
+    }
+    return total;
+}
+
+public i64 strings(int count) {
+    i64 total = 0;
+    for (int i in 0..count) {
+        string text = "  row with id {i}  ";
+        total = total + i64(text.trim().len);
+    }
+    return total;
+}
+
+public i64 arithmetic(int count) {
+    i64 state = 1;
+    for (int i in 0..count) {
+        state = (state * 48271 + i64(i)) % 2147483647;
+    }
+    return state;
+}

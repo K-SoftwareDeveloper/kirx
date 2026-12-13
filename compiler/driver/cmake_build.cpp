@@ -1,5 +1,6 @@
 #include "driver/cmake_build.hpp"
 
+#include "driver/build_timing.hpp"
 #include "i18n/i18n.hpp"
 #include "platform/platform.hpp"
 #include "source/source_manager.hpp"
@@ -487,14 +488,14 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
     BuildState state = parse_state(read_file(state_path).value_or(""));
 
     // .kirx が前回 C++ にしたときから変わっていなければ、C++ への変換を省く
-    const std::optional<std::uint64_t> inputs = hash_inputs(build);
+    const auto inputs = time_build_step("input-scan", [&] { return hash_inputs(build); });
     std::error_code ec;
     const bool up_to_date = inputs && state.inputs == inputs && !state.files.empty() &&
                             std::ranges::all_of(state.files, [&](const auto& entry) {
                                 return std::filesystem::is_regular_file(gen / entry.first, ec);
                             });
     if (!up_to_date) {
-        const std::optional<std::vector<codegen::CppFile>> files = generate();
+        const auto files = time_build_step("frontend", generate);
         if (!files) {
             return false;
         }
@@ -663,7 +664,9 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
                 i18n::tr("C/C++ ライブラリを vcpkg で用意している（初めてのときは時間がかかる）"));
         }
         std::filesystem::remove_all(cmake_dir, ec);
-        if (auto configured = run_step(configure, i18n::tr("CMake の構成に失敗した"));
+        if (auto configured = time_build_step("cmake-configure", [&] {
+                return run_step(configure, i18n::tr("CMake の構成に失敗した"));
+            });
             !configured) {
             if (build.vcpkg || !build.system_dependencies.empty()) {
                 // ライブラリを用意できなかったことがほとんど（名前の誤り、OS のライブラリがない）
@@ -686,8 +689,10 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
             return std::unexpected{written.error()};
         }
     }
-    if (auto built = run_step({cmake->string(), "--build", cmake_dir.string()},
-                              i18n::tr("生成した C++ のビルドに失敗した"));
+    if (auto built = time_build_step("native-build", [&] {
+            return run_step({cmake->string(), "--build", cmake_dir.string()},
+                            i18n::tr("生成した C++ のビルドに失敗した"));
+        });
         !built) {
         return std::unexpected{built.error()};
     }

@@ -1,0 +1,20 @@
+import work;
+import std.time;
+
+int main() {
+    f64 start = time.monotonic();
+    i64 collections = work.collections(2000000);
+    f64 collection_ms = (time.monotonic() - start) * 1000.0;
+    start = time.monotonic();
+    i64 strings = work.strings(1000000);
+    f64 string_ms = (time.monotonic() - start) * 1000.0;
+    start = time.monotonic();
+    i64 arithmetic = work.arithmetic(10000000);
+    f64 arithmetic_ms = (time.monotonic() - start) * 1000.0;
+
+    println(collections);
+    println(strings);
+    println(arithmetic);
+    println("{collection_ms:.3} {string_ms:.3} {arithmetic_ms:.3}");
+    return 0;
+}
