@@ -1,0 +1,9 @@
+int main() {
+    int total = 0;
+    for (int i in 0..100) {
+        int square = i * i;
+        total = total + square;
+    }
+    println(total);
+    return 0;
+}

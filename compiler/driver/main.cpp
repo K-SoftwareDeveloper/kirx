@@ -22,6 +22,7 @@
 #include "diag/diagnostic.hpp"
 #include "diag/render.hpp"
 #include "driver/add.hpp"
+#include "driver/build_timing.hpp"
 #include "driver/bundled.hpp"
 #include "driver/cmake_build.hpp"
 #include "driver/compile.hpp"
@@ -146,8 +147,9 @@ bool build(const BuildRequest& request, const std::filesystem::path& work_dir,
            const kirx::driver::ProgramOptions& options = {}) {
     SourceManager sources;
     DiagnosticEngine diagnostics;
-    const std::optional<kirx::driver::CppProgram> cpp =
-        kirx::driver::compile_to_cpp(request.source, sources, diagnostics, options);
+    const auto cpp = kirx::driver::time_build_step("frontend", [&] {
+        return kirx::driver::compile_to_cpp(request.source, sources, diagnostics, options);
+    });
     print_diagnostics(diagnostics, sources);
     if (!cpp) {
         return false;
@@ -193,8 +195,9 @@ bool build(const BuildRequest& request, const std::filesystem::path& work_dir,
             return fail(written.error());
         }
     }
-    const auto compiled =
-        kirx::driver::compile_cpp(*toolchain, cpp_path, request.output, compile_options);
+    const auto compiled = kirx::driver::time_build_step("native-build", [&] {
+        return kirx::driver::compile_cpp(*toolchain, cpp_path, request.output, compile_options);
+    });
     if (!compiled) {
         return fail(compiled.error());
     }
@@ -310,8 +313,9 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
         DiagnosticEngine diagnostics;
         manifest = kirx::driver::load_manifest(project.root / "kirx.toml", sources, diagnostics);
         if (manifest) {
-            packages =
-                kirx::driver::resolve_packages(project.root, *manifest, sources, diagnostics);
+            packages = kirx::driver::time_build_step("package-resolution", [&] {
+                return kirx::driver::resolve_packages(project.root, *manifest, sources, diagnostics);
+            });
         }
         // import した同梱のライブラリ（gfx など）を加え、その C/C++ ライブラリも使う
         if (manifest && packages &&
@@ -326,7 +330,9 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
         }
     }
     // C/C++ ライブラリ（[cpp.dependencies]）のための vcpkg を用意する
-    auto vcpkg = kirx::driver::prepare_vcpkg(project.root, *manifest);
+    auto vcpkg = kirx::driver::time_build_step("vcpkg-preparation", [&] {
+        return kirx::driver::prepare_vcpkg(project.root, *manifest);
+    });
     if (!vcpkg) {
         print_diagnostic(vcpkg.error(), none);
         return std::nullopt;
