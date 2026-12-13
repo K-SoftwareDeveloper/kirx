@@ -406,7 +406,7 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
     }
     const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis), sources);
     if (!ir) {
-        std::println(stderr, "Unsupported LLVM input: use scalar functions and supported expressions");
+        std::println(stderr, "Unsupported LLVM input: unsupported type, expression or statement");
         return kFailure;
     }
     if (binary.empty()) {
