@@ -28,6 +28,11 @@ std::vector<std::string> texts(const rt::List<String>& list) {
 TEST_CASE("文字列を整える", "[runtime][stdlib]") {
     CHECK(rt::str_trim(String{" \t a b \n"}).view() == "a b");
     CHECK(rt::str_trim(String{"   "}).view().empty());
+    const String padded{" \t長い日本語の文字列\r\n"};
+    CHECK(rt::str_trim(padded).view() == "長い日本語の文字列");
+    CHECK(rt::str_trim_start(padded).view() == "長い日本語の文字列\r\n");
+    CHECK(rt::str_trim_end(padded).view() == " \t長い日本語の文字列");
+    CHECK(padded.view() == " \t長い日本語の文字列\r\n");
     CHECK(rt::str_replace(String{"aaa"}, String{"aa"}, String{"b"}).view() == "ba");
     CHECK(rt::str_to_upper(String{"aあz"}).view() == "AあZ");
     CHECK(rt::str_repeat(String{"ab"}, 0).view().empty());
