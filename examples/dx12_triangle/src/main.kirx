@@ -2,6 +2,7 @@ import dx.d3d12;
 import cpp "window.hpp";
 
 extern cpp {
+    bool warp_test();
     d3d12.Window open_window();
     void wait_for_close(d3d12.Window window);
 }
@@ -22,7 +23,11 @@ void main() {
     auto chain = d3d12.SwapChain{};
     auto swap = d3d12.SwapChain3{};
     check(d3d12.CreateFactory(0, ref factory));
-    check(d3d12.EnumAdapters1(factory, 0, ref adapter));
+    if (warp_test()) {
+        check(d3d12.EnumWarpAdapter(factory, ref adapter));
+    } else {
+        check(d3d12.EnumAdapters1(factory, 0, ref adapter));
+    }
     check(d3d12.CreateDevice(adapter, d3d12.D3D_FEATURE_LEVEL_11_0, ref device));
     auto direct = d3d12.D3D12_COMMAND_LIST_TYPE_DIRECT;
     check(d3d12.CreateCommandQueue(device, d3d12.QueueDesc{Type: direct}, ref queue));
@@ -80,6 +85,7 @@ void main() {
     check(d3d12.SetEventOnCompletion(fence, 1, event));
     if (d3d12.Wait(event) != 0u32) { check(-1); }
     d3d12.DestroyEvent(event);
+    println("D3D12 frame complete");
     wait_for_close(window);
     auto remaining_fence = d3d12.Release(ref fence);
     auto remaining_commands = d3d12.Release(ref commands);

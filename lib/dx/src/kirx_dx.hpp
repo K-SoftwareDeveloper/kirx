@@ -80,6 +80,10 @@ inline HRESULT CreateFactory(UINT flags, Factory& out) {
     return fn ? fn(flags, IID_PPV_ARGS(&out.ptr)) : E_NOTIMPL;
 }
 
+inline HRESULT EnumWarpAdapter(Factory factory, Adapter& out) {
+    return factory.ptr->EnumWarpAdapter(IID_PPV_ARGS(&out.ptr));
+}
+
 inline HRESULT EnumAdapters1(Factory factory, UINT index, Adapter& out) {
     return factory.ptr->EnumAdapters1(index, &out.ptr);
 }
