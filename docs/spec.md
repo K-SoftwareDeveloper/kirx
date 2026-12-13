@@ -935,6 +935,7 @@ void main() {
 | `std.string` | 分割、置換、トリム、検索、書式化 |
 | `std.io` | `print`, `println`, ファイル入出力 |
 | `std.fs` | パスの操作、ファイル種別、ディレクトリ作成・列挙 |
+| `std.json` | JSON の解析、生成、文字列化 |
 | `std.math` | 数学関数 |
 | `std.test` | テストフレームワーク |
 
@@ -1025,6 +1026,26 @@ void test_add() {
 - パスは NUL を含まない UTF-8。区切りやルートの扱いは実行 OS に従う。新たに挿入する区切りは Linux と macOS では `/`、Windows では `\`。パスの結合や分割はファイルシステムにアクセスせず、`..` の解決も行わない。
 - `kind` はパス末尾のシンボリックリンク自体を調べる。リンク切れでも `"symlink"` を返す。リンク自体を調べるときはパスの末尾に区切り文字を付けない。`create_directories` と `list_dir` はディレクトリを指すリンクをたどる。`list_dir` は項目の中に再帰しない。
 - パスが無効、アクセスが拒否された、列挙した名前を UTF-8 で表せないなどの場合は `Err` を返す。`create_directories` は途中で失敗した場合、作成済みの親ディレクトリを残すことがある。
+
+### 12.8 std.json
+
+`import std.json;` で `json.Value` と関数を使える。値は変更不可で、コピーは内部データを共有する。`set` は指定したキーを追加または置換した新しい値を返す。
+
+| 関数 | 戻り値と動作 |
+|---|---|
+| `parse(text)` | `Result<json.Value, string>`。JSON 値をひとつ読み込む。 |
+| `stringify(value)` | `string`。インデントのない UTF-8 の JSON を返す。オブジェクトのキーは UTF-8 のバイト順。 |
+| `kind(value)` | `string`。`null`、`boolean`、`integer`、`number`（浮動小数）、`string`、`array`、`object` のいずれか。 |
+| `null_value()`、`boolean(bool)`、`integer(i64)`、`unsigned_integer(u64)`、`object()` | `json.Value`。JSON の null、真偽値、整数、空のオブジェクトを作る。 |
+| `number(f64)`、`text(string)`、`array(List<json.Value>)` | `Result<json.Value, string>`。有限の浮動小数、UTF-8 文字列、配列を作る。 |
+| `as_bool(value)`、`as_i64(value)`、`as_u64(value)`、`as_f64(value)`、`as_string(value)`、`as_array(value)` | 各型の Optional。型が違うか整数が取得先の範囲外なら `null`。浮動小数から整数への変換は行わない。 |
+| `keys(value)` | `List<string>?`。オブジェクトのキーを UTF-8 のバイト順に返す。 |
+| `get(value, key)` | `json.Value?`。値が JSON の null ならそれを含む Optional。キーがないかオブジェクトでなければ空の Optional。 |
+| `set(value, key, replacement)` | `Result<json.Value, string>`。更新済みのオブジェクトを返す。 |
+
+- 整数の範囲は −2⁶³〜2⁶⁴−1。範囲内なら解析から文字列化まで正確に保持する。小数点または指数のある数は有限の `f64` に丸める。`as_f64` で整数を読むと `f64` の精度に丸められる場合がある。浮動小数は文字列化後も小数点または指数を持つ。
+- `parse` の `Err` は入力先頭から数えたバイト位置（1 始まり）と理由を含む。重複キーはエスケープを復号して比較する。不正な UTF-8、未対応のサロゲート、BOM、末尾カンマ、余分な入力、範囲外の数値を拒否する。
+- 配列とオブジェクトのネスト上限は合計128段。解析、配列の作成、オブジェクトの更新に適用する。
 
 ---
 

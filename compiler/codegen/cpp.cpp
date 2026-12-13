@@ -138,6 +138,8 @@ std::string cpp_type(Type type) {
             return "char32_t";
         case TypeKind::String:
             return "::kirx::rt::String";
+        case TypeKind::Json:
+            return "::kirx::rt::Json";
         case TypeKind::List:
             return std::format("::kirx::rt::List<{}>", cpp_type(type.element()));
         case TypeKind::Optional:
@@ -1216,6 +1218,7 @@ private:
 
     std::string out_;
     bool needs_fs_ = false;
+    bool needs_json_ = false;
     int indent_ = 0;
     // 今の関数の defer の数（C++ の変数名に使う）と、関数が defer を含むか。
     int defer_count_ = 0;
@@ -1231,6 +1234,9 @@ private:
     // -----------------------------------------------------------------------
 
     std::string finish_file(std::size_t include_at) {
+        if (needs_json_) {
+            out_.insert(include_at, "#include <kirx/json.hpp>\n");
+        }
         if (needs_fs_) {
             out_.insert(include_at, "#include <kirx/fs.hpp>\n");
         }
@@ -2857,6 +2863,7 @@ private:
                 return free_call("print");
             case kir::Builtin::Native:
                 needs_fs_ = needs_fs_ || e.native().starts_with("fs_");
+                needs_json_ = needs_json_ || e.native().starts_with("json_");
                 return free_call(e.native());
             case kir::Builtin::StringLen:
             case kir::Builtin::ListLen:

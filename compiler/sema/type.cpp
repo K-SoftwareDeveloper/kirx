@@ -144,6 +144,8 @@ std::string_view Type::name() const {
             return "char";
         case TypeKind::String:
             return "string";
+        case TypeKind::Json:
+            return "json.Value";
         case TypeKind::Struct:
             return node_ != nullptr ? std::string_view{node_->name} : "<struct>";
         case TypeKind::Class:

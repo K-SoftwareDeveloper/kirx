@@ -650,6 +650,8 @@ private:
                     items.add("scope", CompletionKind::Function);
                     items.add("Scope", CompletionKind::Struct);
                     items.add("Handle", CompletionKind::Struct);
+                } else if (alias == "json") {
+                    items.add("Value", CompletionKind::Struct);
                 }
                 return true;
             }

@@ -1,0 +1,29 @@
+import config;
+import std.json;
+
+void main() {
+    json.Value settings = config.load("settings.json").unwrap();
+    println(json.kind(settings)); // expect: object
+    println(json.as_string(json.get(settings, "name").unwrap()).unwrap()); // expect: 描画
+    println(json.get(settings, "not_here") == null); // expect: true
+    List<json.Value> values = json.as_array(json.get(settings, "values").unwrap()).unwrap();
+    println(json.kind(values[0])); // expect: null
+    println(json.as_bool(values[1]).unwrap()); // expect: true
+    println(json.as_i64(values[2]).unwrap()); // expect: -3
+    println(json.as_f64(values[3]).unwrap()); // expect: 2.5
+
+    json.Value changed = json.set(settings, "enabled", json.boolean(true)).unwrap();
+    println(json.as_bool(json.get(settings, "enabled").unwrap()).unwrap()); // expect: false
+    config.save("settings.updated.json", changed).unwrap();
+    json.Value updated = config.load("settings.updated.json").unwrap();
+    println(json.stringify(updated)); // expect: {"enabled":true,"name":"描画","values":[null,true,-3,2.5]}
+
+    json.Value fresh = json.set(json.object(), "entries", json.array([
+        json.null_value(), json.text("new").unwrap(), json.integer(-1), json.unsigned_integer(2u64)
+    ]).unwrap()).unwrap();
+    println(json.stringify(fresh)); // expect: {"entries":[null,"new",-1,2]}
+    println(json.keys(fresh).unwrap()[0]); // expect: entries
+    println(json.stringify(json.number(2.0).unwrap())); // expect: 2.0
+    println(json.as_u64(json.parse("18446744073709551615").unwrap()).unwrap()); // expect: 18446744073709551615
+    println(json.parse("[1,]").is_err()); // expect: true
+}

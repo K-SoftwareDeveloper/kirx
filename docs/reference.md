@@ -303,6 +303,7 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `std.math`: `sqrt` `pow` `exp` `log` `log10` `sin` `cos` `tan` `atan2` `floor` `ceil` `round` `abs` `min` `max` `pi`。
 - `std.io`: `read_file` `write_file` `append_file` `read_bytes` `write_bytes`（`Result<…, string>`）、`file_exists` `read_line` `eprintln`。
 - `std.fs`: `join` `parent` `filename` `kind` `create_directories` `list_dir`（[パスとディレクトリの仕様](spec.md#127-stdfs)）。
+- `std.json`: `json.Value` の解析、文字列化、生成、型別の取り出し、オブジェクトの更新（[JSON の仕様](spec.md#128-stdjson)）。
 - バイト列: `s.bytes()` / `s.c_bytes()`（`List<u8>`。`c_bytes` は最後に 0）、`List<u8>` の `utf8()`（`string?`）。
 - `std.time`: `monotonic`（秒、`f64`）`millis`（`i64`）`sleep(秒)`。
 - `std.test`: `assert` `assert_eq` `assert_ne` `fail`（`kirx test`）。

@@ -1566,6 +1566,9 @@ private:
         if (text == "string") {
             return TypeKind::String;
         }
+        if (text == "json.Value") {
+            return TypeKind::Json;
+        }
         std::abort(); // 標準ライブラリの表（stdlib.cpp）の誤り
     }
 
@@ -1882,6 +1885,9 @@ private:
         }
         if (is_thread_name(name, "Scope")) {
             return TypeKind::ThreadScope;
+        }
+        if (is_native_name(name, "json", "Value")) {
+            return TypeKind::Json;
         }
         if (name == "Mutex" || name == "Atomic" || name == "Channel" ||
             is_thread_name(name, "Handle")) {
@@ -2244,15 +2250,19 @@ private:
         return result_.list_type(element);
     }
 
-    // `thread.Scope` のように、std.thread を import した名前（`<別名>.member`）なら true。
-    bool is_thread_name(std::string_view name, std::string_view member) const {
+    bool is_native_name(std::string_view name, std::string_view module,
+                        std::string_view member) const {
         const std::size_t dot = name.find('.');
         if (dot == std::string_view::npos || name.substr(dot + 1) != member) {
             return false;
         }
         const auto& natives = modules_.at(current_module_).native_aliases;
         const auto it = natives.find(name.substr(0, dot));
-        return it != natives.end() && it->second == "thread";
+        return it != natives.end() && it->second == module;
+    }
+
+    bool is_thread_name(std::string_view name, std::string_view member) const {
+        return is_native_name(name, "thread", member);
     }
 
     // `Mutex<T>` / `Atomic<T>` / `Channel<T>` / `thread.Handle<T>`（docs/spec.md §14）。
@@ -2335,6 +2345,7 @@ private:
             case TypeKind::F64:
             case TypeKind::Char:
             case TypeKind::String:
+            case TypeKind::Json:
             case TypeKind::Mutex:
             case TypeKind::Atomic:
             case TypeKind::Channel:

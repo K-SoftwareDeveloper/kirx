@@ -62,6 +62,7 @@ private:
     bool costly(Type type) {
         switch (type.kind()) {
             case TypeKind::String:
+            case TypeKind::Json:
             case TypeKind::List:
             case TypeKind::Map:
             case TypeKind::Set:

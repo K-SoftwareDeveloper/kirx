@@ -37,9 +37,12 @@ endforeach()
 
 file(WRITE "${WORK}/hello.kirx" [=[
 import std.fs;
+import std.json;
 
 void main() {
-    println(fs.filename("lib/installed").unwrap());
+    json.Value value = json.parse("\"lib/installed\"").unwrap();
+    string path = json.as_string(value).unwrap();
+    println(fs.filename(path).unwrap());
 }
 ]=])
 execute_process(

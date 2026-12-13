@@ -51,6 +51,8 @@ enum class TypeKind : std::uint8_t {
     Class,
     // 文字列（COW、UTF-8）。
     String,
+    // 変更不可の JSON 値（std.json.Value）。
+    Json,
     // リスト `List<T>`（COW）。要素の型は TypeNode::element。
     List,
     // 値がないこともある型 `T?`（`std::optional<T>`）。中の型は TypeNode::element。
