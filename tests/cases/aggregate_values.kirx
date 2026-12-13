@@ -1,0 +1,26 @@
+// Nested value copies and references to fields and temporaries.
+struct Point {
+    int x = 4;
+    int y = 7;
+    int sum() const => x + y;
+}
+
+struct Box {
+    Point point;
+}
+
+(Point, int) pair(int n) => (Point{n, 2}, n);
+int read(const ref Point p) => p.sum();
+void bump(ref int x) { x++; }
+
+void main() {
+    Box a = Box{Point{}};
+    auto b = a;
+    bump(ref b.point.x);
+    println(a.point.x); // expect: 4
+    println(b.point.sum()); // expect: 12
+    auto t = pair(8);
+    println(t.0.sum()); // expect: 10
+    println(pair(9).1); // expect: 9
+    println(read(Point{3, 4})); // expect: 7
+}
