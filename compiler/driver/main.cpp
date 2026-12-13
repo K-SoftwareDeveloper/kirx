@@ -19,6 +19,8 @@
 //          あれば 1
 
 #include "bindgen/bindgen.hpp"
+#include "codegen/llvm.hpp"
+#include "kir/lower.hpp"
 #include "diag/diagnostic.hpp"
 #include "diag/render.hpp"
 #include "driver/add.hpp"
@@ -386,6 +388,29 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
         return std::nullopt;
     }
     return kirx::driver::project_output(build);
+}
+
+int emit_llvm(const std::filesystem::path& file) {
+    SourceManager sources;
+    DiagnosticEngine diagnostics;
+    const std::vector<kirx::driver::Package> packages{
+        {.name = {}, .src_dir = file.parent_path(), .dependencies = {}}};
+    const auto program = kirx::driver::analyze_program(packages, file, sources, diagnostics);
+    if (program->analysis && !diagnostics.has_errors()) {
+        kirx::driver::check_entry_point(*program->analysis,
+                                        sources.file(program->modules.front().file->file), diagnostics);
+    }
+    print_diagnostics(diagnostics, sources);
+    if (!program->analysis || diagnostics.has_errors()) {
+        return kFailure;
+    }
+    const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis));
+    if (!ir) {
+        std::println(stderr, "Unsupported LLVM input: expected single-return i32 functions");
+        return kFailure;
+    }
+    std::print("{}", *ir);
+    return 0;
 }
 
 int export_cpp(const std::filesystem::path& file, const std::filesystem::path& directory) {
@@ -807,6 +832,10 @@ int main(int argc, char** argv) {
     CLI::App* new_cmd = app.add_subcommand("new", "Create a new project");
     new_cmd->add_option("name", new_name, "The project (and package) name")->required();
 
+    std::string llvm_source;
+    auto* llvm_cmd = app.add_subcommand("emit-llvm", "Experimental i32 release LLVM IR");
+    llvm_cmd->add_option("file", llvm_source)->required();
+
     std::string export_source;
     std::string export_directory;
     auto* export_cmd = app.add_subcommand("export-cpp", "Generate C++ library headers and sources");
@@ -921,6 +950,9 @@ int main(int argc, char** argv) {
     }
     if (bindgen_cmd->parsed()) {
         return run_bindgen(std::move(bindgen_options), bindgen_allow, bindgen_output);
+    }
+    if (llvm_cmd->parsed()) {
+        return emit_llvm(llvm_source);
     }
     if (export_cmd->parsed()) {
         return export_cpp(export_source, export_directory);

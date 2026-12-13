@@ -203,6 +203,7 @@ target_link_libraries(kirx_kir
 # kirx 本体と単体テスト (tests/unit/) の両方から使う。
 add_library(kirx_codegen STATIC
     codegen/cpp.cpp
+    codegen/llvm.cpp
 )
 add_library(kirx::codegen ALIAS kirx_codegen)
 target_include_directories(kirx_codegen PUBLIC
