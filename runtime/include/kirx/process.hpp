@@ -261,10 +261,22 @@ inline Outcome<Output> launch(const std::filesystem::path& executable, const Lis
     startup.StartupInfo.hStdError = handles[2];
     startup.lpAttributeList = attributes.get();
     PROCESS_INFORMATION child{};
-    if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
-                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr,
-                        cwd ? cwd->c_str() : nullptr, &startup.StartupInfo, &child)) {
+    // A malformed image must report a launch error even on a noninteractive desktop.
+    // Keep other threads' error modes intact and preserve the original launch error.
+    DWORD previous = 0;
+    if (!SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS |
+                                SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX,
+                            &previous)) {
         return std::unexpected{last_error()};
+    }
+    const BOOL started = CreateProcessW(
+        executable.c_str(), command.data(), nullptr, nullptr, TRUE,
+        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, cwd ? cwd->c_str() : nullptr,
+        &startup.StartupInfo, &child);
+    const auto error = last_error();
+    SetThreadErrorMode(previous, nullptr);
+    if (!started) {
+        return std::unexpected{error};
     }
     const Handle process{child.hProcess};
     Handle{child.hThread}.close();
