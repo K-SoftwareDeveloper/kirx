@@ -1219,6 +1219,7 @@ private:
     std::string out_;
     bool needs_fs_ = false;
     bool needs_json_ = false;
+    bool needs_process_ = false;
     int indent_ = 0;
     // 今の関数の defer の数（C++ の変数名に使う）と、関数が defer を含むか。
     int defer_count_ = 0;
@@ -1234,6 +1235,9 @@ private:
     // -----------------------------------------------------------------------
 
     std::string finish_file(std::size_t include_at) {
+        if (needs_process_) {
+            out_.insert(include_at, "#include <kirx/process.hpp>\n");
+        }
         if (needs_json_) {
             out_.insert(include_at, "#include <kirx/json.hpp>\n");
         }
@@ -2864,6 +2868,7 @@ private:
             case kir::Builtin::Native:
                 needs_fs_ = needs_fs_ || e.native().starts_with("fs_");
                 needs_json_ = needs_json_ || e.native().starts_with("json_");
+                needs_process_ = needs_process_ || e.native().starts_with("process_");
                 return free_call(e.native());
             case kir::Builtin::StringLen:
             case kir::Builtin::ListLen:

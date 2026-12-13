@@ -90,6 +90,7 @@
 <li><a href="#io">Files and I/O: std.io</a></li>
 <li><a href="#fs">Paths and directories · std.fs</a></li>
 <li><a href="#json">JSON · std.json</a></li>
+<li><a href="#process">Child processes · std.process</a></li>
 <li><a href="#time">Time: std.time</a></li>
 <li><a href="#test">Testing: std.test</a></li>
 <li><a href="#thread">Threads: std.thread</a></li>
@@ -115,7 +116,7 @@
 <dl class="term directory">
 <dt>Built-ins</dt><dd class="api-index"><a href="#fn-print">print</a><a href="#fn-println">println</a><a href="#fn-convert">Conversions</a></dd>
 <dt>Types</dt><dd class="api-index"><a href="#string">string</a><a href="#char">char</a><a href="#list">List</a><a href="#array">T[N]</a><a href="#map">Map</a><a href="#set">Set</a><a href="#optional">T?</a><a href="#result">Result</a></dd>
-<dt>Modules</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#fs">std.fs</a><a href="#json">std.json</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
+<dt>Modules</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#fs">std.fs</a><a href="#json">std.json</a><a href="#process">std.process</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
 <dt>Graphics</dt><dd class="api-index"><a href="#gfx-glfw">gfx.glfw</a><a href="#gfx-vulkan">gfx.vulkan</a><a href="vulkan.html">Vulkan bindings</a></dd>
 </dl>
 <h3>Reading a signature</h3>
@@ -1237,6 +1238,31 @@ void main() {
     enable("settings.json", "settings.updated.json").unwrap();
     println(io.read_file("settings.updated.json").unwrap());
 }</code></pre>
+</section>
+<section id="process">
+<h2>Child processes · std.process</h2>
+<p>Run an executable synchronously with <code>process.run(executable, args, cwd)</code>. Pass the path as a string, arguments as a <code>List&lt;string&gt;</code>, and <code>cwd</code> as a directory or <code>null</code> to inherit the current directory. Relative paths are resolved from the caller’s working directory. The library launches the file directly without searching <code>PATH</code>.</p>
+<p>The return type is <code>Result&lt;(i64, List&lt;u8&gt;, List&lt;u8&gt;), string&gt;</code>. The tuple holds the exit code, stdout and stderr in that order. Both streams are buffered in memory as raw bytes. The child inherits the environment and receives EOF on stdin. A nonzero exit is an <code>Ok</code>, while a launch, read or wait failure is an <code>Err</code>. A POSIX signal exit is <code>128 + signal</code>. Windows exit codes retain all 32 bits.</p>
+<p>Pass each argument as its own UTF-8 string, including spaces or quotes. On Windows, supply a <code>.exe</code> file. Argument escaping follows the <a href="https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments">Windows C runtime rules</a>.</p>
+<p>Save the child as <code>child.kirx</code>.</p>
+<pre><code class="ks">import std.io;
+
+int main() {
+    println("hello");
+    io.eprintln("note");
+    return 7;
+}</code></pre>
+<p>Save the caller as <code>run.kirx</code> and run both commands from the same directory.</p>
+<pre><code class="ks">import std.process;
+
+void main() {
+    auto result = process.run("./child.exe", [], null).unwrap();
+    println(result.0);
+    print(result.1.utf8().unwrap());
+    print(result.2.utf8().unwrap());
+}</code></pre>
+<pre><code class="sh">kirx build child.kirx -o child.exe
+kirx run run.kirx</code></pre>
 </section>
 <section id="time">
 <h2>Time: std.time</h2>

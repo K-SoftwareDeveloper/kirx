@@ -138,6 +138,10 @@ constexpr std::array kFunctions{
     function("json", "get", "json.Value?(json.Value, string)", "json_get"),
     function("json", "set", "Result<json.Value, string>(json.Value, string, json.Value)", "json_set"),
 
+    // ---- std.process --------------------------------------------------------------------
+    function("process", "run", "Result<Tuple<i64, List<u8>, List<u8>>, string>(string, List<string>, string?)",
+             "process_run"),
+
     // ---- std.test（`kirx test`） -----------------------------------------------------
     // 条件が false なら、そのテストを失敗にする（panic）
     function("test", "assert", "void(bool)", "test_assert"),
@@ -171,7 +175,7 @@ std::span<const NativeFunction> native_functions() {
 
 bool is_native_module(std::string_view name) {
     return name == "math" || name == "io" || name == "fs" || name == "string" || name == "test" ||
-           name == "thread" || name == "time" || name == "json";
+           name == "thread" || name == "time" || name == "json" || name == "process";
 }
 
 } // namespace kirx::sema

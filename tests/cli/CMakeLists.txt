@@ -38,6 +38,25 @@ set_tests_properties(cli/cpp PROPERTIES
     ENVIRONMENT "KIRX_CXXFLAGS=-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror"
 )
 
+# std.process の子プロセス。Windows でも argv を Unicode のまま検査する。
+add_executable(kirx_process_probe process_probe.cpp)
+target_link_libraries(kirx_process_probe PRIVATE kirx::warnings)
+if(WIN32)
+    target_link_options(kirx_process_probe PRIVATE -municode)
+endif()
+add_test(NAME cli/process
+    COMMAND ${CMAKE_COMMAND}
+        -DKIRX=$<TARGET_FILE:kirx>
+        -DPROBE=$<TARGET_FILE:kirx_process_probe>
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/process-work
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/process.cmake
+)
+set_tests_properties(cli/process PROPERTIES
+    LABELS cli
+    TIMEOUT 90
+    ENVIRONMENT "KIRX_CXXFLAGS=-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror"
+)
+
 # vcpkg から取得した C/C++ ライブラリ（kirx のビルドに vcpkg を使ったときだけ登録する。その
 # vcpkg を使う）
 if(CMAKE_TOOLCHAIN_FILE MATCHES "/scripts/buildsystems/vcpkg\\.cmake$")
