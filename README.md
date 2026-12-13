@@ -149,3 +149,19 @@ clang++ -std=c++23 -Iruntime/include -Igenerated host.cpp generated/main.cpp -o 
 単一ファイルビルドと同じく入力ファイルのディレクトリから import を解決します。
 依存モジュールがある場合は出力先のサブディレクトリも含め、すべての .cpp をリンクしてください。
 生成ヘッダには内部宣言も含まれます。公開関数を呼び出し、コンパイラ更新時は再生成してください。
+
+### C++ ヘッダから KIRX の宣言を生成する（実験的）
+
+Python 3.10 以上と libclang、同じ版の Python バインディング（clang.cindex）が必要です。
+次の例では demo.hpp と同じディレクトリに生成物を置きます。
+
+```sh
+python3 tools/import_cpp.py demo.hpp --type i32 --type f64 > api.kirx
+```
+
+`import api;` で関数を呼べます。ヘッダに直接書かれた基本数値型・bool・void の自由関数と、
+型引数が1個で引数から型を推論できる関数テンプレートに対応します。
+`--type` はテンプレート用の具体型です。名前空間は平坦化されます。
+クラスやポインタ、制約付きテンプレートは対象外です。生成した宣言とスキップの警告を確認してください。
+補助ヘッダ `demo.hpp.kirx.hpp` は上書きしないので、再生成時は古い生成物を移動してください。
+動作確認には `python3 tests/cli/import_cpp.py build/release/compiler/kirx` を使います。
