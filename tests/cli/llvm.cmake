@@ -24,7 +24,7 @@ execute_process(COMMAND "${WORK}/test.exe" RESULT_VARIABLE result)
 if(NOT result STREQUAL "42")
     message(FATAL_ERROR "LLVM program returned ${result}")
 endif()
-file(WRITE "${WORK}/unsupported.kirx" "void main() { println(42); }")
+file(WRITE "${WORK}/unsupported.kirx" "void main() { println(1.25); }")
 execute_process(COMMAND "${KIRX}" emit-llvm unsupported.kirx WORKING_DIRECTORY "${WORK}"
     RESULT_VARIABLE result OUTPUT_VARIABLE ir)
 if(result EQUAL 0 OR NOT ir STREQUAL "")
@@ -41,4 +41,29 @@ if(CLANG_DRIVER)
     if(NOT built STREQUAL "42" OR NOT ran STREQUAL "42")
         message(FATAL_ERROR "Unexpected LLVM build/run results ${built}, ${ran}")
     endif()
+endif()
+
+
+file(WRITE "${WORK}/output.kirx" [=[
+void show(i64 n) { print("value%="); println(n); }
+bool side() { println("unexpected"); return true; }
+void main() {
+    i64 n = 4000000000i64;
+    n++;
+    show(-n);
+    u64 high = 18446744073709551615u64;
+    println(high);
+    bool ready = high > 1u64;
+    println(ready || side());
+    println(!ready && side());
+    println("こんにちは");
+}
+]=])
+execute_process(COMMAND "${KIRX}" emit-llvm output.kirx WORKING_DIRECTORY "${WORK}"
+    OUTPUT_FILE "${WORK}/output.ll" COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${CXX}" output.ll -o output.exe WORKING_DIRECTORY "${WORK}"
+    COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${WORK}/output.exe" OUTPUT_VARIABLE output COMMAND_ERROR_IS_FATAL ANY)
+if(NOT output STREQUAL "value%=-4000000001\n18446744073709551615\ntrue\nfalse\nこんにちは\n")
+    message(FATAL_ERROR "Unexpected LLVM output ${output}")
 endif()

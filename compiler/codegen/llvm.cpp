@@ -9,7 +9,81 @@ namespace kirx::codegen {
 namespace {
 using namespace kir;
 
+std::string scalar(Type type) {
+    switch (type.kind()) {
+        case TypeKind::Bool:
+            return "i1";
+        case TypeKind::I32:
+        case TypeKind::U32:
+            return "i32";
+        case TypeKind::I64:
+        case TypeKind::U64:
+            return "i64";
+        default:
+            return {};
+    }
+}
+
 struct Emitter {
+    std::string globals;
+    std::string void_return;
+
+    // Escape every byte, including quotes, backslashes and UTF-8 multibyte units.
+    std::string literal(std::string_view bytes) {
+        const auto name = std::format("@str{}", next++);
+        globals += std::format("{} = private constant [{} x i8] c\"", name, bytes.size() + 1);
+        for (const char ch : bytes) {
+            globals += std::format("\\{:02X}", static_cast<unsigned char>(ch));
+        }
+        globals += "\\00\"\n";
+        return name;
+    }
+
+    bool print(const BuiltinCallExpr& call) {
+        if ((call.builtin() != Builtin::Print && call.builtin() != Builtin::Println) ||
+            call.args().size() != 1) {
+            return false;
+        }
+        const auto& arg = *call.args().front();
+        const auto formatted = [&](std::string_view fmt, const std::string& value) {
+            text += std::format("  call i32 (ptr, ...) @printf(ptr {}, {})\n", literal(fmt), value);
+        };
+        if (arg.kind() == ExprKind::StringConst) {
+            auto bytes = cast<StringConstExpr>(&arg)->value();
+            while (!bytes.empty()) {
+                const auto end = bytes.find('\0');
+                if (end != 0) {
+                    formatted("%s", "ptr " + literal(bytes.substr(0, end)));
+                }
+                if (end == std::string_view::npos) {
+                    break;
+                }
+                text += "  call i32 @putchar(i32 0)\n";
+                bytes.remove_prefix(end + 1);
+            }
+        } else {
+            const auto value = expression(arg);
+            if (value.empty()) {
+                return false;
+            }
+            const auto type = scalar(arg.type());
+            if (type == "i1") {
+                const auto yes = literal("true");
+                const auto no = literal("false");
+                formatted("%s", "ptr " + instruction(std::format("select i1 {}, ptr {}, ptr {}",
+                                                                 value, yes, no)));
+            } else {
+                const bool sign = arg.type().is_signed_integer();
+                formatted(type == "i64" ? (sign ? "%lld" : "%llu") : (sign ? "%d" : "%u"),
+                          type + " " + value);
+            }
+        }
+        if (call.builtin() == Builtin::Println) {
+            text += "  call i32 @putchar(i32 10)\n";
+        }
+        return true;
+    }
+
     std::string text;
     std::unordered_map<const Function*, std::string> names;
     std::unordered_map<const Local*, std::string> locals;
@@ -20,12 +94,13 @@ struct Emitter {
     // Allocate once per invocation, even for locals declared inside loops.
     void allocate(const Local& local) {
         const auto slot = std::format("%slot{}", locals.size());
-        allocations += "  " + slot + " = alloca i32\n";
+        allocations += "  " + slot + " = alloca " + scalar(local.type()) + "\n";
         locals.emplace(&local, slot);
     }
 
     void store(const Local& local, const std::string& value) {
-        text += std::format("  store i32 {}, ptr {}\n", value, locals.at(&local));
+        text +=
+            std::format("  store {} {}, ptr {}\n", scalar(local.type()), value, locals.at(&local));
     }
 
     std::string instruction(const std::string& rhs) {
@@ -38,17 +113,29 @@ struct Emitter {
         if (e.kind() == ExprKind::BoolConst) {
             return cast<BoolConstExpr>(&e)->value() ? "true" : "false";
         }
-        if (e.type().kind() != sema::TypeKind::I32 &&
-            !(e.type().kind() == sema::TypeKind::Bool && e.kind() == ExprKind::Binary &&
-              cast<BinaryExpr>(&e)->lhs()->type().kind() == sema::TypeKind::I32)) {
+        const auto type = scalar(e.type());
+        if (type.empty() && !(e.type().is_void() && e.kind() == ExprKind::Call)) {
             return {};
         }
         if (e.kind() == ExprKind::IntConst) {
-            return std::to_string(cast<IntConstExpr>(&e)->signed_value());
+            const auto* c = cast<IntConstExpr>(&e);
+            return e.type().is_signed_integer() ? std::to_string(c->signed_value())
+                                                : std::to_string(c->unsigned_value());
+        }
+        if (e.kind() == ExprKind::Unary) {
+            const auto* unary = cast<UnaryExpr>(&e);
+            const auto operand = expression(*unary->operand());
+            if (operand.empty()) {
+                return {};
+            }
+            return instruction(
+                (unary->op() == UnaryOp::Neg ? "sub " + type + " 0, " : "xor " + type + " -1, ") +
+                operand);
         }
         if (e.kind() == ExprKind::LocalRef) {
             const auto it = locals.find(&cast<LocalRefExpr>(&e)->local());
-            return it == locals.end() ? std::string{} : instruction("load i32, ptr " + it->second);
+            return it == locals.end() ? std::string{}
+                                      : instruction("load " + type + ", ptr " + it->second);
         }
         if (e.kind() == ExprKind::Assign || e.kind() == ExprKind::IncDec) {
             const auto* inc = e.kind() == ExprKind::IncDec ? cast<IncDecExpr>(&e) : nullptr;
@@ -63,7 +150,7 @@ struct Emitter {
             if (inc) {
                 const auto old = expression(*target);
                 const auto updated = instruction(
-                    std::format("{} i32 {}, 1", inc->is_increment() ? "add" : "sub", old));
+                    std::format("{} {} {}, 1", inc->is_increment() ? "add" : "sub", type, old));
                 store(local, updated);
                 return inc->is_prefix() ? updated : old;
             }
@@ -88,22 +175,52 @@ struct Emitter {
                 if (!args.empty()) {
                     args += ", ";
                 }
-                args += "i32 " + value;
+                args += scalar(arg->type()) + " " + value;
             }
-            return instruction(std::format("call i32 @{}({})", fn->second, args));
+            if (e.type().is_void()) {
+                text += std::format("  call {} @{}({})\n", fn->second == "main" ? "i32" : "void",
+                                    fn->second, args);
+                return "void";
+            }
+            return instruction(std::format("call {} @{}({})", type, fn->second, args));
         }
         if (e.kind() != ExprKind::Binary) {
             return {};
         }
         const auto& op = *cast<BinaryExpr>(&e);
         const auto lhs = expression(*op.lhs());
+        if (lhs.empty()) {
+            return {};
+        }
+        if (op.op() == BinaryOp::LogicalAnd || op.op() == BinaryOp::LogicalOr) {
+            const bool both = op.op() == BinaryOp::LogicalAnd;
+            const auto id = std::to_string(next++);
+            const auto short_path = "short" + id;
+            const auto right_path = "right" + id;
+            text += std::format("  br i1 {}, label %{}, label %{}\n", lhs,
+                                both ? right_path : short_path, both ? short_path : right_path);
+            label(short_path);
+            jump("end" + id);
+            label(right_path);
+            const auto rhs = expression(*op.rhs());
+            if (rhs.empty()) {
+                return {};
+            }
+            jump("computed" + id);
+            label("computed" + id);
+            jump("end" + id);
+            label("end" + id);
+            return instruction(
+                std::format("phi i1 [ {}, %{} ], [ {}, %computed{} ]", !both, short_path, rhs, id));
+        }
         const auto rhs = expression(*op.rhs());
-        if (lhs.empty() || rhs.empty()) {
+        if (rhs.empty()) {
             return {};
         }
         // No nsw/nuw: release arithmetic wraps.
         const auto binary = [&](std::string_view opcode) {
-            return instruction(std::format("{} i32 {}, {}", opcode, lhs, rhs));
+            return instruction(
+                std::format("{} {} {}, {}", opcode, scalar(op.lhs()->type()), lhs, rhs));
         };
         switch (op.op()) {
             case BinaryOp::Add:
@@ -123,13 +240,13 @@ struct Emitter {
             case BinaryOp::Ne:
                 return binary("icmp ne");
             case BinaryOp::Lt:
-                return binary("icmp slt");
+                return binary(op.lhs()->type().is_signed_integer() ? "icmp slt" : "icmp ult");
             case BinaryOp::Le:
-                return binary("icmp sle");
+                return binary(op.lhs()->type().is_signed_integer() ? "icmp sle" : "icmp ule");
             case BinaryOp::Gt:
-                return binary("icmp sgt");
+                return binary(op.lhs()->type().is_signed_integer() ? "icmp sgt" : "icmp ugt");
             case BinaryOp::Ge:
-                return binary("icmp sge");
+                return binary(op.lhs()->type().is_signed_integer() ? "icmp sge" : "icmp uge");
             default:
                 return {};
         }
@@ -160,7 +277,7 @@ struct Emitter {
                     break;
                 case StmtKind::Let: {
                     const auto& let = *cast<LetStmt>(stmt);
-                    if (let.local().type().kind() != sema::TypeKind::I32) {
+                    if (scalar(let.local().type()).empty()) {
                         return false;
                     }
                     allocate(let.local());
@@ -173,18 +290,29 @@ struct Emitter {
                     }
                     break;
                 }
-                case StmtKind::Expr:
-                    if (expression(*cast<ExprStmt>(stmt)->expr()).empty()) {
+                case StmtKind::Expr: {
+                    const auto* expr = cast<ExprStmt>(stmt)->expr();
+                    if (expr->kind() == ExprKind::BuiltinCall) {
+                        if (!print(*cast<BuiltinCallExpr>(expr))) {
+                            return false;
+                        }
+                    } else if (expression(*expr).empty()) {
                         return false;
                     }
                     break;
+                }
                 case StmtKind::Return: {
                     const auto* result = cast<ReturnStmt>(stmt)->value();
-                    const auto value = result ? expression(*result) : std::string{};
+                    if (!result) {
+                        text += void_return;
+                        terminated = true;
+                        break;
+                    }
+                    const auto value = expression(*result);
                     if (value.empty()) {
                         return false;
                     }
-                    text += "  ret i32 " + value + "\n";
+                    text += "  ret " + scalar(result->type()) + " " + value + "\n";
                     terminated = true;
                     break;
                 }
@@ -251,17 +379,20 @@ struct Emitter {
     }
 
     bool function(const Function& fn) {
-        if (!fn.body() || fn.return_type().kind() != sema::TypeKind::I32 ||
+        if (!fn.body() || (!fn.return_type().is_void() && scalar(fn.return_type()).empty()) ||
             !fn.type_params().empty()) {
             return false;
         }
         locals.clear();
         allocations.clear();
         terminated = false;
-        text += "define i32 @" + names.at(&fn) + "(";
+        const bool main = names.at(&fn) == "main";
+        void_return = main ? "  ret i32 0\n" : "  ret void\n";
+        const auto result =
+            fn.return_type().is_void() ? (main ? "i32" : "void") : scalar(fn.return_type());
+        text += "define " + result + " @" + names.at(&fn) + "(";
         for (const auto* param : fn.params()) {
-            if (param->is_ref() || param->is_const_ref() ||
-                param->type().kind() != sema::TypeKind::I32) {
+            if (param->is_ref() || param->is_const_ref() || scalar(param->type()).empty()) {
                 return false;
             }
             if (!locals.empty()) {
@@ -269,7 +400,7 @@ struct Emitter {
             }
             const auto id = std::format("%p{}", locals.size());
             allocate(*param);
-            text += "i32 " + id;
+            text += scalar(param->type()) + " " + id;
         }
         text += ") {\n";
         const auto entry = text.size();
@@ -277,8 +408,11 @@ struct Emitter {
         for (const auto* param : fn.params()) {
             store(*param, std::format("%p{}", index++));
         }
-        if (!block(*fn.body()) || !terminated) {
+        if (!block(*fn.body()) || (!terminated && !fn.return_type().is_void())) {
             return false;
+        }
+        if (!terminated) {
+            text += void_return;
         }
         text.insert(entry, allocations);
         text += "}\n";
@@ -299,6 +433,6 @@ std::optional<std::string> generate_llvm(const kir::Module& module) {
             return std::nullopt;
         }
     }
-    return out.text;
+    return "declare i32 @printf(ptr, ...)\ndeclare i32 @putchar(i32)\n" + out.globals + out.text;
 }
 } // namespace kirx::codegen

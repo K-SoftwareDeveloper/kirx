@@ -8,6 +8,6 @@ class Module;
 }
 
 namespace kirx::codegen {
-// Experimental release-mode integer subset. Reject unsupported KIR as a unit.
+// Experimental release-mode scalar subset. Reject unsupported KIR as a unit.
 std::optional<std::string> generate_llvm(const kir::Module& module);
 } // namespace kirx::codegen

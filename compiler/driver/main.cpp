@@ -406,7 +406,7 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
     }
     const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis));
     if (!ir) {
-        std::println(stderr, "Unsupported LLVM input: expected i32 functions with supported expressions and terminating returns");
+        std::println(stderr, "Unsupported LLVM input: use scalar functions and supported expressions");
         return kFailure;
     }
     if (binary.empty()) {
@@ -859,7 +859,7 @@ int main(int argc, char** argv) {
     new_cmd->add_option("name", new_name, "The project (and package) name")->required();
 
     std::string llvm_source;
-    auto* llvm_cmd = app.add_subcommand("emit-llvm", "Experimental i32 release LLVM IR");
+    auto* llvm_cmd = app.add_subcommand("emit-llvm", "Experimental release LLVM IR");
     llvm_cmd->add_option("file", llvm_source)->required();
 
     std::string export_source;

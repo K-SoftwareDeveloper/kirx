@@ -180,9 +180,10 @@ kirx build input.kirx --release --llvm -o program
 kirx run input.kirx --release --llvm
 ```
 
-KIR から直接 LLVM IR を生成します。現在は main を含め、i32 の値引数と
-i32 の戻り値を持つ関数が対象です。i32 のローカル変数と再代入、インクリメント、デクリメント、
+KIR から直接 LLVM IR を生成します。関数の値引数と戻り値は i32、u32、i64、u64、bool に対応し、
+void 関数も扱えます。ローカル変数と再代入、インクリメント、デクリメント、
 整数比較、if / else、for、while、break、continue、再帰を含む関数呼び出し、
 加減乗算、ビット積・和・排他的論理和を扱い、オーバーフロー時は Release と同じく折り返します。
+論理積と論理和は短絡評価します。print と println はこれらの値と文字列リテラルを出力できます。
 単一ファイルの Release ビルドで `--llvm` を指定すると PATH 上の clang を呼び出します。
 通常の build と run は引き続き C++ バックエンドを使います。
