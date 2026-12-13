@@ -22,7 +22,9 @@ struct Emitter {
     }
 
     std::string expression(const Expr& e) {
-        if (e.type().kind() != sema::TypeKind::I32) {
+        if (e.type().kind() != sema::TypeKind::I32 &&
+            !(e.type().kind() == sema::TypeKind::Bool && e.kind() == ExprKind::Binary &&
+              cast<BinaryExpr>(&e)->lhs()->type().kind() == sema::TypeKind::I32)) {
             return {};
         }
         if (e.kind() == ExprKind::IntConst) {
@@ -77,9 +79,67 @@ struct Emitter {
                 return binary("or");
             case BinaryOp::BitXor:
                 return binary("xor");
+            case BinaryOp::Eq:
+                return binary("icmp eq");
+            case BinaryOp::Ne:
+                return binary("icmp ne");
+            case BinaryOp::Lt:
+                return binary("icmp slt");
+            case BinaryOp::Le:
+                return binary("icmp sle");
+            case BinaryOp::Gt:
+                return binary("icmp sgt");
+            case BinaryOp::Ge:
+                return binary("icmp sge");
             default:
                 return {};
         }
+    }
+
+    // The subset has no updates, so each local can refer directly to its SSA value.
+    // A branch must terminate on both paths, avoiding any implicit merge of values.
+    bool block(const BlockStmt& body) {
+        const auto statements = body.stmts();
+        for (const auto* stmt : statements) {
+            if (stmt->kind() == StmtKind::Let) {
+                const auto& let = *cast<LetStmt>(stmt);
+                if (!let.init() || let.local().type().kind() != sema::TypeKind::I32) {
+                    return false;
+                }
+                auto value = expression(*let.init());
+                if (value.empty()) {
+                    return false;
+                }
+                locals.emplace(&let.local(), std::move(value));
+                continue;
+            }
+            if (stmt != statements.back()) {
+                return false;
+            }
+            if (stmt->kind() == StmtKind::Return) {
+                const auto* result = cast<ReturnStmt>(stmt)->value();
+                const auto value = result ? expression(*result) : std::string{};
+                text += "  ret i32 " + value + "\n";
+                return !value.empty();
+            }
+            if (stmt->kind() == StmtKind::If) {
+                const auto& branch = *cast<IfStmt>(stmt);
+                const auto condition = expression(*branch.cond());
+                if (!branch.else_branch() || condition.empty()) {
+                    return false;
+                }
+                const auto id = next++;
+                text += std::format("  br i1 {}, label %yes{}, label %no{}\nyes{}:\n", condition,
+                                    id, id, id);
+                if (!block(*branch.then_branch())) {
+                    return false;
+                }
+                text += std::format("no{}:\n", id);
+                return block(*branch.else_branch());
+            }
+            return false;
+        }
+        return false;
     }
 
     bool function(const Function& fn) {
@@ -102,14 +162,11 @@ struct Emitter {
             text += "i32 " + id;
         }
         text += ") {\n";
-        const auto statements = fn.body()->stmts();
-        if (statements.size() != 1 || statements.front()->kind() != StmtKind::Return) {
+        if (!block(*fn.body())) {
             return false;
         }
-        const auto* result = cast<ReturnStmt>(statements.front())->value();
-        const auto value = result ? expression(*result) : std::string{};
-        text += "  ret i32 " + value + "\n}\n";
-        return !value.empty();
+        text += "}\n";
+        return true;
     }
 };
 } // namespace

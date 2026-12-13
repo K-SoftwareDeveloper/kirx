@@ -2,7 +2,13 @@ cmake_minimum_required(VERSION 3.25)
 file(MAKE_DIRECTORY "${WORK}")
 file(WRITE "${WORK}/input.kirx" [=[
 i32 add(i32 x, i32 y) { return x + y; }
-i32 main() { return add(5, 2) * 6; }
+i32 factorial(i32 n) {
+    if (n <= 1) { return 1; } else { return n * factorial(n - 1); }
+}
+i32 main() {
+    auto scale = add(5, 2);
+    return scale * factorial(3);
+}
 ]=])
 execute_process(COMMAND "${KIRX}" emit-llvm input.kirx WORKING_DIRECTORY "${WORK}"
     OUTPUT_FILE "${WORK}/test.ll" COMMAND_ERROR_IS_FATAL ANY)
