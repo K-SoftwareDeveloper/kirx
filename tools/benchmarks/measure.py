@@ -132,6 +132,7 @@ def main():
         "cmake": invoke(["cmake", "--version"], ROOT, env)[1].splitlines()[0],
         "ninja": invoke(["ninja", "--version"], ROOT, env)[1].strip(),
         "configuration": "release",
+        "precompile_runtime_requested": env.get("KIRX_PCH") == "1",
         "repeats": args.repeats,
         "unit": "ms",
         "median": {

@@ -320,6 +320,17 @@ std::string generate_cmake_lists(const CMakeProject& project) {
                              "-fexceptions\n)\n",
                              exceptions);
     }
+    if (project.sources.size() >= project.exception_sources.size() + 2) {
+        extra += "\nif(KIRX_PRECOMPILE_RUNTIME AND NOT MINGW AND "
+                 "CMAKE_CXX_COMPILER_ID MATCHES \"^(GNU|Clang|AppleClang)$\")\n"
+                 "    target_precompile_headers(kirx_program PRIVATE <kirx/runtime.hpp>)\n";
+        if (!exceptions.empty()) {
+            extra += std::format("    set_source_files_properties({}\n"
+                                 "        PROPERTIES SKIP_PRECOMPILE_HEADERS ON\n    )\n",
+                                 exceptions);
+        }
+        extra += "endif()\n";
+    }
     if (!project.system_packages.empty()) {
         std::string modules;
         for (const std::string& module : project.system_packages) {
@@ -606,6 +617,9 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
         "-DKIRX_OUTPUT_DIR=" + link_dir.generic_string(),
         "-DKIRX_CXXFLAGS=" + join(flags, ";"),
     };
+    if (env_value("KIRX_PCH") == "1") {
+        configure.emplace_back("-DKIRX_PRECOMPILE_RUNTIME=ON");
+    }
     if (const std::string launcher = compiler_launcher(compiler); !launcher.empty()) {
         configure.push_back("-DCMAKE_CXX_COMPILER_LAUNCHER=" + launcher);
     }
