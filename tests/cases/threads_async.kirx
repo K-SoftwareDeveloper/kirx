@@ -1,0 +1,14 @@
+import std.thread;
+
+void main() {
+    Channel<int> gate = Channel<int>();
+    thread.scope((scope) {
+        auto task = scope.async(() => gate.receive() ?? 0);
+        println(task.ready());     // expect: false
+        auto sender = scope.async(() { gate.send(42); });
+        println(task.await());     // expect: 42
+        println(task.ready());     // expect: true
+        sender.await();
+        println(sender.ready());   // expect: true
+    });
+}

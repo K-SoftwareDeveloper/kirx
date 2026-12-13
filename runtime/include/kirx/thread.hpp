@@ -212,6 +212,8 @@ public:
         }
     }
 
+    bool ready() const { return ready_.load(std::memory_order_acquire); }
+
     // join（1 回だけ）。
     Stored take(std::source_location loc) {
         wait();
@@ -234,6 +236,7 @@ public:
                 } else {
                     result_.emplace(f());
                 }
+                ready_.store(true, std::memory_order_release);
             },
         };
     }
@@ -242,6 +245,7 @@ private:
     std::mutex mutex_;
     std::thread thread_;
     std::optional<Stored> result_;
+    std::atomic<bool> ready_{false};
     bool taken_ = false;
 };
 
@@ -255,6 +259,8 @@ public:
 
     explicit ThreadHandle(std::shared_ptr<detail::ThreadState<T>> state)
         : state_(std::move(state)) {}
+
+    bool ready() const { return state_->ready(); }
 
     // スレッドが終わるのを待って、結果を受け取る（1 回だけ）。
     T join(std::source_location loc = std::source_location::current()) const {

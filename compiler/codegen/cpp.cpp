@@ -2756,6 +2756,7 @@ private:
                 case kir::Builtin::AtomicLoad:
                 case kir::Builtin::ChannelReceive:
                 case kir::Builtin::ChannelClose:
+                case kir::Builtin::HandleReady:
                 case kir::Builtin::HandleJoin:
                     return 1;
                 case kir::Builtin::MutexSet:
@@ -3022,6 +3023,8 @@ private:
                 return member_call("spawn");
             case kir::Builtin::HandleJoin:
                 return member_call("join");
+            case kir::Builtin::HandleReady:
+                return member_call("ready");
             case kir::Builtin::ListParMap:
                 return free_call(std::format("list_par_map<{}>", cpp_type(e.type().element())));
             case kir::Builtin::ListParFilter:

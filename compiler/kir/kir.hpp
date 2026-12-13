@@ -635,6 +635,7 @@ enum class Builtin : std::uint8_t {
     // `s.spawn(f)` / `h.join()`
     ScopeSpawn,
     HandleJoin,
+    HandleReady,
     // `xs.as_ptr()` / `xs.as_mut_ptr()`（リストと固定長の配列）、`p.read_c_string()`。
     ListAsPtr,
     ListAsMutPtr,

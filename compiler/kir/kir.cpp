@@ -264,6 +264,8 @@ std::string_view builtin_name(Builtin builtin) {
             return "scope.spawn";
         case Builtin::HandleJoin:
             return "handle.join";
+        case Builtin::HandleReady:
+            return "handle.ready";
         case Builtin::ListParMap:
             return "list.par_map";
         case Builtin::ListParFilter:

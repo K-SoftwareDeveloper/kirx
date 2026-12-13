@@ -1228,6 +1228,8 @@ private:
                 return Builtin::ScopeSpawn;
             case sema::BuiltinMember::HandleJoin:
                 return Builtin::HandleJoin;
+            case sema::BuiltinMember::HandleReady:
+                return Builtin::HandleReady;
             case sema::BuiltinMember::ListParMap:
                 return Builtin::ListParMap;
             case sema::BuiltinMember::ListParFilter:
