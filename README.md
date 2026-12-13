@@ -165,3 +165,15 @@ python3 tools/import_cpp.py demo.hpp --type i32 --type f64 > api.kirx
 クラスやポインタ、制約付きテンプレートは対象外です。生成した宣言とスキップの警告を確認してください。
 補助ヘッダ `demo.hpp.kirx.hpp` は上書きしないので、再生成時は古い生成物を移動してください。
 動作確認には `python3 tests/cli/import_cpp.py build/release/compiler/kirx` を使います。
+
+### LLVM IR の出力（実験的）
+
+```sh
+kirx emit-llvm input.kirx > program.ll
+clang program.ll -o program
+```
+
+KIR から直接 LLVM IR を生成します。現在は main を含め、i32 の値引数と
+単一の return 文を持つ i32 関数が対象です。整数定数、引数、関数呼び出し、
+加減乗算、ビット積・和・排他的論理和を扱い、オーバーフロー時は Release と同じく折り返します。
+通常の build と run は引き続き C++ バックエンドを使います。

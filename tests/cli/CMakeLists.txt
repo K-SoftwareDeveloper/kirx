@@ -252,3 +252,14 @@ add_test(NAME cli/export-cpp
         -P ${CMAKE_CURRENT_SOURCE_DIR}/export.cmake
 )
 set_tests_properties(cli/export-cpp PROPERTIES LABELS cli TIMEOUT 120)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_test(NAME cli/llvm
+        COMMAND ${CMAKE_COMMAND}
+            -DKIRX=$<TARGET_FILE:kirx>
+            -DCXX=${CMAKE_CXX_COMPILER}
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/llvm-work
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/llvm.cmake
+    )
+    set_tests_properties(cli/llvm PROPERTIES LABELS cli TIMEOUT 60)
+endif()
