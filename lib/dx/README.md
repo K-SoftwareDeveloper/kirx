@@ -1,0 +1,41 @@
+# dx.d3d12
+
+Windows x64 の MSYS2 UCRT64、MinGW-w64 と Clang 向けの初期バインディングです。
+プロジェクトで `import dx.d3d12;` を使うと、同梱のパッケージを読み込みます。
+外部の vcpkg パッケージは不要です。DLL は最初の呼び出し時にシステムディレクトリから読み込みます。
+
+## 三角形の表示
+
+Windows でリポジトリのルートから次のコマンドを実行します。
+
+```sh
+cd examples/dx12_triangle
+kirx run
+```
+
+先頭のアダプターが D3D12 の機能レベル 11_0 をサポートし、d3dcompiler_47.dll が必要です。
+800 × 600 のウィンドウに1フレーム描画し、フェンスの完了後、ウィンドウが閉じるまで待ちます。
+リサイズ、デバイス喪失時の復旧、アダプターの自動選択は行いません。
+
+## 型と所有権
+
+- Factory は IDXGIFactory4、Adapter は IDXGIAdapter1、SwapChain は IDXGISwapChain1、
+  SwapChain3 は IDXGISwapChain3、Commands は ID3D12GraphicsCommandList を保持します。
+- HRESULT は i32 で、負数が失敗です。出力には空のハンドルを ref で渡し、成功後にだけ使います。
+  QueryInterface は現在 SwapChain から SwapChain3 への変換を扱います。
+- コピーは同じ COM オブジェクトを指します。独立した所有権が必要なら AddRef を呼び、
+  所有権ごとに Release を一度だけ呼びます。Release は渡した変数を空にします。
+  他のコピーは更新されません。解放後のコピーや空のハンドルをメソッドに渡すとクラッシュする可能性があります。
+- DefaultPipeline の返す記述子はシェーダーとルート署名を参照します。パイプラインの作成まで保持してください。
+  GPU が使用するリソースの解放前に Signal と SetEventOnCompletion で完了を確認します。
+- Transition は全サブリソースを対象にした遷移バリアです。コマンドリスト、ビューポート、
+  描画先は各呼び出しで1つずつ指定します。
+
+## 更新とテスト
+
+宣言は手書きです。MinGW-w64 の d3d12.h、dxgi1_6.h、d3dcompiler.h の変更を確認し、
+src/kirx_dx.hpp のネイティブ型・呼び出しと src/d3d12.kirx の宣言を一緒に更新します。
+構造体の実体と COM 呼び出し規約はネイティブヘッダに従います。
+Windows でビルド後に `ctest --preset debug -L dx --output-on-failure` を実行してください。
+DXGI ファクトリーの作成と参照カウント操作を実行し、サンプルをビルドします。
+表示結果は上の手順で実機確認してください。
