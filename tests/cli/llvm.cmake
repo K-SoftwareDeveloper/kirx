@@ -24,7 +24,7 @@ execute_process(COMMAND "${WORK}/test.exe" RESULT_VARIABLE result)
 if(NOT result STREQUAL "42")
     message(FATAL_ERROR "LLVM program returned ${result}")
 endif()
-file(WRITE "${WORK}/unsupported.kirx" "void main() { println(1.25); }")
+file(WRITE "${WORK}/unsupported.kirx" "void main() { List<int> xs = [1, 2]; println(xs.len); }")
 execute_process(COMMAND "${KIRX}" emit-llvm unsupported.kirx WORKING_DIRECTORY "${WORK}"
     RESULT_VARIABLE result OUTPUT_VARIABLE ir)
 if(result EQUAL 0 OR NOT ir STREQUAL "")
@@ -66,4 +66,43 @@ execute_process(COMMAND "${CXX}" output.ll -o output.exe WORKING_DIRECTORY "${WO
 execute_process(COMMAND "${WORK}/output.exe" OUTPUT_VARIABLE output COMMAND_ERROR_IS_FATAL ANY)
 if(NOT output STREQUAL "value%=-4000000001\n18446744073709551615\ntrue\nfalse\nこんにちは\n")
     message(FATAL_ERROR "Unexpected LLVM output ${output}")
+endif()
+
+find_program(CLANGXX_DRIVER clang++)
+if(CLANG_DRIVER AND CLANGXX_DRIVER)
+    foreach(sample integers floats fizzbuzz)
+        set(source "${CMAKE_CURRENT_LIST_DIR}/../cases/${sample}.kirx")
+        execute_process(COMMAND "${KIRX}" run "${source}" --release
+            OUTPUT_VARIABLE reference COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(COMMAND "${KIRX}" run "${source}" --release --llvm
+            OUTPUT_VARIABLE actual COMMAND_ERROR_IS_FATAL ANY)
+        if(NOT actual STREQUAL reference)
+            message(FATAL_ERROR "${sample} differs between LLVM and C++\n${actual}\n${reference}")
+        endif()
+    endforeach()
+
+    file(WRITE "${WORK}/edge.kirx" [=[
+void main() {
+    int minimum = -2147483648;
+    println(minimum / -1);
+    println(minimum % -1);
+    println(i32(1e80));
+    println(u8(-2.5));
+    println(i32(0.0 / 0.0));
+    println(1 << 33u64);
+    println(u8(1) << 9);
+    println(1.0 != 0.0 / 0.0);
+}
+]=])
+    execute_process(COMMAND "${KIRX}" run edge.kirx --release --llvm
+        WORKING_DIRECTORY "${WORK}" OUTPUT_VARIABLE edge COMMAND_ERROR_IS_FATAL ANY)
+    if(NOT edge STREQUAL "-2147483648\n0\n2147483647\n0\n0\n2\n2\ntrue\n")
+        message(FATAL_ERROR "Unexpected numeric edge results ${edge}")
+    endif()
+    file(WRITE "${WORK}/zero.kirx" "void main() {\n    println(42 / 0);\n}\n")
+    execute_process(COMMAND "${KIRX}" run zero.kirx --release --llvm
+        WORKING_DIRECTORY "${WORK}" RESULT_VARIABLE zero ERROR_VARIABLE diagnostic)
+    if(NOT zero STREQUAL "101" OR NOT diagnostic MATCHES "zero[.]kirx:2")
+        message(FATAL_ERROR "Unexpected division by zero result ${zero} ${diagnostic}")
+    endif()
 endif()

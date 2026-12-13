@@ -1,8 +1,12 @@
 #include "codegen/llvm.hpp"
 
 #include "kir/kir.hpp"
+#include "source/source_manager.hpp"
 
+#include <bit>
+#include <cstdint>
 #include <format>
+#include <set>
 #include <unordered_map>
 
 namespace kirx::codegen {
@@ -13,9 +17,21 @@ std::string scalar(Type type) {
     switch (type.kind()) {
         case TypeKind::Bool:
             return "i1";
+        case TypeKind::F32:
+            return "float";
+        case TypeKind::F64:
+            return "double";
+        case TypeKind::I8:
+        case TypeKind::U8:
+            return "i8";
+        case TypeKind::I16:
+        case TypeKind::U16:
+            return "i16";
         case TypeKind::I32:
         case TypeKind::U32:
             return "i32";
+        case TypeKind::ISize:
+        case TypeKind::USize:
         case TypeKind::I64:
         case TypeKind::U64:
             return "i64";
@@ -25,7 +41,12 @@ std::string scalar(Type type) {
 }
 
 struct Emitter {
+    explicit Emitter(const source::SourceManager& manager) : sources(manager) {}
+
+    const source::SourceManager& sources;
     std::string globals;
+    std::set<std::string> declarations;
+    bool runtime = false;
     std::string void_return;
 
     // Escape every byte, including quotes, backslashes and UTF-8 multibyte units.
@@ -67,15 +88,26 @@ struct Emitter {
                 return false;
             }
             const auto type = scalar(arg.type());
-            if (type == "i1") {
+            if (arg.type().is_float()) {
+                runtime = true;
+                const auto fn = type == "float" ? "@kirx_print_f32" : "@kirx_print_f64";
+                declarations.insert(std::format("declare void {}({})\n", fn, type));
+                text += std::format("  call void {}({} {})\n", fn, type, value);
+            } else if (type == "i1") {
                 const auto yes = literal("true");
                 const auto no = literal("false");
                 formatted("%s", "ptr " + instruction(std::format("select i1 {}, ptr {}, ptr {}",
                                                                  value, yes, no)));
             } else {
                 const bool sign = arg.type().is_signed_integer();
-                formatted(type == "i64" ? (sign ? "%lld" : "%llu") : (sign ? "%d" : "%u"),
-                          type + " " + value);
+                if (arg.type().bit_width() < 32) {
+                    const auto widened = instruction(
+                        std::format("{} {} {} to i32", sign ? "sext" : "zext", type, value));
+                    formatted(sign ? "%d" : "%u", "i32 " + widened);
+                } else {
+                    formatted(type == "i64" ? (sign ? "%lld" : "%llu") : (sign ? "%d" : "%u"),
+                              type + " " + value);
+                }
             }
         }
         if (call.builtin() == Builtin::Println) {
@@ -109,6 +141,72 @@ struct Emitter {
         return id;
     }
 
+    std::string convert(const ConvertExpr& e) {
+        const auto from = e.operand()->type();
+        const auto to = e.type();
+        const auto src = scalar(from);
+        const auto dst = scalar(to);
+        if (src.empty() || !from.is_numeric() || !to.is_numeric()) {
+            return {};
+        }
+        const auto value = expression(*e.operand());
+        if (src == dst || value.empty()) {
+            return value;
+        }
+        std::string opcode;
+        if (from.is_float() && to.is_integer()) {
+            // Release conversions saturate at both bounds and map NaN to zero.
+            const auto fn =
+                std::format("@llvm.fpto{}i.sat.{}.{}", to.is_signed_integer() ? "s" : "u", dst,
+                            src == "float" ? "f32" : "f64");
+            declarations.insert(std::format("declare {} {}({})\n", dst, fn, src));
+            return instruction(std::format("call {} {}({} {})", dst, fn, src, value));
+        }
+        if (from.is_float()) {
+            opcode = src == "float" ? "fpext" : "fptrunc";
+        } else if (to.is_float()) {
+            opcode = from.is_signed_integer() ? "sitofp" : "uitofp";
+        } else if (from.bit_width() > to.bit_width()) {
+            opcode = "trunc";
+        } else {
+            opcode = from.is_signed_integer() ? "sext" : "zext";
+        }
+        return instruction(std::format("{} {} {} to {}", opcode, src, value, dst));
+    }
+
+    std::string divide(source::Span span, Type operand, const std::string& lhs,
+                       const std::string& rhs, bool remainder) {
+        const auto type = scalar(operand);
+        const auto zero = instruction(std::format("icmp eq {} {}, 0", type, rhs));
+        const auto id = std::to_string(next++);
+        text += std::format("  br i1 {}, label %zero{}, label %divide{}\n", zero, id, id);
+        label("zero" + id);
+        runtime = true;
+        declarations.insert("declare void @kirx_div_zero(i32, ptr, i32) noreturn\n");
+        const auto& file = sources.file(span.file);
+        text +=
+            std::format("  call void @kirx_div_zero(i32 {}, ptr {}, i32 {})\n  unreachable\n",
+                        remainder ? 1 : 0, literal(file.path()), file.line_column(span.begin).line);
+        label("divide" + id);
+        if (!operand.is_signed_integer()) {
+            return instruction(
+                std::format("{} {} {}, {}", remainder ? "urem" : "udiv", type, lhs, rhs));
+        }
+        // LLVM sdiv and srem are undefined for MIN/-1. Division by +1
+        // followed by wrapping negation also handles the minimum value.
+        const auto minus = instruction(std::format("icmp eq {} {}, -1", type, rhs));
+        const auto safe =
+            instruction(std::format("select i1 {}, {} 1, {} {}", minus, type, type, rhs));
+        const auto result =
+            instruction(std::format("{} {} {}, {}", remainder ? "srem" : "sdiv", type, lhs, safe));
+        if (remainder) {
+            return result;
+        }
+        const auto neg = instruction(std::format("sub {} 0, {}", type, lhs));
+        return instruction(
+            std::format("select i1 {}, {} {}, {} {}", minus, type, neg, type, result));
+    }
+
     std::string expression(const Expr& e) {
         if (e.kind() == ExprKind::BoolConst) {
             return cast<BoolConstExpr>(&e)->value() ? "true" : "false";
@@ -116,6 +214,15 @@ struct Emitter {
         const auto type = scalar(e.type());
         if (type.empty() && !(e.type().is_void() && e.kind() == ExprKind::Call)) {
             return {};
+        }
+        if (e.kind() == ExprKind::Convert) {
+            return convert(*cast<ConvertExpr>(&e));
+        }
+        if (e.kind() == ExprKind::FloatConst) {
+            const auto value = cast<FloatConstExpr>(&e)->value();
+            const double exact =
+                type == "float" ? static_cast<double>(static_cast<float>(value)) : value;
+            return std::format("0x{:016X}", std::bit_cast<std::uint64_t>(exact));
         }
         if (e.kind() == ExprKind::IntConst) {
             const auto* c = cast<IntConstExpr>(&e);
@@ -128,6 +235,9 @@ struct Emitter {
             if (operand.empty()) {
                 return {};
             }
+            if (e.type().is_float()) {
+                return instruction("fneg " + type + " " + operand);
+            }
             return instruction(
                 (unary->op() == UnaryOp::Neg ? "sub " + type + " 0, " : "xor " + type + " -1, ") +
                 operand);
@@ -136,6 +246,16 @@ struct Emitter {
             const auto it = locals.find(&cast<LocalRefExpr>(&e)->local());
             return it == locals.end() ? std::string{}
                                       : instruction("load " + type + ", ptr " + it->second);
+        }
+        if (e.kind() == ExprKind::CompoundAssign) {
+            const auto* update = cast<CompoundAssignExpr>(&e);
+            if (update->target()->kind() != ExprKind::LocalRef) {
+                return {};
+            }
+            BinaryExpr operation{e.span(), e.type(), update->op(), update->target(),
+                                 update->value()};
+            const AssignExpr assignment{e.span(), update->target(), &operation};
+            return expression(assignment);
         }
         if (e.kind() == ExprKind::Assign || e.kind() == ExprKind::IncDec) {
             const auto* inc = e.kind() == ExprKind::IncDec ? cast<IncDecExpr>(&e) : nullptr;
@@ -149,8 +269,10 @@ struct Emitter {
             }
             if (inc) {
                 const auto old = expression(*target);
-                const auto updated = instruction(
-                    std::format("{} {} {}, 1", inc->is_increment() ? "add" : "sub", type, old));
+                const auto updated =
+                    instruction(std::format("{}{} {} {}, {}", e.type().is_float() ? "f" : "",
+                                            inc->is_increment() ? "add" : "sub", type, old,
+                                            e.type().is_float() ? "1.0" : "1"));
                 store(local, updated);
                 return inc->is_prefix() ? updated : old;
             }
@@ -222,7 +344,52 @@ struct Emitter {
             return instruction(
                 std::format("{} {} {}, {}", opcode, scalar(op.lhs()->type()), lhs, rhs));
         };
+        if (op.lhs()->type().is_float()) {
+            switch (op.op()) {
+                case BinaryOp::Add:
+                    return binary("fadd");
+                case BinaryOp::Sub:
+                    return binary("fsub");
+                case BinaryOp::Mul:
+                    return binary("fmul");
+                case BinaryOp::Div:
+                    return binary("fdiv");
+                case BinaryOp::Eq:
+                    return binary("fcmp oeq");
+                case BinaryOp::Ne:
+                    return binary("fcmp une");
+                case BinaryOp::Lt:
+                    return binary("fcmp olt");
+                case BinaryOp::Le:
+                    return binary("fcmp ole");
+                case BinaryOp::Gt:
+                    return binary("fcmp ogt");
+                case BinaryOp::Ge:
+                    return binary("fcmp oge");
+                default:
+                    return {};
+            }
+        }
         switch (op.op()) {
+            case BinaryOp::Shl:
+            case BinaryOp::Shr: {
+                const auto bits = op.lhs()->type().bit_width();
+                const auto width = op.rhs()->type().bit_width();
+                auto amount = rhs;
+                if (width != bits) {
+                    amount =
+                        instruction(std::format("{} {} {} to {}", width > bits ? "trunc" : "zext",
+                                                scalar(op.rhs()->type()), rhs, type));
+                }
+                amount = instruction(std::format("and {} {}, {}", type, amount, bits - 1));
+                const auto opcode = op.op() == BinaryOp::Shl               ? "shl"
+                                    : op.lhs()->type().is_signed_integer() ? "ashr"
+                                                                           : "lshr";
+                return instruction(std::format("{} {} {}, {}", opcode, type, lhs, amount));
+            }
+            case BinaryOp::Div:
+            case BinaryOp::Rem:
+                return divide(op.span(), op.lhs()->type(), lhs, rhs, op.op() == BinaryOp::Rem);
             case BinaryOp::Add:
                 return binary("add");
             case BinaryOp::Sub:
@@ -421,8 +588,9 @@ struct Emitter {
 };
 } // namespace
 
-std::optional<std::string> generate_llvm(const kir::Module& module) {
-    Emitter out;
+std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
+                                         const source::SourceManager& sources) {
+    Emitter out{sources};
     for (const auto* fn : module.functions()) {
         out.names.emplace(fn, fn->module() == 0 && fn->name() == "main"
                                   ? "main"
@@ -433,6 +601,12 @@ std::optional<std::string> generate_llvm(const kir::Module& module) {
             return std::nullopt;
         }
     }
-    return "declare i32 @printf(ptr, ...)\ndeclare i32 @putchar(i32)\n" + out.globals + out.text;
+    std::string ir = "declare i32 @printf(ptr, ...)\ndeclare i32 @putchar(i32)\n";
+    for (const auto& declaration : out.declarations) {
+        ir += declaration;
+    }
+    ir += out.globals;
+    ir += out.text;
+    return LlvmProgram{std::move(ir), out.runtime};
 }
 } // namespace kirx::codegen

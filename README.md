@@ -177,15 +177,18 @@ Python の実行ファイルを指定する場合は `--python /path/to/python3`
 
 ```sh
 kirx emit-llvm input.kirx > program.ll
-clang program.ll -o program
+clang++ -std=c++23 -Iruntime/include program.ll runtime/llvm_support.cpp -o program
 kirx build input.kirx --release --llvm -o program
 kirx run input.kirx --release --llvm
 ```
 
-KIR から直接 LLVM IR を生成します。関数の値引数と戻り値は i32、u32、i64、u64、bool に対応し、
+KIR から直接 LLVM IR を生成します。関数の値引数と戻り値は 8〜64 ビットの符号付き・符号なし整数、f32、f64、bool に対応し、
 void 関数も扱えます。ローカル変数と再代入、インクリメント、デクリメント、
-整数比較、if / else、for、while、break、continue、再帰を含む関数呼び出し、
-加減乗算、ビット積・和・排他的論理和を扱い、オーバーフロー時は Release と同じく折り返します。
+数値型変換、比較、if / else、for、while、break、continue、再帰を含む関数呼び出し、
+四則演算、整数の剰余、複合代入、シフト、ビット演算を扱います。整数オーバーフローは Release と同じく折り返し、浮動小数点から整数への範囲外変換は端の値に丸めます。
 論理積と論理和は短絡評価します。print と println はこれらの値と文字列リテラルを出力できます。
 単一ファイルの Release ビルドで `--llvm` を指定すると PATH 上の clang を呼び出します。
+整数の除算・剰余でのゼロ除算診断や浮動小数点の表示が必要な場合、clang++ で同梱の
+`runtime/llvm_support.cpp` もリンクします。上の手動リンク例はリポジトリのルートから実行します。
+コレクション、ユーザー定義型、非同期処理などに未対応のため、実験的な機能です。
 通常の build と run は引き続き C++ バックエンドを使います。

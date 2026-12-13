@@ -74,3 +74,4 @@ install(DIRECTORY include/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/kirx/runtime/include
     FILES_MATCHING PATTERN "*.hpp"
 )
+install(FILES llvm_support.cpp DESTINATION ${CMAKE_INSTALL_DATADIR}/kirx/runtime)
