@@ -62,6 +62,7 @@ kirx_run(code out err "${WORK}" new app)
 expect_eq("空でないディレクトリへの kirx new" "${code}" "1")
 
 # --- モジュールに分ける・終了コード・サブディレクトリから ---------------------------
+set(ENV{KIRX_PCH} 1)
 file(MAKE_DIRECTORY "${app}/src/math")
 file(WRITE "${app}/src/math/ops.kirx" "public int add(int a, int b) => a + b;\n")
 file(WRITE "${app}/src/main.kirx" [=[
@@ -100,6 +101,24 @@ file(TIMESTAMP "${app}/target/gen/main.cpp" after "%s")
 file(TIMESTAMP "${app}/target/kirx-state.txt" state_after "%s")
 expect_eq("変更なしのビルドでの gen/main.cpp の更新時刻" "${after}" "${before}")
 expect_eq("変更なしのビルドでの kirx-state.txt の更新時刻" "${state_after}" "${state_before}")
+
+# 同じ宣言を保った実装変更と、公開シグネチャの変更をそれぞれ増分ビルドする。
+file(WRITE "${app}/src/math/ops.kirx" "public int add(int a, int b) => a - b;\n")
+kirx_run(code out err "${app}" run --release)
+expect_eq("実装変更後の終了コード（${err}）" "${code}" "3")
+expect_eq("実装変更後の出力" "${out}" "2147483646\n")
+
+file(WRITE "${app}/src/math/ops.kirx" "public i64 add(i64 a, i64 b) => a + b;\n")
+file(WRITE "${app}/src/main.kirx" [=[
+import math.ops;
+void main() {
+    println(ops.add(2147483647i64, 1i64));
+}
+]=])
+kirx_run(code out err "${app}" run --release)
+expect_eq("シグネチャ変更後の終了コード（${err}）" "${code}" "0")
+expect_eq("シグネチャ変更後の出力" "${out}" "2147483648\n")
+unset(ENV{KIRX_PCH})
 
 # モジュールを消すと、生成した C++ も消える
 file(REMOVE "${app}/src/math/ops.kirx")
