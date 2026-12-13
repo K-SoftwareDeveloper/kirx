@@ -20,6 +20,7 @@ set(KIRX_RT_HEADERS
     kirx/map.hpp
     kirx/panic.hpp
     kirx/parse_float.hpp
+    kirx/process.hpp
     kirx/rc.hpp
     kirx/result.hpp
     kirx/runtime.hpp

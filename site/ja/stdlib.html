@@ -90,6 +90,7 @@
 <li><a href="#io">ファイルと入出力 std.io</a></li>
 <li><a href="#fs">パスとディレクトリ std.fs</a></li>
 <li><a href="#json">JSON std.json</a></li>
+<li><a href="#process">子プロセス std.process</a></li>
 <li><a href="#time">時間 std.time</a></li>
 <li><a href="#test">テスト std.test</a></li>
 <li><a href="#thread">スレッド std.thread</a></li>
@@ -115,7 +116,7 @@
 <dl class="term directory">
 <dt>組み込み関数</dt><dd class="api-index"><a href="#fn-print">print</a><a href="#fn-println">println</a><a href="#fn-convert">型変換</a></dd>
 <dt>型</dt><dd class="api-index"><a href="#string">string</a><a href="#char">char</a><a href="#list">List</a><a href="#array">T[N]</a><a href="#map">Map</a><a href="#set">Set</a><a href="#optional">T?</a><a href="#result">Result</a></dd>
-<dt>モジュール</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#fs">std.fs</a><a href="#json">std.json</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
+<dt>モジュール</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#fs">std.fs</a><a href="#json">std.json</a><a href="#process">std.process</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
 <dt>描画</dt><dd class="api-index"><a href="#gfx-glfw">gfx.glfw</a><a href="#gfx-vulkan">gfx.vulkan</a><a href="vulkan.html">Vulkan バインディング</a></dd>
 </dl>
 <h3>形（シグネチャ）の読み方</h3>
@@ -1237,6 +1238,31 @@ void main() {
     enable("settings.json", "settings.updated.json").unwrap();
     println(io.read_file("settings.updated.json").unwrap());
 }</code></pre>
+</section>
+<section id="process">
+<h2>子プロセス std.process</h2>
+<p><code>process.run(executable, args, cwd)</code> で実行ファイルを同期実行します。実行ファイルのパスは文字列、引数は <code>List&lt;string&gt;</code>、作業ディレクトリは文字列か <code>null</code> を渡します。<code>null</code> なら親の作業ディレクトリを使います。相対パスは呼び出し元の作業ディレクトリを基準にし、<code>PATH</code> を検索せずにファイルを直接起動します。</p>
+<p>戻り値は <code>Result&lt;(i64, List&lt;u8&gt;, List&lt;u8&gt;), string&gt;</code> です。タプルの順は終了コード、標準出力、標準エラーです。出力はバイト列のままメモリに保持します。環境変数は親から引き継ぎ、標準入力は EOF になります。非ゼロ終了でも <code>Ok</code> が返り、起動・読み取り・終了待ちの失敗では <code>Err</code> が返ります。POSIX のシグナル終了は <code>128 + シグナル番号</code>、Windows の終了コードは符号なし32ビット値を <code>i64</code> で返します。</p>
+<p>空白や引用符を含む引数も、UTF-8 の文字列として引数リストのひとつの要素に入れます。Windows では <code>.exe</code> を指定します。引数のエスケープは <a href="https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments">Windows C ランタイムの規則</a>に従います。</p>
+<p>起動される側のコードを <code>child.kirx</code> に保存します。</p>
+<pre><code class="ks">import std.io;
+
+int main() {
+    println("hello");
+    io.eprintln("note");
+    return 7;
+}</code></pre>
+<p>呼び出し側を <code>run.kirx</code> に保存し、同じディレクトリで次のコマンドを実行します。</p>
+<pre><code class="ks">import std.process;
+
+void main() {
+    auto result = process.run("./child.exe", [], null).unwrap();
+    println(result.0);
+    print(result.1.utf8().unwrap());
+    print(result.2.utf8().unwrap());
+}</code></pre>
+<pre><code class="sh">kirx build child.kirx -o child.exe
+kirx run run.kirx</code></pre>
 </section>
 <section id="time">
 <h2>時間 std.time</h2>

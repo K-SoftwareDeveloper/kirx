@@ -1551,6 +1551,9 @@ private:
         if (text.starts_with("List<") && text.ends_with('>')) {
             return result_.list_type(native_type(text.substr(5, text.size() - 6)));
         }
+        if (text.starts_with("Tuple<") && text.ends_with('>')) {
+            return result_.tuple_type(native_types(text.substr(6, text.size() - 7)));
+        }
         if (text.starts_with("Result<") && text.ends_with('>')) {
             const std::string_view inner = text.substr(7, text.size() - 8);
             const std::size_t comma = top_level_comma(inner);
@@ -1588,21 +1591,26 @@ private:
         return std::string_view::npos;
     }
 
+    std::vector<Type> native_types(std::string_view types) const {
+        std::vector<Type> result;
+        while (!types.empty()) {
+            const std::size_t comma = top_level_comma(types);
+            result.push_back(native_type(types.substr(0, comma)));
+            types = comma == std::string_view::npos ? std::string_view{} : types.substr(comma + 1);
+        }
+        return result;
+    }
+
     const NativeSignature& native_signature(const NativeFunction& fn) {
         if (const auto it = native_signatures_.find(&fn); it != native_signatures_.end()) {
             return it->second;
         }
         const std::string_view sig = fn.signature;
         const std::size_t open = sig.find('(');
-        NativeSignature result;
-        result.ret = native_type(sig.substr(0, open));
-        std::string_view params = sig.substr(open + 1, sig.size() - open - 2);
-        while (!params.empty()) {
-            const std::size_t comma = top_level_comma(params);
-            result.params.push_back(native_type(params.substr(0, comma)));
-            params =
-                comma == std::string_view::npos ? std::string_view{} : params.substr(comma + 1);
-        }
+        NativeSignature result{
+            .ret = native_type(sig.substr(0, open)),
+            .params = native_types(sig.substr(open + 1, sig.size() - open - 2)),
+        };
         return native_signatures_.emplace(&fn, std::move(result)).first->second;
     }
 
