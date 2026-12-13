@@ -14,6 +14,19 @@ struct Emitter {
     std::unordered_map<const Function*, std::string> names;
     std::unordered_map<const Local*, std::string> locals;
     std::size_t next = 0;
+    std::string allocations;
+    bool terminated = false;
+
+    // Allocate once per invocation, even for locals declared inside loops.
+    void allocate(const Local& local) {
+        const auto slot = std::format("%slot{}", locals.size());
+        allocations += "  " + slot + " = alloca i32\n";
+        locals.emplace(&local, slot);
+    }
+
+    void store(const Local& local, const std::string& value) {
+        text += std::format("  store i32 {}, ptr {}\n", value, locals.at(&local));
+    }
 
     std::string instruction(const std::string& rhs) {
         const auto id = std::format("%v{}", next++);
@@ -22,6 +35,9 @@ struct Emitter {
     }
 
     std::string expression(const Expr& e) {
+        if (e.kind() == ExprKind::BoolConst) {
+            return cast<BoolConstExpr>(&e)->value() ? "true" : "false";
+        }
         if (e.type().kind() != sema::TypeKind::I32 &&
             !(e.type().kind() == sema::TypeKind::Bool && e.kind() == ExprKind::Binary &&
               cast<BinaryExpr>(&e)->lhs()->type().kind() == sema::TypeKind::I32)) {
@@ -32,7 +48,30 @@ struct Emitter {
         }
         if (e.kind() == ExprKind::LocalRef) {
             const auto it = locals.find(&cast<LocalRefExpr>(&e)->local());
-            return it == locals.end() ? std::string{} : it->second;
+            return it == locals.end() ? std::string{} : instruction("load i32, ptr " + it->second);
+        }
+        if (e.kind() == ExprKind::Assign || e.kind() == ExprKind::IncDec) {
+            const auto* inc = e.kind() == ExprKind::IncDec ? cast<IncDecExpr>(&e) : nullptr;
+            const auto* target = inc ? inc->target() : cast<AssignExpr>(&e)->target();
+            if (target->kind() != ExprKind::LocalRef) {
+                return {};
+            }
+            const auto& local = cast<LocalRefExpr>(target)->local();
+            if (!locals.contains(&local)) {
+                return {};
+            }
+            if (inc) {
+                const auto old = expression(*target);
+                const auto updated = instruction(
+                    std::format("{} i32 {}, 1", inc->is_increment() ? "add" : "sub", old));
+                store(local, updated);
+                return inc->is_prefix() ? updated : old;
+            }
+            const auto value = expression(*cast<AssignExpr>(&e)->value());
+            if (!value.empty()) {
+                store(local, value);
+            }
+            return value;
         }
         if (e.kind() == ExprKind::Call) {
             const auto& call = *cast<CallExpr>(&e);
@@ -96,50 +135,119 @@ struct Emitter {
         }
     }
 
-    // The subset has no updates, so each local can refer directly to its SSA value.
-    // A branch must terminate on both paths, avoiding any implicit merge of values.
-    bool block(const BlockStmt& body) {
-        const auto statements = body.stmts();
-        for (const auto* stmt : statements) {
-            if (stmt->kind() == StmtKind::Let) {
-                const auto& let = *cast<LetStmt>(stmt);
-                if (!let.init() || let.local().type().kind() != sema::TypeKind::I32) {
-                    return false;
-                }
-                auto value = expression(*let.init());
-                if (value.empty()) {
-                    return false;
-                }
-                locals.emplace(&let.local(), std::move(value));
-                continue;
-            }
-            if (stmt != statements.back()) {
-                return false;
-            }
-            if (stmt->kind() == StmtKind::Return) {
-                const auto* result = cast<ReturnStmt>(stmt)->value();
-                const auto value = result ? expression(*result) : std::string{};
-                text += "  ret i32 " + value + "\n";
-                return !value.empty();
-            }
-            if (stmt->kind() == StmtKind::If) {
-                const auto& branch = *cast<IfStmt>(stmt);
-                const auto condition = expression(*branch.cond());
-                if (!branch.else_branch() || condition.empty()) {
-                    return false;
-                }
-                const auto id = next++;
-                text += std::format("  br i1 {}, label %yes{}, label %no{}\nyes{}:\n", condition,
-                                    id, id, id);
-                if (!block(*branch.then_branch())) {
-                    return false;
-                }
-                text += std::format("no{}:\n", id);
-                return block(*branch.else_branch());
-            }
-            return false;
+    void label(const std::string& name) {
+        text += name + ":\n";
+        terminated = false;
+    }
+
+    void jump(const std::string& name) {
+        if (!terminated) {
+            text += "  br label %" + name + "\n";
+            terminated = true;
         }
-        return false;
+    }
+
+    bool block(const BlockStmt& body, const std::string& loop = {}) {
+        for (const auto* stmt : body.stmts()) {
+            if (terminated) {
+                break;
+            }
+            switch (stmt->kind()) {
+                case StmtKind::Block:
+                    if (!block(*cast<BlockStmt>(stmt), loop)) {
+                        return false;
+                    }
+                    break;
+                case StmtKind::Let: {
+                    const auto& let = *cast<LetStmt>(stmt);
+                    if (let.local().type().kind() != sema::TypeKind::I32) {
+                        return false;
+                    }
+                    allocate(let.local());
+                    if (let.init()) {
+                        const auto value = expression(*let.init());
+                        if (value.empty()) {
+                            return false;
+                        }
+                        store(let.local(), value);
+                    }
+                    break;
+                }
+                case StmtKind::Expr:
+                    if (expression(*cast<ExprStmt>(stmt)->expr()).empty()) {
+                        return false;
+                    }
+                    break;
+                case StmtKind::Return: {
+                    const auto* result = cast<ReturnStmt>(stmt)->value();
+                    const auto value = result ? expression(*result) : std::string{};
+                    if (value.empty()) {
+                        return false;
+                    }
+                    text += "  ret i32 " + value + "\n";
+                    terminated = true;
+                    break;
+                }
+                case StmtKind::If: {
+                    const auto& branch = *cast<IfStmt>(stmt);
+                    const auto condition = expression(*branch.cond());
+                    if (condition.empty()) {
+                        return false;
+                    }
+                    const auto id = std::to_string(next++);
+                    text +=
+                        std::format("  br i1 {}, label %yes{}, label %no{}\n", condition, id, id);
+                    label("yes" + id);
+                    if (!block(*branch.then_branch(), loop)) {
+                        return false;
+                    }
+                    const bool left_ended = terminated;
+                    jump("merge" + id);
+                    label("no" + id);
+                    if (branch.else_branch() && !block(*branch.else_branch(), loop)) {
+                        return false;
+                    }
+                    if (!left_ended || !terminated) {
+                        jump("merge" + id);
+                        label("merge" + id);
+                    }
+                    break;
+                }
+                case StmtKind::Loop: {
+                    const auto& iteration = *cast<LoopStmt>(stmt);
+                    const auto id = std::to_string(next++);
+                    jump("test" + id);
+                    label("test" + id);
+                    const auto cond = iteration.cond() ? expression(*iteration.cond()) : "true";
+                    if (cond.empty()) {
+                        return false;
+                    }
+                    text += std::format("  br i1 {}, label %body{}, label %exit{}\n", cond, id, id);
+                    label("body" + id);
+                    if (!block(*iteration.body(), id)) {
+                        return false;
+                    }
+                    jump("step" + id);
+                    label("step" + id);
+                    if (iteration.step() && expression(*iteration.step()).empty()) {
+                        return false;
+                    }
+                    jump("test" + id);
+                    label("exit" + id);
+                    break;
+                }
+                case StmtKind::Continue:
+                case StmtKind::Break:
+                    if (loop.empty()) {
+                        return false;
+                    }
+                    jump((stmt->kind() == StmtKind::Break ? "exit" : "step") + loop);
+                    break;
+                case StmtKind::Defer:
+                    return false;
+            }
+        }
+        return true;
     }
 
     bool function(const Function& fn) {
@@ -148,6 +256,8 @@ struct Emitter {
             return false;
         }
         locals.clear();
+        allocations.clear();
+        terminated = false;
         text += "define i32 @" + names.at(&fn) + "(";
         for (const auto* param : fn.params()) {
             if (param->is_ref() || param->is_const_ref() ||
@@ -158,13 +268,19 @@ struct Emitter {
                 text += ", ";
             }
             const auto id = std::format("%p{}", locals.size());
-            locals.emplace(param, id);
+            allocate(*param);
             text += "i32 " + id;
         }
         text += ") {\n";
-        if (!block(*fn.body())) {
+        const auto entry = text.size();
+        std::size_t index = 0;
+        for (const auto* param : fn.params()) {
+            store(*param, std::format("%p{}", index++));
+        }
+        if (!block(*fn.body()) || !terminated) {
             return false;
         }
+        text.insert(entry, allocations);
         text += "}\n";
         return true;
     }
