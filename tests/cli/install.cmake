@@ -26,6 +26,7 @@ if(CMAKE_HOST_WIN32)
     set(exe ".exe")
 endif()
 foreach(file bin/kirx${exe} share/kirx/runtime/include/kirx/runtime.hpp
+             share/kirx/tools/import_cpp.py
              share/kirx/lib/dx/kirx.toml share/kirx/lib/dx/src/d3d12.kirx
              share/kirx/lib/dx/src/kirx_dx.hpp
              share/kirx/lib/gfx/kirx.toml share/kirx/lib/gfx/src/glfw.kirx

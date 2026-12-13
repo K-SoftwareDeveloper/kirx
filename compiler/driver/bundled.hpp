@@ -24,6 +24,8 @@
 
 namespace kirx::driver {
 
+[[nodiscard]] std::filesystem::path cpp_import_tool();
+
 // 同梱のライブラリの置き場所。見つからなければ nullopt。
 [[nodiscard]] std::optional<std::filesystem::path> bundled_dir();
 

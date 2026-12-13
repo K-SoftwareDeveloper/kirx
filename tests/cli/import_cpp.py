@@ -4,13 +4,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-tool = Path(__file__).resolve().parents[2] / "tools/import_cpp.py"
+
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     header = root / "demo.hpp"
     header.write_text("""
 namespace demo {
 inline int add(int x, int y) { return x + y; }
+template<class T> T answer() { return T(42); }
 template<class T> T twice(T x) { return x + x; }
 template<class T> class Box {
     T value;
@@ -31,7 +32,7 @@ void unsupported(int *p);
 }
 """)
     api = root / "api.kirx"
-    command = [sys.executable, tool, header, "--type", "i32", "--type", "f64", "--type", "i32,f64", "-o", api]
+    command = [sys.argv[1], "import-cpp", "--python", sys.executable, header, "--type", "i32", "--type", "f64", "--type", "i32,f64", "-o", api]
     generated = subprocess.run(command, capture_output=True, text=True, check=True)
     assert "Skipping unsupported" in generated.stderr
     original = api.read_bytes()
@@ -41,6 +42,7 @@ void unsupported(int *p);
     main.write_text("""
 import api;
 void main() {
+    println(api.answer_i32());
     auto box = api.Box_i32(20);
     box.set(api.add(box.get(), 1));
     println(api.twice(box.get()));
@@ -52,4 +54,4 @@ void main() {
     println(pair.product());
 }
 """)
-    assert subprocess.check_output([sys.argv[1], "run", main], text=True) == "42\n2.5\n1.5\n7.5\n"
+    assert subprocess.check_output([sys.argv[1], "run", main], text=True) == "42\n42\n2.5\n1.5\n7.5\n"

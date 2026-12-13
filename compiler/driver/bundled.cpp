@@ -68,6 +68,17 @@ std::vector<std::string> imported_roots(const std::filesystem::path& dir) {
 
 } // namespace
 
+std::filesystem::path cpp_import_tool() {
+    if (const auto exe = executable_dir()) {
+        const auto installed = *exe / ".." / "share" / "kirx" / "tools" / "import_cpp.py";
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(installed, ec)) {
+            return installed.lexically_normal();
+        }
+    }
+    return std::filesystem::path{KIRX_SOURCE_LIB_DIR}.parent_path() / "tools" / "import_cpp.py";
+}
+
 std::optional<std::filesystem::path> bundled_dir() {
     std::error_code ec;
     if (const std::optional<std::string> dir = env_value("KIRX_LIB_DIR")) {
