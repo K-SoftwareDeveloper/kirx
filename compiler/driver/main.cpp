@@ -388,6 +388,41 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
     return kirx::driver::project_output(build);
 }
 
+int export_cpp(const std::filesystem::path& file, const std::filesystem::path& directory) {
+    SourceManager sources;
+    DiagnosticEngine diagnostics;
+    kirx::driver::ProgramOptions options;
+    options.library = true;
+    const std::vector<kirx::driver::Package> packages{
+        {.name = {}, .src_dir = file.parent_path(), .dependencies = {}}};
+    const auto files = kirx::driver::compile_program_files(packages, file, sources, diagnostics,
+                                                           options);
+    print_diagnostics(diagnostics, sources);
+    if (!files) {
+        return kFailure;
+    }
+    // A fresh directory prevents overwriting host sources or linking stale modules.
+    std::error_code ec;
+    if (!std::filesystem::create_directories(directory, ec)) {
+        std::println(stderr, "Cannot create new output directory '{}': {}",
+                     directory.string(), ec ? ec.message() : "already exists");
+        return kFailure;
+    }
+    for (const auto& unit : *files) {
+        const auto path = directory / unit.path;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec) {
+            std::println(stderr, "{}", ec.message());
+            return kFailure;
+        }
+        if (auto written = write_file(path, unit.content); !written) {
+            print_diagnostic(written.error(), sources);
+            return kFailure;
+        }
+    }
+    return 0;
+}
+
 int run_build(BuildRequest request) {
     if (request.source.empty()) {
         const std::optional<Project> project = find_project();
@@ -772,6 +807,12 @@ int main(int argc, char** argv) {
     CLI::App* new_cmd = app.add_subcommand("new", "Create a new project");
     new_cmd->add_option("name", new_name, "The project (and package) name")->required();
 
+    std::string export_source;
+    std::string export_directory;
+    auto* export_cmd = app.add_subcommand("export-cpp", "Generate C++ library headers and sources");
+    export_cmd->add_option("file", export_source)->required();
+    export_cmd->add_option("-o,--output", export_directory, "New output directory")->required();
+
     BuildRequest build_request;
     CLI::App* build_cmd =
         app.add_subcommand("build", "Build the project in this directory, or a .kirx file");
@@ -880,6 +921,9 @@ int main(int argc, char** argv) {
     }
     if (bindgen_cmd->parsed()) {
         return run_bindgen(std::move(bindgen_options), bindgen_allow, bindgen_output);
+    }
+    if (export_cmd->parsed()) {
+        return export_cpp(export_source, export_directory);
     }
     if (build_cmd->parsed()) {
         build_request.output = output;

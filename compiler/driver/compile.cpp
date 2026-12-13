@@ -97,7 +97,9 @@ auto compile_with(std::span<const Package> packages, const std::filesystem::path
     const sema::Analysis& analysis = *program->analysis;
 
     codegen::CppOptions cpp_options;
-    if (options.test) {
+    if (options.library) {
+        cpp_options.entry_point = false;
+    } else if (options.test) {
         cpp_options.entry_point = false;
         cpp_options.test_entry_point = true;
         for (std::uint32_t i = 0; i < program->module_package.size(); ++i) {

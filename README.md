@@ -127,3 +127,25 @@ GitHub Actions（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）で、
 ## セキュリティ
 
 脆弱性は公開の Issue ではなく、GitHub の非公開の報告で知らせてください（[SECURITY.md](SECURITY.md)）。
+
+### C++ から KIRX を呼ぶ
+
+`lib.kirx` に `public i32 answer() { return 42; }` と書き、次の手順で呼び出せます。
+出力先には新しいディレクトリを指定してください。KIRX 側に main は不要です。
+
+```cpp
+// host.cpp
+#include "main.hpp"
+int main() { return ks::f_answer() == 42 ? 0 : 1; }
+```
+
+```sh
+kirx export-cpp lib.kirx -o generated
+clang++ -std=c++23 -Iruntime/include -Igenerated host.cpp generated/main.cpp -o host
+./host
+```
+
+`runtime/include` は同じ版の KIRX ソースツリーから指定します。
+単一ファイルビルドと同じく入力ファイルのディレクトリから import を解決します。
+依存モジュールがある場合は出力先のサブディレクトリも含め、すべての .cpp をリンクしてください。
+生成ヘッダには内部宣言も含まれます。公開関数を呼び出し、コンパイラ更新時は再生成してください。
