@@ -934,6 +934,16 @@
             "named": true
           }
         ]
+      },
+      "specialization": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "string_literal",
+            "named": true
+          }
+        ]
       }
     },
     "children": {

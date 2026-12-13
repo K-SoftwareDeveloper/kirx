@@ -398,6 +398,51 @@ private:
         return ast::CppInclude{.header = arena_.copy(header), .span = span_from(begin)};
     }
 
+    // Accept named template specializations, never arbitrary C++ expressions.
+    static bool valid_specialization(std::string_view name) {
+        const auto letter = [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        };
+        const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+        std::size_t depth = 0;
+        bool need_name = true;
+        bool identifier = false;
+        while (!name.empty()) {
+            const char c = name.front();
+            name.remove_prefix(1);
+            if (c == ' ') {
+                continue;
+            }
+            if (need_name) {
+                identifier = letter(c);
+                if (!identifier && !(depth && digit(c))) {
+                    return false;
+                }
+                while (!name.empty() &&
+                       (digit(name.front()) || (identifier && letter(name.front())))) {
+                    name.remove_prefix(1);
+                }
+                need_name = false;
+            } else if (identifier && c == ':' && name.starts_with(':')) {
+                name.remove_prefix(1);
+                need_name = true;
+            } else if (identifier && c == '<') {
+                ++depth;
+                need_name = true;
+            } else if (depth && c == ',') {
+                need_name = true;
+            } else if (depth && c == '>') {
+                identifier = false;
+                if (--depth == 0) {
+                    return name.empty();
+                }
+            } else {
+                return false;
+            }
+        }
+        return false;
+    }
+
     // `extern cpp ["名前空間"] { 宣言... }`（docs/spec.md §9.1 の Phase 1）。今のトークンは
     // `extern`。中に書ける宣言は、本体のない関数と、C++ の型を表す struct。中の宣言は decls に
     // 加える（`extern cpp` の情報を付けて）。
@@ -448,6 +493,19 @@ private:
         in_extern_ = true;
         while (!at(TokenKind::RBrace) && !at(TokenKind::Eof)) {
             const std::size_t start = pos_;
+            const auto* binding = info;
+            if (at(TokenKind::StringLiteral)) {
+                const Token& symbol = advance();
+                const auto native = decode_simple_string(text(symbol));
+                if (!valid_specialization(native)) {
+                    report(Diagnostic::error(Code::ExpectedToken, expected_message("`vector<int>`"))
+                               .primary(symbol.span));
+                } else {
+                    auto* specialized = arena_.make<ast::ExternCpp>(*info);
+                    specialized->specialization = arena_.copy(native);
+                    binding = specialized;
+                }
+            }
             const bool is_public = eat(TokenKind::KwPublic);
             ast::Decl* decl = nullptr;
             if (at(TokenKind::KwUnsafe) && looks_like_function_start(1)) {
@@ -474,7 +532,7 @@ private:
                 skip_to_member_boundary();
                 continue;
             }
-            decl->set_extern_cpp(info);
+            decl->set_extern_cpp(binding);
             if (const auto* st = ast::dyn_cast<ast::StructDecl>(decl)) {
                 for (ast::FunctionDecl* method : st->methods()) {
                     method->set_extern_cpp(info);

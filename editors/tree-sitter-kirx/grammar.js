@@ -217,10 +217,9 @@ module.exports = grammar({
       'cpp',
       optional(field('namespace', $.string_literal)),
       '{',
-      repeat(choice(
-        $.function_declaration,
-        $.struct_declaration,
-        $.extern_constant,
+      repeat(seq(
+        optional(field('specialization', $.string_literal)),
+        choice($.function_declaration, $.struct_declaration, $.extern_constant),
       )),
       '}',
       optional(';'),

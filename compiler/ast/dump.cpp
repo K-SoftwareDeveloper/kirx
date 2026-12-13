@@ -52,6 +52,9 @@ public:
                 newline();
                 if (const ExternCpp* info = d->extern_cpp()) {
                     out_ += std::format("extern-cpp \"{}\" ", info->ns);
+                    if (!info->specialization.empty()) {
+                        out_ += std::format("\"{}\" ", info->specialization);
+                    }
                 }
                 if (d->is_public()) {
                     out_ += "public ";

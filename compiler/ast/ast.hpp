@@ -1208,6 +1208,7 @@ enum class DeclKind : std::uint8_t {
 struct ExternCpp {
     // C++ の名前空間（`"fmt"`、`"mylib::detail"`）。書かなければ空（グローバル名前空間）。
     std::string_view ns;
+    std::string_view specialization{};
     // `extern` から `{` の前まで。
     source::Span span;
 };

@@ -5,6 +5,7 @@ import cpp "<cstring>";
 struct Vec2 { f64 x; }
 
 extern cpp "std" {
+    "vector<int" struct InvalidTemplate {} // expect-error: E0200
     usize strlen(*const u8 s);
     i32 abs(i32 x) { return x; }            // expect-error: E0361
     T max<T>(T a, T b);                     // expect-error: E0361
