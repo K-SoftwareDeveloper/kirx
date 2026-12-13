@@ -934,6 +934,7 @@ void main() {
 | `std.collections` | `List<T>`, `Map<K,V>`, `Set<T>`。`map/filter/reduce/sort/find/any/all/zip/enumerate` などのメソッド |
 | `std.string` | 分割、置換、トリム、検索、書式化 |
 | `std.io` | `print`, `println`, ファイル入出力 |
+| `std.fs` | パスの操作、ファイル種別、ディレクトリ作成・列挙 |
 | `std.math` | 数学関数 |
 | `std.test` | テストフレームワーク |
 
@@ -1009,6 +1010,21 @@ void test_add() {
 | `monotonic()` → `f64` | ある時点からの秒数（単調に増える時計。経過時間を測る） |
 | `millis()` → `i64` | 同じ時計のミリ秒 |
 | `sleep(seconds)` | `f64` の秒数だけ止まる |
+
+### 12.7 std.fs
+
+| 関数 | 戻り値と動作 |
+|---|---|
+| `join(base, part)` | `Result<string, string>`。OS の規則でパスを結合する。絶対パスの `part` は `base` を置き換える。Windows のドライブ相対パスやルート相対パスも OS の規則に従う。 |
+| `parent(path)` | `Result<string, string>`。親部分を返す。親部分を含まない相対パスでは空文字列、ルートではルートを返す。 |
+| `filename(path)` | `Result<string, string>`。最後の名前を返す。末尾が区切り文字のパスやルートでは空文字列を返す。 |
+| `kind(path)` | `Result<string, string>`。`"file"`、`"directory"`、`"symlink"`、`"other"`、`"missing"` のいずれかを返す。 |
+| `create_directories(path)` | `Result<bool, string>`。不足する親も作る。作成した場合は `true`、既存のディレクトリなら `false`。 |
+| `list_dir(path)` | `Result<List<string>, string>`。直下の名前を UTF-8 のバイト順に並べる。隠し項目も含み、`.` と `..` は含めない。 |
+
+- パスは NUL を含まない UTF-8。区切りやルートの扱いは実行 OS に従う。新たに挿入する区切りは Linux と macOS では `/`、Windows では `\`。パスの結合や分割はファイルシステムにアクセスせず、`..` の解決も行わない。
+- `kind` はパス末尾のシンボリックリンク自体を調べる。リンク切れでも `"symlink"` を返す。リンク自体を調べるときはパスの末尾に区切り文字を付けない。`create_directories` と `list_dir` はディレクトリを指すリンクをたどる。`list_dir` は項目の中に再帰しない。
+- パスが無効、アクセスが拒否された、列挙した名前を UTF-8 で表せないなどの場合は `Err` を返す。`create_directories` は途中で失敗した場合、作成済みの親ディレクトリを残すことがある。
 
 ---
 

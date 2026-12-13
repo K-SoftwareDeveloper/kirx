@@ -88,6 +88,7 @@
 <ol>
 <li><a href="#math">Math: std.math</a></li>
 <li><a href="#io">Files and I/O: std.io</a></li>
+<li><a href="#fs">Paths and directories · std.fs</a></li>
 <li><a href="#time">Time: std.time</a></li>
 <li><a href="#test">Testing: std.test</a></li>
 <li><a href="#thread">Threads: std.thread</a></li>
@@ -113,7 +114,7 @@
 <dl class="term directory">
 <dt>Built-ins</dt><dd class="api-index"><a href="#fn-print">print</a><a href="#fn-println">println</a><a href="#fn-convert">Conversions</a></dd>
 <dt>Types</dt><dd class="api-index"><a href="#string">string</a><a href="#char">char</a><a href="#list">List</a><a href="#array">T[N]</a><a href="#map">Map</a><a href="#set">Set</a><a href="#optional">T?</a><a href="#result">Result</a></dd>
-<dt>Modules</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
+<dt>Modules</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#fs">std.fs</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
 <dt>Graphics</dt><dd class="api-index"><a href="#gfx-glfw">gfx.glfw</a><a href="#gfx-vulkan">gfx.vulkan</a><a href="vulkan.html">Vulkan bindings</a></dd>
 </dl>
 <h3>Reading a signature</h3>
@@ -1179,6 +1180,32 @@ void main() {
 </div>
 </section>
 
+<section id="fs">
+<h2>Paths and directories · std.fs</h2>
+<p>Import <code>std.fs</code> to work with paths and directories. Use <code>std.io</code> to read and write file contents. Paths use UTF-8 and cannot contain NUL. Inserted separators are <code>/</code> on Linux and macOS and <code>\</code> on Windows.</p>
+<div class="table"><table><thead><tr><th>Function</th><th>Return type</th><th>Behavior</th></tr></thead><tbody>
+<tr><td><code>join(base, part)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>Joins paths using the host OS path rules. An absolute <code>part</code> replaces <code>base</code>.</td></tr>
+<tr><td><code>parent(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>Returns the parent component. A relative name with no parent gives an empty string. A root gives itself.</td></tr>
+<tr><td><code>filename(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>Returns the final name. A root or a path ending with a separator gives an empty string.</td></tr>
+<tr><td><code>kind(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>Returns <code>file</code>, <code>directory</code>, <code>symlink</code>, <code>other</code>, or <code>missing</code>.</td></tr>
+<tr><td><code>create_directories(path)</code></td><td><code>Result&lt;bool, string&gt;</code></td><td>Creates missing directories, including parents. Returns <code>true</code> if it created directories and <code>false</code> if the directory already existed.</td></tr>
+<tr><td><code>list_dir(path)</code></td><td><code>Result&lt;List&lt;string&gt;, string&gt;</code></td><td>Returns names of immediate entries in UTF-8 byte order, including hidden entries. An empty directory gives an empty list.</td></tr>
+</tbody></table></div>
+<p><code>join</code>, <code>parent</code>, and <code>filename</code> operate on path text without accessing the filesystem or resolving <code>..</code>. <code>kind</code> reports a final symlink as <code>symlink</code> even when its target is missing. Omit the trailing separator when checking the link itself. Creation and listing follow links to directories. Listing does not recurse. Invalid paths, permission failures and names that cannot be returned as UTF-8 produce an <code>Err</code>.</p>
+<pre><code class="ks">import std.fs;
+import std.io;
+
+void main() {
+    string directory = fs.join("workspace", "settings").unwrap();
+    fs.create_directories(directory).unwrap();
+    string file = fs.join(directory, "app.txt").unwrap();
+    io.write_file(file, "enabled").unwrap();
+    println(io.read_file(file).unwrap());  // enabled
+    for (string name in fs.list_dir(directory).unwrap()) {
+        println(name);
+    }
+}</code></pre>
+</section>
 <section id="time">
 <h2>Time: std.time</h2>
 <p>Available after <code>import std.time;</code>. The clock is monotonic: it never jumps or goes backward when the system time changes. It is for measuring elapsed time, not for reading the date or time of day.</p>

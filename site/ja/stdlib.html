@@ -88,6 +88,7 @@
 <ol>
 <li><a href="#math">数学 std.math</a></li>
 <li><a href="#io">ファイルと入出力 std.io</a></li>
+<li><a href="#fs">パスとディレクトリ std.fs</a></li>
 <li><a href="#time">時間 std.time</a></li>
 <li><a href="#test">テスト std.test</a></li>
 <li><a href="#thread">スレッド std.thread</a></li>
@@ -113,7 +114,7 @@
 <dl class="term directory">
 <dt>組み込み関数</dt><dd class="api-index"><a href="#fn-print">print</a><a href="#fn-println">println</a><a href="#fn-convert">型変換</a></dd>
 <dt>型</dt><dd class="api-index"><a href="#string">string</a><a href="#char">char</a><a href="#list">List</a><a href="#array">T[N]</a><a href="#map">Map</a><a href="#set">Set</a><a href="#optional">T?</a><a href="#result">Result</a></dd>
-<dt>モジュール</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
+<dt>モジュール</dt><dd class="api-index"><a href="#math">std.math</a><a href="#io">std.io</a><a href="#fs">std.fs</a><a href="#time">std.time</a><a href="#test">std.test</a><a href="#thread">std.thread</a></dd>
 <dt>描画</dt><dd class="api-index"><a href="#gfx-glfw">gfx.glfw</a><a href="#gfx-vulkan">gfx.vulkan</a><a href="vulkan.html">Vulkan バインディング</a></dd>
 </dl>
 <h3>形（シグネチャ）の読み方</h3>
@@ -1179,6 +1180,32 @@ void main() {
 </div>
 </section>
 
+<section id="fs">
+<h2>パスとディレクトリ std.fs</h2>
+<p><code>std.fs</code> はパスやディレクトリの操作に使います。ファイルの中身の読み書きには <code>std.io</code> を使います。パスは NUL を含まない UTF-8 です。新たに挿入する区切りは Linux と macOS では <code>/</code>、Windows では <code>\</code> です。</p>
+<div class="table"><table><thead><tr><th>関数</th><th>戻り値</th><th>動作</th></tr></thead><tbody>
+<tr><td><code>join(base, part)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>OS の規則でパスを結合します。<code>part</code> が絶対パスなら <code>base</code> を置き換えます。</td></tr>
+<tr><td><code>parent(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>親部分を返します。親部分を含まない相対パスでは空文字列、ルートの場合はルートを返します。</td></tr>
+<tr><td><code>filename(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>最後の名前を返します。ルートや末尾が区切り文字のパスでは空文字列を返します。</td></tr>
+<tr><td><code>kind(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td><code>file</code>（ファイル）、<code>directory</code>（ディレクトリ）、<code>symlink</code>（シンボリックリンク）、<code>other</code>（その他）、<code>missing</code>（存在しない）のいずれかを返します。</td></tr>
+<tr><td><code>create_directories(path)</code></td><td><code>Result&lt;bool, string&gt;</code></td><td>不足する親ディレクトリも作ります。作成した場合は <code>true</code>、既にディレクトリがあれば <code>false</code> を返します。</td></tr>
+<tr><td><code>list_dir(path)</code></td><td><code>Result&lt;List&lt;string&gt;, string&gt;</code></td><td>直下の項目の名前を UTF-8 のバイト順に並べます。隠し項目を含み、空のディレクトリでは空のリストを返します。</td></tr>
+</tbody></table></div>
+<p><code>join</code>、<code>parent</code>、<code>filename</code> はファイルシステムにアクセスせず、<code>..</code> も解決しません。<code>kind</code> は末尾のリンク自体を調べるため、リンク切れも <code>symlink</code> を返します。リンク自体を調べるときはパスの末尾に区切り文字を付けません。ディレクトリの作成と列挙はディレクトリを指すリンクをたどります。列挙は再帰しません。不正なパス、アクセス拒否、UTF-8 で返せない名前などでは <code>Err</code> を返します。</p>
+<pre><code class="ks">import std.fs;
+import std.io;
+
+void main() {
+    string directory = fs.join("workspace", "settings").unwrap();
+    fs.create_directories(directory).unwrap();
+    string file = fs.join(directory, "app.txt").unwrap();
+    io.write_file(file, "enabled").unwrap();
+    println(io.read_file(file).unwrap());  // enabled
+    for (string name in fs.list_dir(directory).unwrap()) {
+        println(name);
+    }
+}</code></pre>
+</section>
 <section id="time">
 <h2>時間 std.time</h2>
 <p><code>import std.time;</code> と書くと使えます。時計は「単調な時計」で、パソコンの時刻を変えても戻ったり飛んだりしません。経過時間を測るためのもので、今日の日付や時刻を知るためのものではありません。</p>

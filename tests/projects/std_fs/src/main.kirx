@@ -1,0 +1,37 @@
+import paths;
+import std.fs;
+import std.io;
+
+void main() {
+    string root = "ファイル📁";
+    string empty = paths.child(root, "空");
+    string data = paths.child(root, "日本語.txt");
+    println(fs.parent(data).unwrap() == root);             // expect: true
+    println(fs.filename(data).unwrap());                   // expect: 日本語.txt
+    string asset = paths.asset_path(root, 2, (int n) => "asset{n}.txt");
+    println(fs.filename(asset).unwrap());                  // expect: asset2.txt
+    println(fs.parent("single.txt").unwrap().is_empty());  // expect: true
+    println(fs.filename("folder/").unwrap().is_empty());   // expect: true
+    println(fs.kind(data).unwrap());                        // expect: missing
+    println(fs.list_dir(root).is_err());                    // expect: true
+
+    println(fs.create_directories(empty).unwrap());        // expect: true
+    println(fs.create_directories(empty).unwrap());        // expect: false
+    println(fs.kind(empty).unwrap());                       // expect: directory
+    println(fs.list_dir(empty).unwrap().len);                // expect: 0
+
+    io.write_file(data, "hello").unwrap();
+    io.write_file(paths.child(root, "a.txt"), "a").unwrap();
+    println(io.read_file(data).unwrap());                   // expect: hello
+    println(fs.kind(data).unwrap());                        // expect: file
+    println(fs.create_directories(data).is_err());          // expect: true
+    println(fs.list_dir(data).is_err());                     // expect: true
+    for (string name in fs.list_dir(root).unwrap()) {
+        println(name); // expect: a.txt
+                       // expect: 日本語.txt
+                       // expect: 空
+    }
+
+    string nul = [u8(65), u8(0), u8(66)].utf8().unwrap();
+    println(fs.filename(nul).is_err());                     // expect: true
+}

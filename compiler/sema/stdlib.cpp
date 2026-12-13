@@ -108,6 +108,14 @@ constexpr std::array kFunctions{
     // 標準エラー出力に改行付きで書く
     function("io", "eprintln", "void(string)", "io_eprintln"),
 
+    // ---- std.fs -------------------------------------------------------------------------
+    function("fs", "join", "Result<string, string>(string, string)", "fs_join"),
+    function("fs", "parent", "Result<string, string>(string)", "fs_parent"),
+    function("fs", "filename", "Result<string, string>(string)", "fs_filename"),
+    function("fs", "kind", "Result<string, string>(string)", "fs_kind"),
+    function("fs", "create_directories", "Result<bool, string>(string)", "fs_create_directories"),
+    function("fs", "list_dir", "Result<List<string>, string>(string)", "fs_list_dir"),
+
     // ---- std.test（`kirx test`） -----------------------------------------------------
     // 条件が false なら、そのテストを失敗にする（panic）
     function("test", "assert", "void(bool)", "test_assert"),
@@ -140,7 +148,7 @@ std::span<const NativeFunction> native_functions() {
 }
 
 bool is_native_module(std::string_view name) {
-    return name == "math" || name == "io" || name == "string" || name == "test" ||
+    return name == "math" || name == "io" || name == "fs" || name == "string" || name == "test" ||
            name == "thread" || name == "time";
 }
 

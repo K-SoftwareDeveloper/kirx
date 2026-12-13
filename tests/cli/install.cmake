@@ -35,7 +35,13 @@ foreach(file bin/kirx${exe} share/kirx/runtime/include/kirx/runtime.hpp
     endif()
 endforeach()
 
-file(WRITE "${WORK}/hello.kirx" "void main() {\n    println(\"installed\");\n}\n")
+file(WRITE "${WORK}/hello.kirx" [=[
+import std.fs;
+
+void main() {
+    println(fs.filename("lib/installed").unwrap());
+}
+]=])
 execute_process(
     COMMAND "${prefix}/bin/kirx" run hello.kirx
     WORKING_DIRECTORY "${WORK}"
