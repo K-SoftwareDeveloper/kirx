@@ -1,6 +1,7 @@
 #include "codegen/llvm.hpp"
 
 #include "kir/kir.hpp"
+#include "sema/sema.hpp"
 #include "source/source_manager.hpp"
 
 #include <algorithm>
@@ -30,7 +31,7 @@ struct Emitter {
 
     bool plain(Type t) const { return t.is_enum() && simple.contains(t.as_enum()); }
 
-    std::set<const sema::Struct*> expanding;
+    std::vector<Type> expanding;
 
     using Bindings = std::vector<std::pair<Type, Type>>;
     Bindings bindings;
@@ -47,11 +48,12 @@ struct Emitter {
     const Struct* owner = nullptr;
     std::string self;
 
+    // Own the composite types created while specializing KIR declarations.
+    sema::Analysis specialization_types;
+
     Type resolve(Type t) const {
         for (auto [param, actual] : bindings) {
-            if (t == param) {
-                return actual;
-            }
+            t = specialization_types.substitute(t, {&param, 1}, {&actual, 1});
         }
         return t;
     }
@@ -126,16 +128,17 @@ struct Emitter {
                 if (it == records.end()) {
                     return {};
                 }
-                if (!expanding.insert(it->first).second) {
+                if (std::ranges::find(expanding, type) != expanding.end()) {
                     return {};
                 }
+                expanding.push_back(type);
                 for (auto* field : it->second->fields()) {
-                    if (!append(field->type())) {
-                        expanding.erase(it->first);
+                    if (!append(specialization_types.member_type(field->type(), type))) {
+                        expanding.pop_back();
                         return {};
                     }
                 }
-                expanding.erase(it->first);
+                expanding.pop_back();
             }
             return "{ " + fields + " }";
         }
@@ -464,9 +467,8 @@ struct Emitter {
     void list_push(const std::string& slot, Type item, const std::string& value) {
         runtime = true;
         declarations.insert("declare ptr @kirx_list_push(ptr, i64, i32)\n");
-        auto dest = instruction(
-            std::format("call ptr @kirx_list_push(ptr {}, {}, i32 {})", slot, size_of(item),
-                        item.is_map() || item.is_list() || item.is_set() ? 1 : 0));
+        auto dest = instruction(std::format("call ptr @kirx_list_push(ptr {}, {}, i32 {})", slot,
+                                            size_of(item), collection(item) ? 1 : 0));
         write_value(ir_type(item), dest, value);
     }
 
@@ -768,16 +770,16 @@ struct Emitter {
     std::string transform(const BuiltinCallExpr& call, const std::string& slot) {
         auto op = call.builtin();
         bool parallel = op == Builtin::ListParMap || op == Builtin::ListParFilter ||
-                        op == Builtin::ListParForEach;
+                        op == Builtin::ListParForEach || op == Builtin::ListParReduce;
         bool search = op == Builtin::ListFind || op == Builtin::ListAny || op == Builtin::ListAll;
-        bool reduce = op == Builtin::ListReduce;
+        bool reduce = op == Builtin::ListReduce || op == Builtin::ListParReduce;
         bool filter = op == Builtin::ListFilter || op == Builtin::ListParFilter;
         bool each = op == Builtin::ListForEach || op == Builtin::ListParForEach;
         auto item = resolve(call.args()[0]->type().element());
         auto src = ir_type(item);
         auto result = search ? item : resolve(reduce || each ? call.type() : call.type().element());
         auto dst = each ? "void" : ir_type(result);
-        if (src.empty() || dst.empty() || collection(item) || collection(result)) {
+        if (src.empty() || dst.empty() || collection(item) || (!reduce && collection(result))) {
             return {};
         }
         auto list = instruction("load ptr, ptr " + slot);
@@ -869,6 +871,7 @@ struct Emitter {
             case Builtin::ListFilter:
             case Builtin::ListForEach:
             case Builtin::ListReduce:
+            case Builtin::ListParReduce:
             case Builtin::ListParMap:
             case Builtin::ListParFilter:
             case Builtin::ListParForEach:
@@ -1060,9 +1063,9 @@ struct Emitter {
                 initialized[index] = true;
             }
             for (auto* field : fields) {
-                if (!initialized[field->index()] && !field->default_value() &&
-                    field->type().is_struct()) {
-                    StructLiteralExpr nested{e.span(), field->type(), {}};
+                auto actual = specialization_types.member_type(field->type(), resolve(e.type()));
+                if (!initialized[field->index()] && !field->default_value() && actual.is_struct()) {
+                    StructLiteralExpr nested{e.span(), actual, {}};
                     if (!insert(field->index(), nested)) {
                         return {};
                     }
@@ -1076,7 +1079,10 @@ struct Emitter {
         return result;
     }
 
-    static bool collection(Type t) { return t.is_list() || t.is_map() || t.is_set(); }
+    bool collection(Type t) const {
+        t = resolve(t);
+        return t.is_list() || t.is_map() || t.is_set();
+    }
 
     void share(const std::string& value) {
         runtime = true;
@@ -1285,7 +1291,8 @@ struct Emitter {
         auto ptr = heap(layout);
         write_value(layout, ptr, init);
         if (auto* ctor = e.constructor()) {
-            if (!names.contains(ctor) || ctor->params().size() != e.args().size()) {
+            auto name = specialize(*ctor, {}, e.type());
+            if (name.empty() || ctor->params().size() != e.args().size()) {
                 return {};
             }
             std::vector<std::string> values(e.args().size());
@@ -1298,9 +1305,9 @@ struct Emitter {
                 if (v.empty()) {
                     return {};
                 }
-                values[j] = ", " + (ref ? "ptr" : ir_type(p->type())) + " " + v;
+                values[j] = ", " + (ref ? "ptr" : ir_type(arg->type())) + " " + v;
             }
-            text += "  call void @" + names.at(ctor) + "(ptr " + ptr;
+            text += "  call void @" + name + "(ptr " + ptr;
             for (auto& value : values) {
                 text += value;
             }
@@ -1390,14 +1397,25 @@ struct Emitter {
         return instruction("call " + ir_type(e.type()) + " " + fn + "(" + args + ")");
     }
 
-    std::string specialize(const Function& fn, std::span<const Type> args) {
-        if (args.empty()) {
+    std::string specialize(const Function& fn, std::span<const Type> args,
+                           Type receiver = TypeKind::Error) {
+        if (args.empty() && !(fn.owner() && fn.owner()->is_generic())) {
             return names.contains(&fn) ? names.at(&fn) : "";
         }
         if (args.size() != fn.type_params().size()) {
             return {};
         }
         Bindings types;
+        if (fn.owner() && fn.owner()->is_generic()) {
+            auto params = fn.owner()->type_params();
+            auto actual = resolve(receiver).args();
+            if (actual.size() != params.size()) {
+                return {};
+            }
+            for (std::size_t i = 0; i < params.size(); ++i) {
+                types.emplace_back(params[i], actual[i]);
+            }
+        }
         for (std::size_t i = 0; i < args.size(); ++i) {
             auto actual = resolve(args[i]);
             if (ir_type(actual).empty()) {
@@ -1647,7 +1665,7 @@ struct Emitter {
                 return {};
             }
             auto loaded = instruction("load " + type + ", ptr " + slot);
-            if (e.type().is_map() || e.type().is_list() || e.type().is_set()) {
+            if (collection(e.type())) {
                 runtime = true;
                 declarations.insert("declare void @kirx_list_share(ptr)\n");
                 text += "  call void @kirx_list_share(ptr " + loaded + ")\n";
@@ -1696,7 +1714,9 @@ struct Emitter {
             auto* method = e.kind() == ExprKind::MethodCall ? cast<MethodCallExpr>(&e) : nullptr;
             auto* call = method ? nullptr : cast<CallExpr>(&e);
             const auto& callee = method ? method->method() : call->callee();
-            auto name = specialize(callee, method ? method->type_args() : call->type_args());
+            auto name = specialize(callee, method ? method->type_args() : call->type_args(),
+                                   method && method->object() ? method->object()->type()
+                                                              : Type{TypeKind::Error});
             auto inputs = method ? method->args() : call->args();
             auto order = method ? method->order() : call->order();
             if (name.empty() || inputs.size() != callee.params().size()) {
@@ -2047,7 +2067,7 @@ struct Emitter {
                     bool collect = !indirect_strings;
                     std::vector<std::string> roots;
                     for (const auto& [local, slot] : locals) {
-                        if (local->type().is_string()) {
+                        if (resolve(local->type()).is_string()) {
                             roots.push_back(slot);
                         } else if (ir_type(local->type()).contains("ptr")) {
                             collect = false;
@@ -2201,10 +2221,13 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
         if (record->base() || !record->interfaces().empty()) {
             return std::nullopt;
         }
-        if (record->is_interface() || record->is_generic() || record->is_extern()) {
+        if (record->is_interface() || record->is_extern()) {
             continue;
         }
         out.records.emplace(record->type().as_struct(), record);
+        if (record->is_generic() && !record->static_fields().empty()) {
+            return std::nullopt;
+        }
         for (auto* field : record->static_fields()) {
             auto type = out.ir_type(field->type());
             if (!field->type().is_numeric() && type != "i1") {
@@ -2229,7 +2252,9 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
             if (method->is_destructor()) {
                 return std::nullopt;
             }
-            functions.push_back(method);
+            if (!record->is_generic()) {
+                functions.push_back(method);
+            }
         }
     }
     for (auto* fn : module.functions()) {

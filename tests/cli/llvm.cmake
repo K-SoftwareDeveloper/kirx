@@ -73,7 +73,7 @@ if(CLANG_DRIVER AND CLANGXX_DRIVER)
     foreach(sample integers floats fizzbuzz function_features ref_params aggregate_values structs arrays array_defer
                    strings string_interpolation text_lifetime defer params unique_struct lists list_snapshot range_for tuples chars set_snapshot maps map_snapshot
                    optionals enums enum_payload match result unwrap unused_result vector2d word_count variant_paths
-                   lambda lambda_ref lambda_capture match_in_expr implicit_field_assignment list_methods parallel_image callable_paths)
+                   lambda lambda_ref lambda_capture match_in_expr implicit_field_assignment list_methods parallel_image callable_paths generics generic_stack)
         set(source "${CMAKE_CURRENT_LIST_DIR}/../cases/${sample}.kirx")
         execute_process(COMMAND "${KIRX}" run "${source}" --release
             OUTPUT_VARIABLE reference COMMAND_ERROR_IS_FATAL ANY)
