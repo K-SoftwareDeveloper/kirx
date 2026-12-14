@@ -6,7 +6,11 @@ class Counter {
 
 T carry<T>(T value) => value;
 
+struct Box<T> { T value; }
+
 void main() {
+    auto nested = Box{Box{42}};
+    println(nested.value.value); // expect: 42
     Counter a = Counter(4);
     auto b = a;
     b.add(carry(2));
@@ -15,6 +19,9 @@ void main() {
 
     List<int> xs = [];
     for (auto i in 0..1024) { xs.push(i); }
+    println(xs.par_reduce(0, (int a, int b) => a + b)); // expect: 523776
+    List<int> empty = [];
+    println(empty.par_reduce(0, (int a, int b) => a + b)); // expect: 0
     auto ys = xs.par_map((int x) => x * 2).par_filter((int x) => x % 4 == 0);
     println("{ys.len} {ys[1]} {ys[511]}"); // expect: 512 4 2044
     int calls = 0;

@@ -493,9 +493,9 @@ extern "C" void* kirx_transform(ListStorage* input, void* fn, void* env, Transfo
     if (mode == Map) {
         writable(&result)->items.resize(n, Slot(std::max<std::uint64_t>(1, (size + 7) / 8)));
     }
-    auto run = [&](std::size_t begin, std::size_t end) {
+    auto run = [&](std::size_t begin, std::size_t end, void* accumulator) {
         for (auto i = begin; i < end; ++i) {
-            void* dest = acc;
+            void* dest = accumulator;
             if (mode == Filter) {
                 dest = &keep_flags[i];
             }
@@ -505,23 +505,34 @@ extern "C" void* kirx_transform(ListStorage* input, void* fn, void* env, Transfo
             apply(fn, env, input->items[i].data(), dest);
         }
     };
-    if (parallel && !worker && n >= 256 && mode != Reduce) {
+    if (parallel && !worker && n >= 256) {
         // Assign disjoint ranges and join before compacting in source order.
         auto count = std::min<std::size_t>(
             (n + 127) / 128, std::clamp(std::thread::hardware_concurrency(), 1u, 16u));
+        std::vector<Slot> partials;
+        if (mode == Reduce) {
+            partials.resize(count, Slot(std::max<std::uint64_t>(1, (size + 7) / 8)));
+            for (auto& part : partials) {
+                std::memcpy(part.data(), acc, size);
+            }
+        }
         std::vector<std::thread> threads;
         threads.reserve(count);
         for (std::size_t k = 0; k < count; ++k) {
             threads.emplace_back([&, k] {
                 worker = true;
-                run(n * k / count, n * (k + 1) / count);
+                run(n * k / count, n * (k + 1) / count, mode == Reduce ? partials[k].data() : acc);
             });
         }
         for (auto& thread : threads) {
             thread.join();
         }
+        // Match the native backend's input order for associative, noncommutative folds.
+        for (auto& part : partials) {
+            apply(fn, env, part.data(), acc);
+        }
     } else {
-        run(0, n);
+        run(0, n, acc);
     }
     if (mode == Filter) {
         auto& items = writable(&result)->items;
