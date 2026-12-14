@@ -251,8 +251,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Follow the current chapter in both scroll directions.
     let active;
-    function markSection() {
-      const index = sections.findLastIndex(section => section.getBoundingClientRect().top <= 180);
+    function markSection(index) {
       const link = links[Math.max(0, index)];
       if (active === link) return;
       active?.removeAttribute('aria-current');
@@ -265,8 +264,37 @@ document.addEventListener('DOMContentLoaded', () => {
         panel.scrollTop += y - panel.clientHeight / 2;
       }
     }
-    window.addEventListener('scroll', markSection, { passive: true });
-    markSection();
+    const book = toc.closest('.book');
+    if (book) {
+      const cover = book.querySelector('.cover');
+      const title = document.title;
+      function turnPage(initial) {
+        const target = document.getElementById(location.hash.slice(1));
+        const page = target?.closest('section') || sections[0];
+        const heading = page.querySelector('h2');
+        for (const section of sections) section.classList.toggle('current', section === page);
+        book.classList.add('paged');
+        markSection(sections.indexOf(page));
+        document.title = heading.textContent + ' · ' + title;
+        document.querySelector('.lang-switch').hash = location.hash;
+        if (!target || target.id === 'main') return;
+        // Reveal the page before following a deep link, including search results.
+        const start = target === page ? (page === sections[0] ? cover : page) : target;
+        if (!initial) {
+          const focus = target === page ? heading : target;
+          focus.tabIndex = -1;
+          focus.focus({ preventScroll: true });
+        }
+        start.scrollIntoView();
+      }
+      window.addEventListener('hashchange', () => turnPage(false));
+      turnPage(true);
+    } else {
+      const follow = () => markSection(sections.findLastIndex(section =>
+        section.getBoundingClientRect().top <= 180));
+      window.addEventListener('scroll', follow, { passive: true });
+      follow();
+    }
   }
 
   // Without JavaScript each link jumps to the corresponding complete listing.

@@ -70,7 +70,8 @@
 </header>
 <div class="release-layout">
 <nav class="versions" aria-label="バージョン">
-<a href="#v0.3.4">v0.3.4<span>最新</span></a>
+<a href="#v0.3.5">v0.3.5<span>最新</span></a>
+<a href="#v0.3.4">v0.3.4</a>
 <a href="#v0.3.3">v0.3.3</a>
 <a href="#v0.3.2">v0.3.2</a>
 <a href="#v0.3.1">v0.3.1</a>
@@ -79,6 +80,20 @@
 <a href="#v0.1.0">v0.1.0</a>
 </nav>
 <article class="prose" aria-live="polite">
+<section id="v0.3.5">
+<div class="version-meta"><strong>v0.3.5</strong><time datetime="2026-12-14">2026-12-14</time></div>
+<h2>入門ガイドの刷新と標準ライブラリの拡充</h2>
+<ul>
+<li>日英の入門ガイドを、挿絵と確認問題が付いた全 4 章・22 レッスンの形式に変更しました。</li>
+<li>パスとディレクトリを扱う <code>std.fs</code>、JSON を読み書きする <code>std.json</code>、子プロセスを起動する <code>std.process</code> を追加しました。</li>
+<li>スコープ内のタスクで <code>async</code> と <code>await</code> に対応しました。結果を待つ間はコルーチンを中断し、完了時に再開します。</li>
+<li>C++ 連携に <code>kirx import-cpp</code> と <code>kirx export-cpp</code> を追加し、C++ テンプレートの明示的な特殊化に対応しました。</li>
+<li>Vulkan の低レベルバインディングと専用ガイド、Windows 向けの Direct3D 12・DXGI バインディングと三角形の描画例を追加しました。</li>
+<li>プロジェクトの通常ビルドで Ninja を直接実行し、増分ビルドにランタイムのプリコンパイル済みヘッダを導入しました。</li>
+<li>KIR から LLVM IR を直接生成する実験的なバックエンドを追加しました。単一ファイルで <code>kirx run hello.kirx --release --llvm</code> を試せます。Clang が必要です。継承、デストラクタ、非同期処理などは未対応で、一部のメモリは終了まで保持されます。既定のバックエンドは C++23 です。</li>
+</ul>
+<a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.3.5">GitHub でソースを見る ↗</a>
+</section>
 <section id="v0.3.4">
 <div class="version-meta"><strong>v0.3.4</strong><time datetime="2026-12-12">2026-12-12</time></div>
 <h2>フィールド代入・診断・整形の修正</h2>

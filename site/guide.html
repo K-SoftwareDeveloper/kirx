@@ -27,6 +27,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <script src="site.js"></script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="guide.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -63,12 +64,12 @@
 </header>
 
 <main id="main">
-<div class="wrap doc">
+<div class="wrap doc book">
 <nav class="toc" aria-label="Contents">
 <details open>
 <summary>Contents</summary>
 <div class="outline">
-<b>Getting started</b>
+<b>01　Getting started</b>
 <ol>
 <li><a href="#about">What is KIRX?</a></li>
 <li><a href="#need">What you need</a></li>
@@ -76,7 +77,7 @@
 <li><a href="#editor">Setting up an editor</a></li>
 <li><a href="#hello">Your first program</a></li>
 </ol>
-<b>Language basics</b>
+<b>02　Language basics</b>
 <ol>
 <li><a href="#values">Values and variables</a></li>
 <li><a href="#control">Conditions and loops</a></li>
@@ -88,14 +89,14 @@
 <li><a href="#errors">Handling failure</a></li>
 <li><a href="#std">Input, files, and math</a></li>
 </ol>
-<b>Projects</b>
+<b>03　Projects</b>
 <ol>
 <li><a href="#project">Splitting into a project</a></li>
 <li><a href="#packages">Using other packages</a></li>
 <li><a href="#test">Writing tests</a></li>
 <li><a href="#fmt-debug">Formatting and debugging</a></li>
 </ol>
-<b>Going further</b>
+<b>04　Going further</b>
 <ol>
 <li><a href="#cpp">Using C++ libraries</a></li>
 <li><a href="#parallel">Running in parallel</a></li>
@@ -107,19 +108,26 @@
 </nav>
 
 <article class="prose">
-<header class="doc-title">
-<h1><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14"/></svg>Getting started</h1>
-<p class="lead">Learn KIRX from the ground up with complete, runnable examples—from <a href="#install">installing the toolchain</a> and writing your <a href="#hello">first program</a> to working with data types, handling errors, writing tests, and rendering graphics in a window.</p>
+<header class="cover" id="cover">
+<div><small>KIRX　/　BEGINNER’S GUIDE</small>
+<h1>Your first steps with KIRX</h1>
+<p>Start with “Hello, KIRX!” and finish by drawing in a window. Follow 22 short lessons in four chapters, each with a question you can try yourself.</p>
+<a href="#hello">Already set up? Write your first program →</a></div>
+<span class="kitten art1" aria-hidden="true"></span>
 </header>
 <section id="about">
-<h2>What is KIRX?</h2>
-<p>KIRX is a statically typed programming language designed to combine <strong>C++-level execution speed</strong> with <strong>modern ergonomics and safety</strong>.</p>
-<p>Your source code is translated into modern C++23 and compiled by a native C++ compiler into a fast, standalone executable.</p>
-<ul>
-<li><strong>Catch mistakes before running (Static typing)</strong>: Type mismatches are caught at compile time before your program ever executes.</li>
-<li><strong>Fully automatic memory cleanup</strong>: Memory is freed automatically via Automatic Reference Counting (ARC)—with no manual <code>new</code> / <code>delete</code> and no garbage-collector pauses.</li>
-<li><strong>Direct access to C++ libraries</strong>: Call existing C++ standard and third-party libraries directly without writing wrapper code.</li>
-</ul>
+<header class="lesson">
+<div><small>Chapter 1　Getting started　·　01 / 22</small>
+<h2 tabindex="-1">What is KIRX?</h2></div>
+
+</header>
+<p>KIRX checks the types in your program before it runs. For instance, if you put text where a number is expected, the compiler points out the mistake.</p>
+<p>Here’s a peek at your first program.</p>
+<pre><code class="ks">void main() {
+    println("Hello, KIRX!");
+}</code></pre><div class="run-out"><b>Output</b><samp>Hello, KIRX!</samp></div>
+<p>Execution starts in <code>main</code>. Inside it, <code>println</code> displays the words in quotes. By default, KIRX translates your code to C++23 and calls a C++ compiler to build an executable.</p>
+<details class="compare"><summary>If you already know C++</summary>
 <div class="table"><table>
 <thead><tr><th>C++ pain point</th><th>How KIRX solves it</th></tr></thead>
 <tbody>
@@ -130,10 +138,22 @@
 <tr><td>Any raw pointer potentially being <code>null</code></td><td>Only types explicitly marked <code>T?</code> can be <code>null</code>, preventing unexpected crashes</td></tr>
 <tr><td>Exceptions and cryptic template errors</td><td>Explicit <code>Result</code> and <code>?</code> error propagation, plus clear line numbers and fix hints</td></tr>
 </tbody></table></div>
+</details>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Do you need to write any C++ to run a KIRX file?</p>
+<details><summary>Show answer</summary><p>No. In a normal build, KIRX generates C++23 and calls the compiler for you.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#need"><small>Next →</small>What you need</a></nav>
 </section>
 
 <section id="need">
-<h2>What you need</h2>
+<header class="lesson">
+<div><small>Chapter 1　Getting started　·　02 / 22</small>
+<h2 tabindex="-1">What you need</h2></div>
+<span class="kitten art1" aria-hidden="true"></span>
+</header>
 <p>Because KIRX builds generated C++23 code, it relies on your system’s C++ compiler and build tools.</p>
 <p>When you run the install script in the next section, any missing tools are installed automatically, so you do not need to set them up beforehand. Here is what runs under the hood:</p>
 <div class="table"><table>
@@ -153,10 +173,21 @@
 <tr><td>macOS</td><td>Apple Silicon using <a href="https://brew.sh">Homebrew</a></td></tr>
 <tr><td>Windows</td><td>Inside the MSYS2 UCRT64 shell (Visual Studio / MSVC is not supported yet)</td></tr>
 </tbody></table></div>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Which tool turns the generated C++ into an executable?</p>
+<details><summary>Show answer</summary><p>A C++ compiler such as Clang or GCC. CMake sets up the build steps.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#about"><small>← Previous</small>What is KIRX?</a><a href="#install"><small>Next →</small>Installing</a></nav>
 </section>
 
 <section id="install">
-<h2>Installing</h2>
+<header class="lesson">
+<div><small>Chapter 1　Getting started　·　03 / 22</small>
+<h2 tabindex="-1">Installing</h2></div>
+<span class="kitten art1" aria-hidden="true"></span>
+</header>
 <p>Open a terminal (on Windows, open the “MSYS2 UCRT64” shell) and run this command:</p>
 <pre><code class="sh">curl -fsSL https://raw.githubusercontent.com/K-SoftwareDeveloper/kirx/main/install.sh | sh</code></pre>
 <ul>
@@ -183,10 +214,21 @@ cmake --install build/release --prefix ~/.local    # install into ~/.local</code
 <p>KIRX uses the compiler specified in the <code>CXX</code> environment variable; otherwise, it searches for <code>clang++</code>, <code>g++</code>, and <code>c++</code> in that order. For example: <code>CXX=g++ kirx run hello.kirx</code>.</p>
 <h3>Switching message language</h3>
 <p>Compiler diagnostics are in English by default. To switch to Japanese, set <code>KIRX_LANG=ja</code> (for example, <code>export KIRX_LANG=ja</code> in your shell config) or add <code>lang = "ja"</code> to your project’s <code>kirx.toml</code>.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>How can you check the installation?</p>
+<details><summary>Show answer</summary><p>Run <code>kirx --version</code>. If it prints a version number, you’re ready.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#need"><small>← Previous</small>What you need</a><a href="#editor"><small>Next →</small>Setting up an editor</a></nav>
 </section>
 
 <section id="editor">
-<h2>Setting up an editor</h2>
+<header class="lesson">
+<div><small>Chapter 1　Getting started　·　04 / 22</small>
+<h2 tabindex="-1">Setting up an editor</h2></div>
+<span class="kitten art1" aria-hidden="true"></span>
+</header>
 <p>Install an editor extension for a smoother coding experience. The official VS Code extension provides syntax highlighting along with:</p>
 <ul>
 <li>Live error squiggles as you type</li>
@@ -196,10 +238,21 @@ cmake --install build/release --prefix ~/.local    # install into ~/.local</code
 <li>Automatic formatting on save</li>
 </ul>
 <p>Configurations for Neovim, Helix, and Emacs are also available. See the <a href="tools.html#editor">tools page</a> for setup instructions.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Which extension should your first file have?</p>
+<details><summary>Show answer</summary><p>Use <code>.kirx</code>. Create a file called <code>hello.kirx</code> in your editor.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#install"><small>← Previous</small>Installing</a><a href="#hello"><small>Next →</small>Your first program</a></nav>
 </section>
 
 <section id="hello">
-<h2>Your first program</h2>
+<header class="lesson">
+<div><small>Chapter 1　Getting started　·　05 / 22</small>
+<h2 tabindex="-1">Your first program</h2></div>
+<span class="kitten art1" aria-hidden="true"></span>
+</header>
 <p>Let’s start with a minimal single-file program. Create a file named <code>hello.kirx</code> in any folder and add these three lines:</p>
 <div class="code-title">hello.kirx</div><pre><code class="ks">void main() {
     println("Hello, KIRX!");
@@ -223,10 +276,21 @@ kirx build hello.kirx        # build an executable ./hello (hello.exe on Windows
 3 | }
   | -</code></pre>
 <p><code>hello.kirx:2:30</code> means line 2, column 30. <code>E0200</code> is the diagnostic error code; a full reference of codes and fixes is available on the <a href="tools.html#errors">tools page</a>.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Can you make the program greet Kiki?</p>
+<details><summary>Show answer</summary><p>Change the second line to <code>println("Hello, Kiki!");</code>, save the file and run <code>kirx run hello.kirx</code> again.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#editor"><small>← Previous</small>Setting up an editor</a><a href="#values"><small>Next →</small>Values and variables</a></nav>
 </section>
 
 <section id="values">
-<h2>Values and variables</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　06 / 22</small>
+<h2 tabindex="-1">Values and variables</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>A <strong>variable</strong> is a named container for storing data, declared using the pattern “<code>type name = value;</code>”. A <strong>type</strong> defines what kind of data—such as an integer, decimal number, or text string—the variable can hold.</p>
 <pre><code class="ks">int age = 12;
 f64 height = 145.5;
@@ -288,10 +352,21 @@ println(jp.len);          // UTF-8 byte count (3 chars × 3 bytes)
 println(jp.chars().len);  // character count</code></pre><div class="run-out"><b>Output</b><samp>9
 3</samp></div>
 <p>Additional string helpers (<code>trim</code>, <code>split</code>, <code>replace</code>, and more) are documented in the <a href="stdlib.html#string">standard library</a>.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Share seven cookies between two friends. How can you include half a cookie?</p>
+<details><summary>Show answer</summary><p><code>7.0 / 2.0</code> gives 3.5. Integer division with <code>7 / 2</code> drops the fraction and gives 3.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#hello"><small>← Previous</small>Your first program</a><a href="#control"><small>Next →</small>Conditions and loops</a></nav>
 </section>
 
 <section id="control">
-<h2>Conditions and loops</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　07 / 22</small>
+<h2 tabindex="-1">Conditions and loops</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>Control structures let your program make decisions and repeat actions efficiently.</p>
 <h3>if: branching on a condition</h3>
 <pre><code class="ks">int score = 75;
@@ -332,10 +407,21 @@ while (n != 1) {
     steps++;
 }
 println("steps: {steps}");</code></pre><div class="run-out"><b>Output</b><samp>steps: 111</samp></div>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Which values does a loop over <code>0..3</code> visit?</p>
+<details><summary>Show answer</summary><p>0, 1 and 2. The upper bound is excluded, so the loop runs three times.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#values"><small>← Previous</small>Values and variables</a><a href="#functions"><small>Next →</small>Functions</a></nav>
 </section>
 
 <section id="functions">
-<h2>Functions</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　08 / 22</small>
+<h2 tabindex="-1">Functions</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>A <strong>function</strong> packages reusable logic under a descriptive name. Declare one using “<code>return_type name(parameters) { body }</code>”, or use <code>void</code> if the function returns nothing.</p>
 <pre><code class="ks">int area(int width, int height) {
     return width * height;
@@ -373,10 +459,21 @@ void main() {
     println(my_score);
 }</code></pre><div class="run-out"><b>Output</b><samp>95</samp></div>
 <p>See the <a href="reference.html#functions">language reference</a> for details on function overloading and parameter passing modes.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Where does <code>ref</code> go if a function needs to change the caller’s variable?</p>
+<details><summary>Show answer</summary><p>Put it on the parameter in the function declaration and before the variable at the call site.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#control"><small>← Previous</small>Conditions and loops</a><a href="#collections"><small>Next →</small>Lists and maps</a></nav>
 </section>
 
 <section id="collections">
-<h2>Lists and maps</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　09 / 22</small>
+<h2 tabindex="-1">Lists and maps</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>KIRX provides built-in generic collection types for organizing multiple values:</p>
 <ul>
 <li><code>List&lt;T&gt;</code>: An ordered, resizable sequence of items</li>
@@ -430,10 +527,21 @@ apple: 3
 cherry: 12
 melon: 1</samp></div>
 <p>All collection methods are documented in the <a href="stdlib.html#list">standard library</a>.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>If you sort <code>[5, 2, 8, 1]</code>, what comes first in each list?</p>
+<details><summary>Show answer</summary><p>The sorted list starts with 1. The original list still starts with 5 because <code>sort()</code> returns a new list.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#functions"><small>← Previous</small>Functions</a><a href="#struct-class"><small>Next →</small>Your own types: struct and class</a></nav>
 </section>
 
 <section id="struct-class">
-<h2>Your own types: struct and class</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　10 / 22</small>
+<h2 tabindex="-1">Your own types: struct and class</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>You can group related fields and methods into custom types. KIRX offers two constructs depending on whether values should be copied or shared:</p>
 <p>Think of <code>struct</code> as handing someone a photocopy of a note, whereas <code>class</code> is like sharing a single whiteboard that everyone looks at together.</p>
 <div class="table"><table>
@@ -492,10 +600,21 @@ true</samp></div>
 <li>Instantiate classes with <code>Player("Kiki")</code>—there is no <code>new</code> or <code>delete</code>. Memory is reclaimed immediately when nothing references the object anymore.</li>
 <li>Inheritance, <code>virtual</code> methods, destructors, and interfaces are detailed in the <a href="reference.html#class">language reference</a>.</li>
 </ul>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>After <code>b = a</code>, you want to change a field on b and leave a alone. Which type fits?</p>
+<details><summary>Show answer</summary><p>Use a <code>struct</code>. With a <code>class</code>, both names refer to the same instance.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#collections"><small>← Previous</small>Lists and maps</a><a href="#null"><small>Next →</small>Maybe-missing values (T?)</a></nav>
 </section>
 
 <section id="null">
-<h2>Maybe-missing values (T?)</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　11 / 22</small>
+<h2 tabindex="-1">Maybe-missing values (T?)</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>When a value might not exist—such as a failed search or invalid user input—append <code>?</code> to its type. For example, <code>int?</code> holds either an <code>int</code> or <code>null</code>.</p>
 <p>Regular types like <code>int</code> and <code>string</code> can never hold <code>null</code> in KIRX, meaning the compiler guarantees you handle missing cases explicitly and prevents <code>null</code>-pointer crashes at compile time.</p>
 <pre><code class="ks">int? n = "42".parse_int();
@@ -514,10 +633,21 @@ got 42</samp></div>
 <li><code>if (int v = a) { … }</code>: Safely unwraps <code>a</code> into <code>v</code> inside the block only when <code>a</code> is non-null.</li>
 <li><code>a?.len</code>: Evaluates to <code>null</code> if <code>a</code> is <code>null</code>; otherwise accesses <code>a.len</code>.</li>
 </ul>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>If <code>int? score = null;</code>, what does <code>score ?? 10</code> give you?</p>
+<details><summary>Show answer</summary><p>10. If score holds 0, the result is 0 because zero is a value.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#struct-class"><small>← Previous</small>Your own types: struct and class</a><a href="#enum"><small>Next →</small>Cases: enum and match</a></nav>
 </section>
 
 <section id="enum">
-<h2>Cases: enum and match</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　12 / 22</small>
+<h2 tabindex="-1">Cases: enum and match</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>An <code>enum</code> represents one choice from a fixed set of variants, where each variant can optionally carry associated data. Use <code>match</code> to branch cleanly on every variant.</p>
 <pre><code class="ks">enum Shape {
     Circle(f64 radius),
@@ -545,10 +675,21 @@ string kind = match (day) {
     _ =&gt; "weekday",
 };
 println(kind);</code></pre><div class="run-out"><b>Output</b><samp>weekend</samp></div>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>What does a final <code>_</code> in a <code>match</code> do?</p>
+<details><summary>Show answer</summary><p>It catches any value that didn’t match an earlier pattern.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#null"><small>← Previous</small>Maybe-missing values (T?)</a><a href="#errors"><small>Next →</small>Handling failure</a></nav>
 </section>
 
 <section id="errors">
-<h2>Handling failure</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　13 / 22</small>
+<h2 tabindex="-1">Handling failure</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>KIRX does not use exceptions (<code>try</code> / <code>catch</code>). Instead, failures are separated into two clear categories:</p>
 <ul>
 <li><strong>Expected failures</strong> (missing files, invalid user input): Return <code>Result&lt;T, E&gt;</code> so callers handle them explicitly.</li>
@@ -590,10 +731,21 @@ error: too small: -3
 not a number: x</samp></div>
 <h3>panic and expect</h3>
 <p><code>unwrap()</code> extracts an <code>Ok</code> value when you are certain an operation succeeded, panicking if it returned <code>Err</code>. When an error truly indicates an unrecoverable bug, prefer <code>expect("reason")</code> so any failure prints a clear diagnostic message.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Should you use <code>T?</code> or <code>Result</code> to explain why an operation failed?</p>
+<details><summary>Show answer</summary><p>Use <code>Result</code>. Its <code>Err</code> case carries the reason. An optional only tells you whether a value is present.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#enum"><small>← Previous</small>Cases: enum and match</a><a href="#std"><small>Next →</small>Input, files, and math</a></nav>
 </section>
 
 <section id="std">
-<h2>Input, files, and math</h2>
+<header class="lesson">
+<div><small>Chapter 2　Language basics　·　14 / 22</small>
+<h2 tabindex="-1">Input, files, and math</h2></div>
+<span class="kitten art2" aria-hidden="true"></span>
+</header>
 <p>Import standard library modules with <code>import</code>. Every module and function is documented on the <a href="stdlib.html">standard library page</a>.</p>
 <p>Here is a short program that reads numbers from standard input and prints their sum and square root:</p>
 <pre><code class="ks">import std.io;
@@ -633,10 +785,21 @@ void main() {
     }
 }</code></pre><div class="run-out"><b>Output</b><samp>1. milk
 2. eggs</samp></div>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>After entering 4 and 6 in the example, how do you finish input?</p>
+<details><summary>Show answer</summary><p>Press Enter on an empty line. The program uses that line as its signal to stop reading.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#errors"><small>← Previous</small>Handling failure</a><a href="#project"><small>Next →</small>Splitting into a project</a></nav>
 </section>
 
 <section id="project">
-<h2>Splitting into a project</h2>
+<header class="lesson">
+<div><small>Chapter 3　Projects　·　15 / 22</small>
+<h2 tabindex="-1">Splitting into a project</h2></div>
+<span class="kitten art3" aria-hidden="true"></span>
+</header>
 <p>Once your program grows beyond a single file, organize it into a project with <code>kirx new</code>:</p>
 <pre><code class="sh">kirx new myapp
 cd myapp
@@ -664,10 +827,21 @@ void main() {
 }</code></pre><div class="run-out"><b>Output</b><samp>5.0</samp></div>
 <p>When using <code>import geometry.vec;</code>, access exported items via the final segment of the module path (<code>vec.</code>). You can also import specific items directly without a prefix using <code>import geometry.vec { Vec2, dot };</code>.</p>
 <p><code>kirx build</code> recompiles only modified modules for fast incremental builds, outputting binaries to <code>target/debug/myapp</code> (or <code>target/release/myapp</code> with <code>--release</code>).</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>How do you import <code>src/geometry/vec.kirx</code>?</p>
+<details><summary>Show answer</summary><p>Write <code>import geometry.vec;</code>. Join the folder and file names with a dot.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#std"><small>← Previous</small>Input, files, and math</a><a href="#packages"><small>Next →</small>Using other packages</a></nav>
 </section>
 
 <section id="packages">
-<h2>Using other packages</h2>
+<header class="lesson">
+<div><small>Chapter 3　Projects　·　16 / 22</small>
+<h2 tabindex="-1">Using other packages</h2></div>
+<span class="kitten art3" aria-hidden="true"></span>
+</header>
 <p>Add third-party KIRX packages or C/C++ libraries using <code>kirx add</code>, which updates <code>kirx.toml</code> automatically:</p>
 <pre><code class="sh">kirx add utils --git https://github.com/example/utils.git --tag v1.0.0
 kirx add mathlib --path ../mathlib
@@ -683,10 +857,21 @@ mathlib = { path = "../mathlib" }
 [cpp.dependencies]
 fmt = "12.2.1"</code></pre>
 <p>Exact Git commit hashes and vcpkg baselines are locked in <code>kirx.lock</code> so every developer and CI environment builds with identical dependency versions. See the <a href="tools.html#toml">tools page</a> for all manifest options.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>How would you add mathlib from a neighboring folder?</p>
+<details><summary>Show answer</summary><p>Run <code>kirx add mathlib --path ../mathlib</code> in the project root.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#project"><small>← Previous</small>Splitting into a project</a><a href="#test"><small>Next →</small>Writing tests</a></nav>
 </section>
 
 <section id="test">
-<h2>Writing tests</h2>
+<header class="lesson">
+<div><small>Chapter 3　Projects　·　17 / 22</small>
+<h2 tabindex="-1">Writing tests</h2></div>
+<span class="kitten art3" aria-hidden="true"></span>
+</header>
 <p>KIRX includes a built-in test runner—no external test framework required. Any parameterless function starting with <code>test_</code> is automatically discovered as a test when you run <code>kirx test</code>:</p>
 <pre><code class="ks">import std.test;
 
@@ -702,18 +887,40 @@ void test_negative() {
 <pre><code class="sh">kirx test              # run all tests in the project
 kirx test add          # run only tests whose names contain "add"</code></pre>
 <p>Each test runs in its own isolated process, so a <code>panic</code> in one test will not prevent other tests from running. Failed assertions report both the expected and actual values alongside the exact source line.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>How can you run only tests with add in their names?</p>
+<details><summary>Show answer</summary><p>Run <code>kirx test add</code>. Drop the filter and run <code>kirx test</code> for the full suite.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#packages"><small>← Previous</small>Using other packages</a><a href="#fmt-debug"><small>Next →</small>Formatting and debugging</a></nav>
 </section>
 
 <section id="fmt-debug">
-<h2>Formatting and debugging</h2>
+<header class="lesson">
+<div><small>Chapter 3　Projects　·　18 / 22</small>
+<h2 tabindex="-1">Formatting and debugging</h2></div>
+<span class="kitten art3" aria-hidden="true"></span>
+</header>
 <p>Keep your codebase consistently formatted and inspect runtime behavior with standard debugging tools:</p>
 <pre><code class="sh">kirx fmt              # format all source files under src/
 kirx fmt --check      # verify formatting without modifying files (ideal for CI)</code></pre>
 <p>Debug builds embed <code>.kirx</code> source line mappings directly into the executable, allowing you to set breakpoints and step through <code>.kirx</code> lines in <code>gdb</code> or <code>lldb</code>. See the <a href="tools.html#debug">tools page</a> for setup details.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>How can you check formatting without editing any files?</p>
+<details><summary>Show answer</summary><p>Use <code>kirx fmt --check</code>. Run <code>kirx fmt</code> when you want to apply the changes.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#test"><small>← Previous</small>Writing tests</a><a href="#cpp"><small>Next →</small>Using C++ libraries</a></nav>
 </section>
 
 <section id="cpp">
-<h2>Using C++ libraries</h2>
+<header class="lesson">
+<div><small>Chapter 4　Going further　·　19 / 22</small>
+<h2 tabindex="-1">Using C++ libraries</h2></div>
+<span class="kitten art4" aria-hidden="true"></span>
+</header>
 <p>Because KIRX compiles to C++23, calling existing C++ standard or third-party libraries is straightforward. Include a C++ header with <code>import cpp</code> and declare the functions or types you want to use inside an <code>extern cpp</code> block:</p>
 <pre><code class="ks">import cpp "&lt;cmath&gt;";
 
@@ -725,10 +932,21 @@ void main() {
     println(hypot(5.0, 12.0));
 }</code></pre><div class="run-out"><b>Output</b><samp>13.0</samp></div>
 <p>See the <a href="reference.html#cpp">language reference</a> for binding C++ classes, structs, C libraries, and vcpkg packages.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>What are the two C++ declarations for?</p>
+<details><summary>Show answer</summary><p><code>import cpp</code> includes a header. <code>extern cpp</code> declares the functions or types you want to use from KIRX.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#fmt-debug"><small>← Previous</small>Formatting and debugging</a><a href="#parallel"><small>Next →</small>Running in parallel</a></nav>
 </section>
 
 <section id="parallel">
-<h2>Running in parallel</h2>
+<header class="lesson">
+<div><small>Chapter 4　Going further　·　20 / 22</small>
+<h2 tabindex="-1">Running in parallel</h2></div>
+<span class="kitten art4" aria-hidden="true"></span>
+</header>
 <p>Take advantage of multi-core CPUs by switching <code>map</code> to <code>par_map</code>. Computations are distributed automatically across worker threads while preserving the original list order:</p>
 <pre><code class="ks">List&lt;int&gt; xs = [1, 2, 3, 4, 5, 6];
 List&lt;int&gt; squares = xs.par_map((int x) =&gt; x * x);
@@ -744,10 +962,21 @@ void main() {
     });
     println(total);
 }</code></pre><div class="run-out"><b>Output</b><samp>42</samp></div>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>How could you compare the parallel and sequential versions of the squares example?</p>
+<details><summary>Show answer</summary><p>Replace <code>par_map</code> with <code>map</code> and run it again. Both return results in input order.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#cpp"><small>← Previous</small>Using C++ libraries</a><a href="#window"><small>Next →</small>Opening a window and drawing</a></nav>
 </section>
 
 <section id="window">
-<h2>Opening a window and drawing</h2>
+<header class="lesson">
+<div><small>Chapter 4　Going further　·　21 / 22</small>
+<h2 tabindex="-1">Opening a window and drawing</h2></div>
+<span class="kitten art4" aria-hidden="true"></span>
+</header>
 <p>KIRX bundles the <code>gfx</code> module for window management and GPU graphics. Inside any project, simply import it—no <code>kirx.toml</code> entry required.</p>
 <p>Make sure GLFW is installed on your system (<code>install.sh</code> installs it automatically):</p>
 <pre><code class="sh">sudo apt install libglfw3-dev pkg-config   # Ubuntu
@@ -769,10 +998,21 @@ void main() {
     }
 }</code></pre>
 <p>A complete Vulkan triangle rendering example is included in <code>examples/gfx/triangle/</code> in the repository—run <code>kirx run</code> inside that directory to see it in action. See <a href="stdlib.html#gfx-glfw">gfx in the standard library</a> for the full API.</p>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>Can you change only the width of the window to 800?</p>
+<details><summary>Show answer</summary><p>Change the first argument of <code>open_window</code> from 640 to 800. The second argument, 480, sets the height.</p></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#parallel"><small>← Previous</small>Running in parallel</a><a href="#next"><small>Next →</small>Where to go next</a></nav>
 </section>
 
 <section id="next">
-<h2>Where to go next</h2>
+<header class="lesson">
+<div><small>Chapter 4　Going further　·　22 / 22</small>
+<h2 tabindex="-1">Where to go next</h2></div>
+<span class="kitten art4" aria-hidden="true"></span>
+</header>
 <p>Well done! You now have the foundation to build, test, and structure real-world programs in KIRX. Explore the remaining documentation whenever you need deeper details:</p>
 <div class="next">
 <a href="reference.html">Language reference<span>Complete syntax rules and language semantics</span></a>
@@ -780,6 +1020,15 @@ void main() {
 <a href="tools.html">Tools<span>CLI commands, kirx.toml configuration, and error codes</span></a>
 <a href="changelog.html">Changelog<span>New features and fixes in each release</span></a>
 </div>
+
+<aside class="quiz">
+<strong>Try it yourself</strong>
+<p>One last challenge. Greet three friends by name, in order.</p>
+<details><summary>Show answer</summary><p>Put these two lines inside <code>void main()</code>. Try adding another name without changing the loop.</p>
+<pre><code class="ks">List&lt;string&gt; names = ["Kiki", "Momo", "Sora"];
+for (auto name in names) { println("Hello, {name}!"); }</code></pre></details>
+</aside>
+<nav class="turn" aria-label="Lesson navigation"><a href="#window"><small>← Previous</small>Opening a window and drawing</a><a href="#about">Back to the start ↑</a></nav>
 </section>
 </article>
 </div>
