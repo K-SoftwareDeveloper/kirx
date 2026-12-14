@@ -164,6 +164,7 @@ using Slot = std::vector<std::uint64_t>;
 
 struct ListStorage {
     std::vector<Slot> items;
+    std::vector<Slot> keys; // Maps keep keys and values at matching sorted positions.
     bool shared = false;
     bool nested = false;
 };
@@ -185,6 +186,7 @@ ListStorage* writable(void* slot) {
     auto& result = lists.emplace_back(std::make_unique<ListStorage>());
     if (previous) {
         result->items = previous->items;
+        result->keys = previous->keys;
         result->nested = previous->nested;
         if (result->nested) {
             for (auto& item : result->items) {
@@ -358,4 +360,67 @@ extern "C" int kirx_set_operation(void* slot, const void* key, int tag, int oper
         items.erase(items.begin() + index);
     }
     return 1;
+}
+
+// Operation numbers mirror MapAccess in the IR emitter.
+extern "C" void* kirx_map_access(void* slot, const void* key, int tag, int operation,
+                                 std::uint64_t size, int nested, const char* path, int line) {
+    enum { Lookup, Read, Write, Upsert, Remove };
+
+    auto* current = read_list(slot);
+    std::ptrdiff_t pos = 0;
+    bool found = false;
+    if (current) {
+        const auto& keys = current->keys;
+        auto it = std::lower_bound(keys.begin(), keys.end(), key,
+                                   [tag](const Slot& entry, const void* target) {
+                                       return key_order(entry.data(), target, tag) < 0;
+                                   });
+        pos = it - keys.begin();
+        found = it != keys.end() && key_order(it->data(), key, tag) == 0;
+    }
+    if (!found && operation != Upsert) {
+        if (operation == Lookup || operation == Remove) {
+            return nullptr;
+        }
+        kirx::rt::panic_at(KIRX_MSG("辞書にキーがない", "key not found in map"), path, line);
+    }
+    if (operation == Lookup || operation == Read) {
+        return current->items[pos].data();
+    }
+    auto* map = writable(slot);
+    if (operation == Remove) {
+        map->keys.erase(map->keys.begin() + pos);
+        map->items.erase(map->items.begin() + pos);
+        return map;
+    }
+    if (!found) {
+        if (map->items.size() >= static_cast<std::size_t>(INT32_MAX)) {
+            kirx::rt::panic_at(KIRX_MSG("長さが int に収まらない", "length does not fit in int"),
+                               path, line);
+        }
+        Slot stored(1);
+        std::memcpy(stored.data(), key,
+                    tag == 0 ? sizeof(const Text*) : static_cast<std::size_t>(std::abs(tag)));
+        map->keys.insert(map->keys.begin() + pos, std::move(stored));
+        map->items.emplace(map->items.begin() + pos, std::max<std::uint64_t>(1, (size + 7) / 8));
+        map->nested = nested != 0;
+    }
+    return map->items[pos].data();
+}
+
+extern "C" ListStorage* kirx_map_snapshot(const ListStorage* map, int keys) {
+    if (!map) {
+        return nullptr;
+    }
+    ListStorage* result = nullptr;
+    writable(&result);
+    result->items = keys ? map->keys : map->items;
+    result->nested = !keys && map->nested;
+    if (result->nested) {
+        for (const auto& item : result->items) {
+            kirx_list_share(read_list(item.data()));
+        }
+    }
+    return result;
 }

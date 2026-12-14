@@ -27,8 +27,11 @@ struct Emitter {
     std::unordered_map<const sema::Struct*, const Struct*> records;
 
     std::string ir_type(Type type) {
-        if (type.is_set()) {
-            auto item = type.element();
+        if (type.is_map() && ir_type(type.element()).empty()) {
+            return {};
+        }
+        if (type.is_set() || type.is_map()) {
+            auto item = type.is_map() ? type.key() : type.element();
             return item.is_integer() || item.is_string() || item.is_bool() || item.is_char() ? "ptr"
                                                                                              : "";
         }
@@ -43,7 +46,8 @@ struct Emitter {
         }
         if (type.is_array()) {
             auto item = ir_type(type.element());
-            if (type.element().is_set() || type.element().is_list() || item.empty()) {
+            if (type.element().is_map() || type.element().is_set() || type.element().is_list() ||
+                item.empty()) {
                 return {};
             }
             return std::format("[{} x {}]", type.array_size(), item);
@@ -51,7 +55,7 @@ struct Emitter {
         if (type.is_tuple() || type.is_struct()) {
             std::string fields;
             auto append = [&](Type field) {
-                if (field.is_list() || field.is_set()) {
+                if (field.is_map() || field.is_list() || field.is_set()) {
                     return false;
                 }
                 auto item = ir_type(field);
@@ -408,18 +412,13 @@ struct Emitter {
     void list_push(const std::string& slot, Type item, const std::string& value) {
         runtime = true;
         declarations.insert("declare ptr @kirx_list_push(ptr, i64, i32)\n");
-        auto dest =
-            instruction(std::format("call ptr @kirx_list_push(ptr {}, {}, i32 {})", slot,
-                                    size_of(item), item.is_list() || item.is_set() ? 1 : 0));
+        auto dest = instruction(
+            std::format("call ptr @kirx_list_push(ptr {}, {}, i32 {})", slot, size_of(item),
+                        item.is_map() || item.is_list() || item.is_set() ? 1 : 0));
         write_value(ir_type(item), dest, value);
     }
 
-    std::string set_operation(const std::string& slot, Type item, const std::string& value,
-                              Builtin op) {
-        runtime = true;
-        declarations.insert("declare i32 @kirx_set_operation(ptr, ptr, i32, i32)\n");
-        auto key = scratch(ir_type(item));
-        write_value(ir_type(item), key, value);
+    static int key_tag(Type item) {
         // Mirror the key tag used by key_order in llvm_support.cpp.
         int tag = item.is_string() ? 0
                   : item.is_bool() ? 1
@@ -428,6 +427,134 @@ struct Emitter {
         if (item.is_signed_integer()) {
             tag = -tag;
         }
+        return tag;
+    }
+
+    enum class MapAccess { Lookup, Read, Write, Upsert, Remove };
+
+    std::string map_access(Type map, const std::string& slot, const std::string& value,
+                           MapAccess op, source::Span span) {
+        if (slot.empty() || value.empty() || ir_type(map).empty()) {
+            return {};
+        }
+        runtime = true;
+        auto key = scratch(ir_type(map.key()));
+        write_value(ir_type(map.key()), key, value);
+        auto item = map.element();
+        bool nested = item.is_list() || item.is_set() || item.is_map();
+        declarations.insert(
+            "declare ptr @kirx_map_access(ptr, ptr, i32, i32, i64, i32, ptr, i32)\n");
+        return instruction(
+            std::format("call ptr @kirx_map_access(ptr {}, ptr {}, i32 {}, i32 {}, {}, i32 {}, {})",
+                        slot, key, key_tag(map.key()), static_cast<int>(op), size_of(item),
+                        nested ? 1 : 0, location(span)));
+    }
+
+    std::string map_literal(const ListLiteralExpr& list) {
+        auto slot = scratch("ptr");
+        write_value("ptr", slot, "null");
+        auto entries = list.elements();
+        for (std::size_t i = 0; i < entries.size(); i += 2) {
+            auto key = expression(*entries[i]);
+            auto value = expression(*entries[i + 1]);
+            auto dest = map_access(list.type(), slot, key, MapAccess::Upsert, list.span());
+            if (value.empty() || dest.empty()) {
+                return {};
+            }
+            write_value(ir_type(list.type().element()), dest, value);
+        }
+        return instruction("load ptr, ptr " + slot);
+    }
+
+    std::string map_builtin(const BuiltinCallExpr& call, const Expr* fallback = nullptr) {
+        auto args = call.args();
+        auto map = args.front()->type();
+        if (ir_type(map).empty()) {
+            return {};
+        }
+        auto op = call.builtin();
+        // The RHS of m[k] = v runs before the receiver and key.
+        std::string assigned;
+        if (op == Builtin::MapSet) {
+            assigned = expression(*args[2]);
+            if (assigned.empty()) {
+                return {};
+            }
+        }
+        auto slot = address(*args.front(), true);
+        if (slot.empty()) {
+            return {};
+        }
+        runtime = true;
+        if (op == Builtin::MapClear) {
+            write_value("ptr", slot, "null");
+            return "void";
+        }
+        if (op == Builtin::MapLen) {
+            return list_length(instruction("load ptr, ptr " + slot));
+        }
+        if (op == Builtin::MapKeys || op == Builtin::MapValues) {
+            declarations.insert("declare ptr @kirx_map_snapshot(ptr, i32)\n");
+            auto handle = instruction("load ptr, ptr " + slot);
+            return instruction(std::format("call ptr @kirx_map_snapshot(ptr {}, i32 {})", handle,
+                                           op == Builtin::MapKeys ? 1 : 0));
+        }
+        if (op != Builtin::MapSet && op != Builtin::MapContains && op != Builtin::MapRemove &&
+            !(op == Builtin::MapGet && fallback)) {
+            return {};
+        }
+        auto mode = op == Builtin::MapSet      ? MapAccess::Upsert
+                    : op == Builtin::MapRemove ? MapAccess::Remove
+                                               : MapAccess::Lookup;
+        auto ptr = map_access(map, slot, expression(*args[1]), mode, call.span());
+        if (ptr.empty()) {
+            return {};
+        }
+        auto item = map.element();
+        auto type = ir_type(item);
+        if (op == Builtin::MapSet) {
+            write_value(type, ptr, assigned);
+            // The assignment expression also returns the stored value.
+            if (item.is_list() || item.is_map() || item.is_set()) {
+                declarations.insert("declare void @kirx_list_share(ptr)\n");
+                text += "  call void @kirx_list_share(ptr " + assigned + ")\n";
+            }
+            return assigned;
+        }
+        auto found = instruction("icmp ne ptr " + ptr + ", null");
+        if (!fallback) {
+            return found;
+        }
+        // Evaluate the default only on a miss, including its side effects.
+        auto result = scratch(type);
+        auto id = std::to_string(next++);
+        text += std::format("  br i1 {}, label %hit{}, label %miss{}\n", found, id, id);
+        label("hit" + id);
+        auto value = instruction("load " + type + ", ptr " + ptr);
+        if (item.is_list() || item.is_map() || item.is_set()) {
+            declarations.insert("declare void @kirx_list_share(ptr)\n");
+            text += "  call void @kirx_list_share(ptr " + value + ")\n";
+        }
+        write_value(type, result, value);
+        jump("lookup" + id);
+        label("miss" + id);
+        auto other = expression(*fallback);
+        if (other.empty()) {
+            return {};
+        }
+        write_value(type, result, other);
+        jump("lookup" + id);
+        label("lookup" + id);
+        return instruction("load " + type + ", ptr " + result);
+    }
+
+    std::string set_operation(const std::string& slot, Type item, const std::string& value,
+                              Builtin op) {
+        runtime = true;
+        declarations.insert("declare i32 @kirx_set_operation(ptr, ptr, i32, i32)\n");
+        auto key = scratch(ir_type(item));
+        write_value(ir_type(item), key, value);
+        auto tag = key_tag(item);
         auto result = instruction(std::format(
             "call i32 @kirx_set_operation(ptr {}, ptr {}, i32 {}, i32 {})", slot, key, tag,
             op == Builtin::SetContains ? 0
@@ -556,6 +683,12 @@ struct Emitter {
 
     std::string indexed(const IndexExpr& access, bool temporary) {
         auto array = access.object()->type();
+        if (array.is_map()) {
+            auto slot = address(*access.object(), temporary);
+            return map_access(array, slot, expression(*access.index()),
+                              access.is_write() || !temporary ? MapAccess::Write : MapAccess::Read,
+                              access.span());
+        }
         if ((!array.is_array() && !array.is_list()) || ir_type(array).empty()) {
             return {};
         }
@@ -704,6 +837,16 @@ struct Emitter {
         }
         if (e.kind() == ExprKind::BuiltinCall) {
             auto& call = *cast<BuiltinCallExpr>(&e);
+            if (call.builtin() == Builtin::OptionalCoalesce &&
+                call.args()[0]->kind() == ExprKind::BuiltinCall) {
+                auto* get = cast<BuiltinCallExpr>(call.args()[0]);
+                if (get->builtin() == Builtin::MapGet) {
+                    return map_builtin(*get, call.args()[1]);
+                }
+            }
+            if (!call.args().empty() && call.args().front()->type().is_map()) {
+                return map_builtin(call);
+            }
             if (!call.args().empty() &&
                 (call.args().front()->type().is_list() || call.args().front()->type().is_set())) {
                 return collection_builtin(call);
@@ -762,6 +905,9 @@ struct Emitter {
                 operand);
         }
         if (e.kind() == ExprKind::StructLiteral || e.kind() == ExprKind::ListLiteral) {
+            if (e.type().is_map()) {
+                return map_literal(*cast<ListLiteralExpr>(&e));
+            }
             if (e.type().is_list() || e.type().is_set()) {
                 return list_literal(*cast<ListLiteralExpr>(&e));
             }
@@ -816,7 +962,7 @@ struct Emitter {
                 return {};
             }
             auto loaded = instruction("load " + type + ", ptr " + slot);
-            if (e.type().is_list() || e.type().is_set()) {
+            if (e.type().is_map() || e.type().is_list() || e.type().is_set()) {
                 runtime = true;
                 declarations.insert("declare void @kirx_list_share(ptr)\n");
                 text += "  call void @kirx_list_share(ptr " + loaded + ")\n";
@@ -912,7 +1058,7 @@ struct Emitter {
             return {};
         }
         const auto& op = *cast<BinaryExpr>(&e);
-        if (op.lhs()->type().is_set() || op.lhs()->type().is_list() ||
+        if (op.lhs()->type().is_map() || op.lhs()->type().is_set() || op.lhs()->type().is_list() ||
             op.lhs()->type().is_array() || op.lhs()->type().is_tuple() ||
             op.lhs()->type().is_struct()) {
             return {};
