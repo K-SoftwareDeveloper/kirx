@@ -4,10 +4,13 @@
 #include "kirx/panic.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -52,6 +55,8 @@ const Text& string_value(const Text* value) {
     return value ? *value : empty;
 }
 
+std::mutex arena_lock;
+thread_local bool worker = false;
 std::vector<std::unique_ptr<Text>> strings;
 std::unordered_set<const Text*> live;
 
@@ -59,6 +64,7 @@ const Text* keep(Text value) {
     if (value.size() == 0) {
         return nullptr;
     }
+    std::lock_guard guard(arena_lock);
     return strings.emplace_back(std::make_unique<Text>(std::move(value))).get();
 }
 
@@ -74,16 +80,22 @@ const Text* formatted(T value, const char* pattern) {
 // Only collect allocations made since entering the loop. Caller values
 // and temporaries that predate the checkpoint cannot be invalidated.
 extern "C" std::uint64_t kirx_text_checkpoint() {
-    return strings.size();
+    return worker ? 0 : strings.size();
 }
 
 extern "C" void kirx_text_mark(const Text* value) {
+    if (worker) {
+        return;
+    }
     if (value) {
         live.insert(value);
     }
 }
 
 extern "C" void kirx_text_collect(std::uint64_t checkpoint) {
+    if (worker) {
+        return;
+    }
     auto end = static_cast<std::size_t>(checkpoint);
     for (auto i = end; i < strings.size(); ++i) {
         if (live.contains(strings[i].get())) {
@@ -165,7 +177,7 @@ using Slot = std::vector<std::uint64_t>;
 struct ListStorage {
     std::vector<Slot> items;
     std::vector<Slot> keys; // Maps keep keys and values at matching sorted positions.
-    bool shared = false;
+    std::atomic<bool> shared{false};
     bool nested = false;
 };
 
@@ -183,6 +195,7 @@ ListStorage* writable(void* slot) {
     if (previous && !previous->shared) {
         return previous;
     }
+    std::lock_guard guard(arena_lock);
     auto& result = lists.emplace_back(std::make_unique<ListStorage>());
     if (previous) {
         result->items = previous->items;
@@ -443,4 +456,91 @@ extern "C" [[noreturn]] void kirx_unwrap_fail(int kind, const Text* message, con
             line);
     }
     kirx::rt::panic_at(string_value(message).view(), path, line);
+}
+
+// Stable storage for reference objects and escaping closure environments.
+extern "C" void* kirx_allocate(std::uint64_t bytes) {
+    static std::vector<Slot> objects;
+    std::lock_guard guard(arena_lock);
+    return objects.emplace_back(bytes / 8 + 1).data();
+}
+
+using Transform = void (*)(void*, void*, const void*, void*);
+
+extern "C" void* kirx_transform(ListStorage* input, void* fn, void* env, Transform apply, void* acc,
+                                std::uint64_t size, int mode, int parallel) {
+    enum { Map, Filter, Each, Reduce, FindTrue, FindFalse };
+
+    if (!input || input->items.empty()) {
+        return nullptr;
+    }
+    if (mode == FindTrue || mode == FindFalse) {
+        for (auto& item : input->items) {
+            std::uint8_t flag = 0;
+            apply(fn, env, item.data(), &flag);
+            if ((flag != 0) == (mode == FindTrue)) {
+                return item.data();
+            }
+        }
+        return nullptr;
+    }
+    auto n = input->items.size();
+    ListStorage* result = nullptr;
+    std::vector<std::uint8_t> keep_flags;
+    if (mode == Filter) {
+        keep_flags.resize(n);
+    }
+    if (mode == Map) {
+        writable(&result)->items.resize(n, Slot(std::max<std::uint64_t>(1, (size + 7) / 8)));
+    }
+    auto run = [&](std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i) {
+            void* dest = acc;
+            if (mode == Filter) {
+                dest = &keep_flags[i];
+            }
+            if (mode == Map) {
+                dest = result->items[i].data();
+            }
+            apply(fn, env, input->items[i].data(), dest);
+        }
+    };
+    if (parallel && !worker && n >= 256 && mode != Reduce) {
+        // Assign disjoint ranges and join before compacting in source order.
+        auto count = std::min<std::size_t>(
+            (n + 127) / 128, std::clamp(std::thread::hardware_concurrency(), 1u, 16u));
+        std::vector<std::thread> threads;
+        threads.reserve(count);
+        for (std::size_t k = 0; k < count; ++k) {
+            threads.emplace_back([&, k] {
+                worker = true;
+                run(n * k / count, n * (k + 1) / count);
+            });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+    } else {
+        run(0, n);
+    }
+    if (mode == Filter) {
+        auto& items = writable(&result)->items;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (keep_flags[i]) {
+                items.push_back(input->items[i]);
+            }
+        }
+    }
+    return result;
+}
+
+using Compare = int (*)(void*, void*, const void*, const void*);
+
+extern "C" ListStorage* kirx_sorted(ListStorage* input, void* fn, void* env, Compare less) {
+    ListStorage* copy = input;
+    auto& items = writable(&copy)->items;
+    std::stable_sort(items.begin(), items.end(), [&](const Slot& a, const Slot& b) {
+        return less(fn, env, a.data(), b.data()) != 0;
+    });
+    return copy;
 }
