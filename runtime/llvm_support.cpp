@@ -424,3 +424,23 @@ extern "C" ListStorage* kirx_map_snapshot(const ListStorage* map, int keys) {
     }
     return result;
 }
+
+extern "C" [[noreturn]] void kirx_unwrap_fail(int kind, const Text* message, const char* path,
+                                              int line) {
+    if (kind == 0) {
+        kirx::rt::panic_at(
+            KIRX_MSG("null の値に unwrap() を呼んだ", "called unwrap() on a null value"), path,
+            line);
+    }
+    if (kind == 1) {
+        kirx::rt::panic_at(
+            KIRX_MSG("Err の値に unwrap() を呼んだ", "called unwrap() on an Err value"), path,
+            line);
+    }
+    if (kind == 2) {
+        kirx::rt::panic_at(
+            KIRX_MSG("Ok の値に unwrap_err() を呼んだ", "called unwrap_err() on an Ok value"), path,
+            line);
+    }
+    kirx::rt::panic_at(string_value(message).view(), path, line);
+}
