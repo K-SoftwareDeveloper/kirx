@@ -70,7 +70,8 @@
 </header>
 <div class="release-layout">
 <nav class="versions" aria-label="Versions">
-<a href="#v0.3.4">v0.3.4<span>Latest</span></a>
+<a href="#v0.3.5">v0.3.5<span>Latest</span></a>
+<a href="#v0.3.4">v0.3.4</a>
 <a href="#v0.3.3">v0.3.3</a>
 <a href="#v0.3.2">v0.3.2</a>
 <a href="#v0.3.1">v0.3.1</a>
@@ -79,6 +80,20 @@
 <a href="#v0.1.0">v0.1.0</a>
 </nav>
 <article class="prose" aria-live="polite">
+<section id="v0.3.5">
+<div class="version-meta"><strong>v0.3.5</strong><time datetime="2026-12-14">2026-12-14</time></div>
+<h2>An illustrated guide and new standard libraries</h2>
+<ul>
+<li>Learn KIRX in four illustrated chapters with 22 lessons and practice questions in English and Japanese.</li>
+<li>Added <code>std.fs</code> for paths and directories, <code>std.json</code> for reading and writing JSON, and <code>std.process</code> for running child processes.</li>
+<li>Scoped tasks support <code>async</code> and <code>await</code>. Coroutines suspend while waiting for a result and resume on completion.</li>
+<li>Added <code>kirx import-cpp</code>, <code>kirx export-cpp</code> and support for explicit C++ template specializations.</li>
+<li>Added low-level Vulkan bindings and a dedicated guide, plus Direct3D 12 and DXGI bindings and a triangle example for Windows.</li>
+<li>Project builds now invoke Ninja directly and use precompiled runtime headers for incremental builds.</li>
+<li>Try the experimental LLVM backend on a single file with <code>kirx run hello.kirx --release --llvm</code>. It requires Clang. Inheritance, destructors and async code are still unsupported, and some allocations persist until exit. C++23 remains the default backend.</li>
+</ul>
+<a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.3.5">Source on GitHub ↗</a>
+</section>
 <section id="v0.3.4">
 <div class="version-meta"><strong>v0.3.4</strong><time datetime="2026-12-12">2026-12-12</time></div>
 <h2>Field assignment, diagnostics, and formatting fixes</h2>
