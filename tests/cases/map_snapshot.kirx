@@ -1,0 +1,28 @@
+int fallback(ref int count) {
+    count++;
+    return -1;
+}
+
+void main() {
+    Map<int, int> scores = [2: 4, -1: 9, 2: 5];
+    int calls = 0;
+    println(scores.get(2) ?? fallback(ref calls)); // expect: 5
+    println(calls); // expect: 0
+    println(scores.get(9) ?? fallback(ref calls)); // expect: -1
+    println(calls); // expect: 1
+    for (auto (key, value) in scores) {
+        scores.clear();
+        println("{key} {value}");
+    }
+    // expect: -1 9
+    // expect: 2 5
+
+    Map<int, List<int>> groups = [1: [7]];
+    auto copy = groups;
+    auto values = groups.values();
+    copy[1].push(8);
+    values[0].push(9);
+    println(groups[1].len); // expect: 1
+    println(copy[1][1]); // expect: 8
+    println(values[0][1]); // expect: 9
+}
