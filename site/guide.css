@@ -1,0 +1,60 @@
+/* The four illustrated chapter openers share a single transparent image. */
+.kitten{display:block;aspect-ratio:1;background:url(guide-art.webp) 0 0 / 200% 200% no-repeat}
+.art2{background-position:100% 0}
+.art3{background-position:0 100%}
+.art4{background-position:100% 100%}
+.book .prose{padding-top:36px}
+.book small{display:block;font:600 .82rem/1.6 var(--mono);color:var(--link)}
+.cover,.lesson{display:grid;align-items:center;gap:16px}
+.cover{
+  position:relative;grid-template-columns:1fr 34%;margin-bottom:36px;
+  padding:clamp(22px,3vw,40px) 12px clamp(22px,3vw,40px) clamp(28px,3.5vw,52px);
+  border:1px solid var(--border2);border-radius:7px 22px 22px 7px;
+  background:radial-gradient(ellipse at 85% 30%,#8581ff2b,transparent 64%),linear-gradient(115deg,var(--tint),transparent),var(--surface);
+  box-shadow:0 4px 0 -1px var(--surface2),0 5px 0 -1px var(--border2),0 8px 0 -1px var(--surface),0 9px 0 -1px var(--border2)
+}
+.cover::before{content:'';position:absolute;inset:0 auto 0 11px;border-left:1px solid var(--border2)}
+.cover h1{margin:10px 0;font-size:clamp(1.8rem,3.2vw,2.7rem);text-wrap:balance}
+.cover p{font-size:1rem;margin:12px 0}
+.cover a{font-size:.9rem}
+.lesson{grid-template-columns:1fr clamp(110px,18vw,158px);margin-bottom:20px;border-bottom:1px solid var(--border);padding-bottom:14px}
+.lesson h2{margin:10px 0 0;outline:none}
+.book section+section{scroll-margin-top:0;border:0;padding:0}
+.book section{margin:0 0 36px}
+.book summary{cursor:pointer}
+.compare summary,.quiz summary{color:var(--link);font-weight:550;font-size:.96rem}
+.quiz{margin:36px 0 24px;padding:20px 24px;border-radius:14px;background:var(--tint);border:1px solid var(--border)}
+.quiz strong{color:var(--link);font-size:.91rem}
+.quiz p{margin:6px 0 12px}
+.quiz details p{margin-bottom:0}
+.turn{display:flex;gap:20px;border-top:1px solid var(--border);padding:22px 0}
+.turn a{max-width:48%;color:var(--fg);font-size:.97rem}
+.turn a:last-child{margin-left:auto;text-align:right}
+.turn small{margin-bottom:4px}
+.book .outline{counter-reset:lesson}
+.book .outline li{counter-increment:lesson}
+.book .outline a{display:flex;gap:10px}
+.book .outline a::before{flex:none;content:counter(lesson,decimal-leading-zero);font:500 .77rem/1.7 var(--mono);color:var(--faint)}
+.book .outline a[aria-current]::before{color:inherit}
+@media screen{
+  .book.paged section:not(.current),.book.paged:not(:has(#about.current)) .cover{display:none}
+}
+@media(max-width:650px){
+  .cover{grid-template-columns:1fr 30%;gap:0;padding:24px 16px 24px 26px}
+  .cover>div{display:contents}
+  .cover small,.cover h1{grid-column:1}
+  .cover small,.lesson small{font-size:.74rem}
+  .cover h1{font-size:1.65rem;margin:6px 0 0}
+  .cover p,.cover a{grid-column:1/-1}
+  .cover .kitten{grid-area:1/2/3/3}
+  .lesson{grid-template-columns:1fr 24%;gap:4px}
+  .lesson h2{font-size:1.35rem}
+  .quiz{padding:15px}
+}
+@media print{
+  .site-head,.site-foot,.toc,.turn,.copy{display:none}
+  .book{display:block}
+  .book section+section{break-before:page}
+  .quiz,pre,.lesson{break-inside:avoid}
+  .kitten{print-color-adjust:exact}
+}
