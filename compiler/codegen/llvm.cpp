@@ -26,14 +26,32 @@ struct Emitter {
 
     std::unordered_map<const sema::Struct*, const Struct*> records;
 
+    std::set<const sema::Enum*> simple;
+
+    bool plain(Type t) const { return t.is_enum() && simple.contains(t.as_enum()); }
+
+    std::set<const sema::Struct*> expanding;
+
     std::string ir_type(Type type) {
+        if (plain(type)) {
+            return "i32";
+        }
+        if (type.is_enum() || type.is_result()) {
+            return "{ i32, ptr }";
+        }
+        if (type.is_optional()) {
+            auto inner = ir_type(type.element());
+            return inner.empty() ? std::string{} : "{ i1, " + inner + " }";
+        }
         if (type.is_map() && ir_type(type.element()).empty()) {
             return {};
         }
         if (type.is_set() || type.is_map()) {
             auto item = type.is_map() ? type.key() : type.element();
-            return item.is_integer() || item.is_string() || item.is_bool() || item.is_char() ? "ptr"
-                                                                                             : "";
+            return plain(item) || item.is_integer() || item.is_string() || item.is_bool() ||
+                           item.is_char()
+                       ? "ptr"
+                       : "";
         }
         if (type.is_list()) {
             return ir_type(type.element()).empty() ? std::string{} : "ptr";
@@ -55,9 +73,6 @@ struct Emitter {
         if (type.is_tuple() || type.is_struct()) {
             std::string fields;
             auto append = [&](Type field) {
-                if (field.is_map() || field.is_list() || field.is_set()) {
-                    return false;
-                }
                 auto item = ir_type(field);
                 if (item.empty()) {
                     return false;
@@ -79,11 +94,16 @@ struct Emitter {
                 if (it == records.end()) {
                     return {};
                 }
+                if (!expanding.insert(it->first).second) {
+                    return {};
+                }
                 for (auto* field : it->second->fields()) {
                     if (!append(field->type())) {
+                        expanding.erase(it->first);
                         return {};
                     }
                 }
+                expanding.erase(it->first);
             }
             return "{ " + fields + " }";
         }
@@ -418,12 +438,12 @@ struct Emitter {
         write_value(ir_type(item), dest, value);
     }
 
-    static int key_tag(Type item) {
+    int key_tag(Type item) {
         // Mirror the key tag used by key_order in llvm_support.cpp.
-        int tag = item.is_string() ? 0
-                  : item.is_bool() ? 1
-                  : item.is_char() ? 4
-                                   : static_cast<int>(item.bit_width() / 8);
+        int tag = item.is_string()                  ? 0
+                  : item.is_bool()                  ? 1
+                  : (item.is_char() || plain(item)) ? 4
+                                                    : static_cast<int>(item.bit_width() / 8);
         if (item.is_signed_integer()) {
             tag = -tag;
         }
@@ -466,7 +486,7 @@ struct Emitter {
         return instruction("load ptr, ptr " + slot);
     }
 
-    std::string map_builtin(const BuiltinCallExpr& call, const Expr* fallback = nullptr) {
+    std::string map_builtin(const BuiltinCallExpr& call) {
         auto args = call.args();
         auto map = args.front()->type();
         if (ir_type(map).empty()) {
@@ -500,7 +520,7 @@ struct Emitter {
                                            op == Builtin::MapKeys ? 1 : 0));
         }
         if (op != Builtin::MapSet && op != Builtin::MapContains && op != Builtin::MapRemove &&
-            !(op == Builtin::MapGet && fallback)) {
+            op != Builtin::MapGet) {
             return {};
         }
         auto mode = op == Builtin::MapSet      ? MapAccess::Upsert
@@ -522,11 +542,14 @@ struct Emitter {
             return assigned;
         }
         auto found = instruction("icmp ne ptr " + ptr + ", null");
-        if (!fallback) {
+        if (op != Builtin::MapGet) {
             return found;
         }
-        // Evaluate the default only on a miss, including its side effects.
-        auto result = scratch(type);
+        auto opt = ir_type(call.type());
+        if (opt.empty()) {
+            return {};
+        }
+        auto result = scratch(opt);
         auto id = std::to_string(next++);
         text += std::format("  br i1 {}, label %hit{}, label %miss{}\n", found, id, id);
         label("hit" + id);
@@ -535,17 +558,13 @@ struct Emitter {
             declarations.insert("declare void @kirx_list_share(ptr)\n");
             text += "  call void @kirx_list_share(ptr " + value + ")\n";
         }
-        write_value(type, result, value);
+        write_value(opt, result, wrap(call.type(), value));
         jump("lookup" + id);
         label("miss" + id);
-        auto other = expression(*fallback);
-        if (other.empty()) {
-            return {};
-        }
-        write_value(type, result, other);
+        write_value(opt, result, "zeroinitializer");
         jump("lookup" + id);
         label("lookup" + id);
-        return instruction("load " + type + ", ptr " + result);
+        return instruction("load " + opt + ", ptr " + result);
     }
 
     std::string set_operation(const std::string& slot, Type item, const std::string& value,
@@ -586,7 +605,8 @@ struct Emitter {
     }
 
     std::string list_contains(const std::string& list, Type item, const std::string& needle) {
-        if (!item.is_numeric() && !item.is_bool() && !item.is_char() && !item.is_string()) {
+        if (!plain(item) && !item.is_numeric() && !item.is_bool() && !item.is_char() &&
+            !item.is_string()) {
             return {};
         }
         declarations.insert("declare ptr @kirx_list_item(ptr, i32)\n");
@@ -757,8 +777,13 @@ struct Emitter {
             if (base.empty() || type.empty()) {
                 return {};
             }
-            return instruction(
+            auto addr = instruction(
                 std::format("getelementptr {}, ptr {}, i32 0, i32 {}", type, base, index));
+            // An aggregate copy may have shared this field without loading it individually.
+            if (collection(e.type())) {
+                share(instruction("load ptr, ptr " + addr));
+            }
+            return addr;
         }
         if (!temporary) {
             return {};
@@ -822,6 +847,196 @@ struct Emitter {
         return result;
     }
 
+    static bool collection(Type t) { return t.is_list() || t.is_map() || t.is_set(); }
+
+    void share(const std::string& value) {
+        runtime = true;
+        declarations.insert("declare void @kirx_list_share(ptr)\n");
+        text += "  call void @kirx_list_share(ptr " + value + ")\n";
+    }
+
+    std::string extract(Type t, const std::string& v, int i) {
+        return instruction(std::format("extractvalue {} {}, {}", ir_type(t), v, i));
+    }
+
+    std::string wrap(Type t, const std::string& v) {
+        auto type = ir_type(t);
+        auto present = instruction("insertvalue " + type + " zeroinitializer, i1 true, 0");
+        return instruction("insertvalue " + type + " " + present + ", " + ir_type(t.element()) +
+                           " " + v + ", 1");
+    }
+
+    // Immutable payload slots keep recursive enum layouts finite.
+    std::string construct(const EnumCaseExpr& e) {
+        auto tag = std::to_string(e.case_index());
+        if (plain(e.type())) {
+            return tag;
+        }
+        auto result = instruction("insertvalue { i32, ptr } zeroinitializer, i32 " + tag + ", 0");
+        if (e.args().empty()) {
+            return result;
+        }
+        auto slot = scratch("ptr");
+        write_value("ptr", slot, "null");
+        for (auto* arg : e.args()) {
+            auto value = expression(*arg);
+            if (value.empty() || ir_type(arg->type()).empty()) {
+                return {};
+            }
+            list_push(slot, arg->type(), value);
+        }
+        auto data = instruction("load ptr, ptr " + slot);
+        return instruction("insertvalue { i32, ptr } " + result + ", ptr " + data + ", 1");
+    }
+
+    std::string payload(Type t, const std::string& v, Type field, unsigned index) {
+        if (field.is_void()) {
+            return "void";
+        }
+        if (ir_type(field).empty()) {
+            return {};
+        }
+        runtime = true;
+        declarations.insert("declare ptr @kirx_list_item(ptr, i32)\n");
+        auto data = extract(t, v, 1);
+        auto addr =
+            instruction(std::format("call ptr @kirx_list_item(ptr {}, i32 {})", data, index));
+        auto value = instruction("load " + ir_type(field) + ", ptr " + addr);
+        if (field.is_list() || field.is_map() || field.is_set()) {
+            declarations.insert("declare void @kirx_list_share(ptr)\n");
+            text += "  call void @kirx_list_share(ptr " + value + ")\n";
+        }
+        return value;
+    }
+
+    std::string variant(const BuiltinCallExpr& call) {
+        auto op = call.builtin();
+        auto args = call.args();
+        auto t = args[0]->type();
+        auto v = expression(*args[0]);
+        if (v.empty() || ir_type(t).empty()) {
+            return {};
+        }
+        bool optional = t.is_optional();
+        bool err = op == Builtin::ResultIsErr || op == Builtin::ResultUnwrapErr;
+        auto tag = extract(t, v, 0);
+        auto ok = optional ? tag : instruction("icmp eq i32 " + tag + (err ? ", 1" : ", 0"));
+        auto inner = [&]() {
+            if (!optional) {
+                return payload(t, v, call.type(), 0);
+            }
+            auto data = extract(t, v, 1);
+            if (collection(t.element())) {
+                share(data);
+            }
+            return data;
+        };
+        switch (op) {
+            case Builtin::OptionalHasValue:
+            case Builtin::ResultIsOk:
+            case Builtin::ResultIsErr:
+                return ok;
+            case Builtin::OptionalValue:
+                return inner();
+            case Builtin::OptionalCoalesce:
+            case Builtin::ResultUnwrapOr: {
+                auto type = ir_type(call.type());
+                if (type.empty()) {
+                    return {};
+                }
+                auto slot = scratch(type);
+                auto id = std::to_string(next++);
+                std::string other;
+                // unwrap_or is eager, whereas ?? evaluates the default only on a miss.
+                if (!optional) {
+                    other = expression(*args[1]);
+                    if (other.empty()) {
+                        return {};
+                    }
+                }
+                text += std::format("  br i1 {}, label %present{}, label %absent{}\n", ok, id, id);
+                label("present" + id);
+                write_value(type, slot, optional && call.type().is_optional() ? v : inner());
+                jump("join" + id);
+                label("absent" + id);
+                if (optional) {
+                    other = expression(*args[1]);
+                }
+                if (other.empty()) {
+                    return {};
+                }
+                write_value(type, slot, other);
+                jump("join" + id);
+                label("join" + id);
+                return instruction("load " + type + ", ptr " + slot);
+            }
+            case Builtin::OptionalUnwrap:
+            case Builtin::OptionalExpect:
+            case Builtin::ResultExpect:
+            case Builtin::ResultUnwrap:
+            case Builtin::ResultUnwrapErr: {
+                auto message = args.size() > 1 ? expression(*args[1]) : "null";
+                if (message.empty()) {
+                    return {};
+                }
+                auto id = std::to_string(next++);
+                text += std::format("  br i1 {}, label %good{}, label %failed{}\n", ok, id, id);
+                label("failed" + id);
+                runtime = true;
+                declarations.insert(
+                    "declare void @kirx_unwrap_fail(i32, ptr, ptr, i32) noreturn\n");
+                text += std::format(
+                    "  call void @kirx_unwrap_fail(i32 {}, ptr {}, {})\n  unreachable\n",
+                    args.size() > 1 ? 3
+                    : optional      ? 0
+                    : err           ? 2
+                                    : 1,
+                    message, location(call.span()));
+                label("good" + id);
+                return inner();
+            }
+            default:
+                return {};
+        }
+    }
+
+    std::string optional_compare(const BinaryExpr& op) {
+        if (op.op() != BinaryOp::Eq && op.op() != BinaryOp::Ne) {
+            return {};
+        }
+        auto left = op.lhs()->type(), right = op.rhs()->type();
+        auto item = (left.is_optional() ? left : right).element();
+        auto a = expression(*op.lhs());
+        auto b = expression(*op.rhs());
+        if (a.empty() || b.empty()) {
+            return {};
+        }
+        auto hasA = left.is_optional() ? extract(left, a, 0) : "true";
+        auto hasB = right.is_optional() ? extract(right, b, 0) : "true";
+        if (left.is_optional()) {
+            a = extract(left, a, 1);
+        }
+        if (right.is_optional()) {
+            b = extract(right, b, 1);
+        }
+        std::string equal;
+        if (item.is_string()) {
+            runtime = true;
+            declarations.insert("declare i32 @kirx_compare(ptr, ptr)\n");
+            auto cmp = instruction("call i32 @kirx_compare(ptr " + a + ", ptr " + b + ")");
+            equal = instruction("icmp eq i32 " + cmp + ", 0");
+        } else if (item.is_numeric() || item.is_bool() || item.is_char() || plain(item)) {
+            equal = instruction(std::string(item.is_float() ? "fcmp oeq " : "icmp eq ") +
+                                ir_type(item) + " " + a + ", " + b);
+        } else {
+            return {};
+        }
+        auto same = instruction("icmp eq i1 " + hasA + ", " + hasB);
+        auto values = instruction("select i1 " + hasA + ", i1 " + equal + ", i1 true");
+        auto result = instruction("and i1 " + same + ", " + values);
+        return op.op() == BinaryOp::Eq ? result : instruction("xor i1 " + result + ", true");
+    }
+
     std::string expression(const Expr& e) {
         if (e.kind() == ExprKind::StringConst) {
             return string_literal(cast<StringConstExpr>(&e)->value());
@@ -837,12 +1052,20 @@ struct Emitter {
         }
         if (e.kind() == ExprKind::BuiltinCall) {
             auto& call = *cast<BuiltinCallExpr>(&e);
-            if (call.builtin() == Builtin::OptionalCoalesce &&
-                call.args()[0]->kind() == ExprKind::BuiltinCall) {
-                auto* get = cast<BuiltinCallExpr>(call.args()[0]);
-                if (get->builtin() == Builtin::MapGet) {
-                    return map_builtin(*get, call.args()[1]);
+            if (call.builtin() == Builtin::OptionalNone && e.type().is_optional() &&
+                !ir_type(e.type()).empty()) {
+                return "zeroinitializer";
+            }
+            if (call.builtin() == Builtin::OptionalWrap) {
+                auto value = expression(*call.args()[0]);
+                if (value.empty() || ir_type(e.type()).empty()) {
+                    return {};
                 }
+                return wrap(e.type(), value);
+            }
+            if (!call.args().empty() &&
+                (call.args()[0]->type().is_optional() || call.args()[0]->type().is_result())) {
+                return variant(call);
             }
             if (!call.args().empty() && call.args().front()->type().is_map()) {
                 return map_builtin(call);
@@ -876,6 +1099,27 @@ struct Emitter {
         if (type.empty() && !(e.type().is_void() &&
                               (e.kind() == ExprKind::Call || e.kind() == ExprKind::MethodCall))) {
             return {};
+        }
+        if (e.kind() == ExprKind::EnumCase) {
+            return construct(*cast<EnumCaseExpr>(&e));
+        }
+        if (e.kind() == ExprKind::CaseTest) {
+            auto* test = cast<CaseTestExpr>(&e);
+            auto v = expression(*test->value());
+            if (v.empty()) {
+                return {};
+            }
+            auto t = test->value()->type();
+            auto tag = plain(t) ? v : extract(t, v, 0);
+            return instruction("icmp eq i32 " + tag + ", " + std::to_string(test->case_index()));
+        }
+        if (e.kind() == ExprKind::CaseField) {
+            auto* field = cast<CaseFieldExpr>(&e);
+            auto v = expression(*field->value());
+            if (v.empty()) {
+                return {};
+            }
+            return payload(field->value()->type(), v, e.type(), field->field_index());
         }
         if (e.kind() == ExprKind::Convert) {
             return convert(*cast<ConvertExpr>(&e));
@@ -1058,6 +1302,13 @@ struct Emitter {
             return {};
         }
         const auto& op = *cast<BinaryExpr>(&e);
+        if (op.lhs()->type().is_optional() || op.rhs()->type().is_optional()) {
+            return optional_compare(op);
+        }
+        if (op.lhs()->type().is_result() ||
+            (op.lhs()->type().is_enum() && !plain(op.lhs()->type()))) {
+            return {};
+        }
         if (op.lhs()->type().is_map() || op.lhs()->type().is_set() || op.lhs()->type().is_list() ||
             op.lhs()->type().is_array() || op.lhs()->type().is_tuple() ||
             op.lhs()->type().is_struct()) {
@@ -1465,6 +1716,11 @@ struct Emitter {
 std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
                                          const source::SourceManager& sources) {
     Emitter out{sources};
+    for (auto* en : module.enums()) {
+        if (en->is_simple()) {
+            out.simple.insert(en->type().as_enum());
+        }
+    }
     std::vector<const Function*> functions;
     for (auto* record : module.structs()) {
         if (record->is_class() || record->is_interface() || record->is_generic() ||

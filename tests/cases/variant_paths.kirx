@@ -1,0 +1,34 @@
+struct Bag {
+    List<int> values;
+}
+
+Result<int, string> positive(int n) {
+    if (n > 0) { return Ok(n); }
+    return Err("invalid");
+}
+
+Result<int, string> twice(int n) {
+    int x = positive(n)?;
+    return Ok(x * 2);
+}
+
+int? next(int? n) {
+    int x = n?;
+    return x + 1;
+}
+
+void main() {
+    println(twice(3).unwrap()); // expect: 6
+    println(twice(0).unwrap_err()); // expect: invalid
+    println(next(null) ?? -1); // expect: -1
+    println(next(8) ?? -1); // expect: 9
+    Map<int, string> names = [1: "one"];
+    string? name = names.get(1);
+    names.clear();
+    println(name.unwrap()); // expect: one
+    Bag bag = Bag{[1]};
+    auto copy = bag;
+    copy.values.push(2);
+    println(bag.values.len); // expect: 1
+    println(copy.values.len); // expect: 2
+}
