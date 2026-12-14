@@ -32,7 +32,39 @@ struct Emitter {
 
     std::set<const sema::Struct*> expanding;
 
-    std::string ir_type(Type type) {
+    using Bindings = std::vector<std::pair<Type, Type>>;
+    Bindings bindings;
+
+    struct Job {
+        std::string name;
+        const Function* fn;
+        const LambdaExpr* lambda;
+        Bindings types;
+        const Struct* owner;
+    };
+
+    std::vector<Job> jobs;
+    const Struct* owner = nullptr;
+    std::string self;
+
+    Type resolve(Type t) const {
+        for (auto [param, actual] : bindings) {
+            if (t == param) {
+                return actual;
+            }
+        }
+        return t;
+    }
+
+    std::string ir_type(Type type, bool layout = false) {
+        type = resolve(type);
+        if (type.is_function()) {
+            return "{ ptr, ptr }";
+        }
+        if (type.is_class() && !layout) {
+            return records.contains(type.as_struct()) ? "ptr" : "";
+        }
+
         if (plain(type)) {
             return "i32";
         }
@@ -70,7 +102,7 @@ struct Emitter {
             }
             return std::format("[{} x {}]", type.array_size(), item);
         }
-        if (type.is_tuple() || type.is_struct()) {
+        if (type.is_tuple() || type.is_struct() || type.is_class()) {
             std::string fields;
             auto append = [&](Type field) {
                 auto item = ir_type(field);
@@ -640,6 +672,178 @@ struct Emitter {
         return instruction(std::format("phi i1 [ false, %check{} ], [ true, %element{} ]", id, id));
     }
 
+    // Adapt the typed KIRX closure ABI to a uniform runtime callback. All
+    // aggregates cross the C boundary by address, including the accumulator.
+    std::string pairs(const BuiltinCallExpr& call, const std::string& slot) {
+        auto list = instruction("load ptr, ptr " + slot);
+        share(list);
+        auto count = list_length(list);
+        bool zip = call.builtin() == Builtin::ListZip;
+        std::string second;
+        if (zip) {
+            second = expression(*call.args()[1]);
+            if (second.empty()) {
+                return {};
+            }
+            auto n = list_length(second);
+            auto less = instruction("icmp ult i32 " + n + ", " + count);
+            count = instruction("select i1 " + less + ", i32 " + n + ", i32 " + count);
+        }
+        auto pair = call.type().element();
+        auto type = ir_type(pair);
+        if (type.empty()) {
+            return {};
+        }
+        auto dest = scratch("ptr");
+        write_value("ptr", dest, "null");
+        auto id = std::to_string(next++);
+        jump("pairs" + id);
+        label("pairs" + id);
+        jump("pairtest" + id);
+        label("pairtest" + id);
+        auto i = instruction(
+            std::format("phi i32 [ 0, %pairs{} ], [ %advance{}, %pairbody{} ]", id, id, id));
+        auto more = instruction("icmp ult i32 " + i + ", " + count);
+        text += std::format("  br i1 {}, label %pairbody{}, label %pairend{}\n", more, id, id);
+        label("pairbody" + id);
+        auto load = [&](const std::string& items, const std::string& ty) {
+            declarations.insert("declare ptr @kirx_list_item(ptr, i32)\n");
+            auto p = instruction("call ptr @kirx_list_item(ptr " + items + ", i32 " + i + ")");
+            return instruction("load " + ty + ", ptr " + p);
+        };
+        auto firstType = ir_type(pair.elements()[0]), secondType = ir_type(pair.elements()[1]);
+        auto left = zip ? load(list, firstType) : i;
+        auto right = load(zip ? second : list, secondType);
+        auto partial = instruction("insertvalue " + type + " zeroinitializer, " + firstType + " " +
+                                   left + ", 0");
+        auto value = instruction("insertvalue " + type + " " + partial + ", " + secondType + " " +
+                                 right + ", 1");
+        list_push(dest, pair, value);
+        text += "  %advance" + id + " = add i32 " + i + ", 1\n";
+        jump("pairtest" + id);
+        label("pairend" + id);
+        return instruction("load ptr, ptr " + dest);
+    }
+
+    std::string sorted(const BuiltinCallExpr& call, const std::string& slot) {
+        auto list = instruction("load ptr, ptr " + slot);
+        share(list);
+        auto item = resolve(call.args()[0]->type().element());
+        auto ty = ir_type(item);
+        if (ty.empty() || collection(item)) {
+            return {};
+        }
+        std::string fn = "null", env = "null", body;
+        if (call.builtin() == Builtin::ListSortBy) {
+            auto closure = expression(*call.args()[1]);
+            if (closure.empty()) {
+                return {};
+            }
+            fn = instruction("extractvalue { ptr, ptr } " + closure + ", 0");
+            env = instruction("extractvalue { ptr, ptr } " + closure + ", 1");
+            body = "  %less = call i1 %fn(ptr %env, " + ty + " %x, " + ty + " %y)\n";
+        } else if (item.is_string()) {
+            declarations.insert("declare i32 @kirx_compare(ptr, ptr)\n");
+            body =
+                "  %cmp = call i32 @kirx_compare(ptr %x, ptr %y)\n  %less = icmp slt i32 %cmp, 0\n";
+        } else if (item.is_numeric() || item.is_char() || plain(item) || item.is_bool()) {
+            body = std::string("  %less = ") +
+                   (item.is_float()            ? "fcmp olt "
+                    : item.is_signed_integer() ? "icmp slt "
+                                               : "icmp ult ") +
+                   ty + " %x, %y\n";
+        } else {
+            return {};
+        }
+        auto adapter = std::format("@less{}", next++);
+        globals += "define internal i32 " + adapter +
+                   "(ptr %fn, ptr %env, ptr %a, ptr %b) {\n  %x = load " + ty +
+                   ", ptr %a\n  %y = load " + ty + ", ptr %b\n" + body +
+                   "  %r = zext i1 %less to i32\n  ret i32 %r\n}\n";
+        declarations.insert("declare ptr @kirx_sorted(ptr, ptr, ptr, ptr)\n");
+        return instruction("call ptr @kirx_sorted(ptr " + list + ", ptr " + fn + ", ptr " + env +
+                           ", ptr " + adapter + ")");
+    }
+
+    std::string transform(const BuiltinCallExpr& call, const std::string& slot) {
+        auto op = call.builtin();
+        bool parallel = op == Builtin::ListParMap || op == Builtin::ListParFilter ||
+                        op == Builtin::ListParForEach;
+        bool search = op == Builtin::ListFind || op == Builtin::ListAny || op == Builtin::ListAll;
+        bool reduce = op == Builtin::ListReduce;
+        bool filter = op == Builtin::ListFilter || op == Builtin::ListParFilter;
+        bool each = op == Builtin::ListForEach || op == Builtin::ListParForEach;
+        auto item = resolve(call.args()[0]->type().element());
+        auto src = ir_type(item);
+        auto result = search ? item : resolve(reduce || each ? call.type() : call.type().element());
+        auto dst = each ? "void" : ir_type(result);
+        if (src.empty() || dst.empty() || collection(item) || collection(result)) {
+            return {};
+        }
+        auto list = instruction("load ptr, ptr " + slot);
+        share(list);
+        std::string accumulator = "null";
+        if (reduce) {
+            auto init = expression(*call.args()[1]);
+            if (init.empty()) {
+                return {};
+            }
+            accumulator = scratch(dst);
+            write_value(dst, accumulator, init);
+        }
+        auto callback = expression(*call.args().back());
+        if (callback.empty()) {
+            return {};
+        }
+        auto fn = instruction("extractvalue { ptr, ptr } " + callback + ", 0");
+        auto env = instruction("extractvalue { ptr, ptr } " + callback + ", 1");
+        auto adapter = std::format("@adapter{}", next++);
+        auto ret = filter || search ? "i1" : dst;
+        globals += "define internal void " + adapter + "(ptr %f, ptr %env, ptr %in, ptr %out) {\n";
+        globals += "  %x = load " + src + ", ptr %in\n";
+        if (reduce) {
+            globals += "  %acc = load " + dst + ", ptr %out\n";
+        }
+        globals += std::string(each ? "  " : "  %r = ") + "call " + ret + " %f(ptr %env, " +
+                   (reduce ? dst + " %acc, " : "") + src + " %x)\n";
+        if (!each) {
+            globals += "  store " + ret + " %r, ptr %out\n";
+        }
+        globals += "  ret void\n}\n";
+        declarations.insert(
+            "declare ptr @kirx_transform(ptr, ptr, ptr, ptr, ptr, i64, i32, i32)\n");
+        auto data = instruction(std::format(
+            "call ptr @kirx_transform(ptr {}, ptr {}, ptr {}, ptr {}, ptr {}, {}, i32 {}, i32 {})",
+            list, fn, env, adapter, accumulator, each ? "i64 0" : size_of(result),
+            search   ? (op == Builtin::ListAll ? 5 : 4)
+            : filter ? 1
+            : each   ? 2
+            : reduce ? 3
+                     : 0,
+            parallel ? 1 : 0));
+        if (search) {
+            if (op != Builtin::ListFind) {
+                return instruction(std::string("icmp ") + (op == Builtin::ListAll ? "eq" : "ne") +
+                                   " ptr " + data + ", null");
+            }
+            auto t = ir_type(call.type());
+            auto value = scratch(t);
+            write_value(t, value, "zeroinitializer");
+            auto id = std::to_string(next++);
+            auto found = instruction("icmp ne ptr " + data + ", null");
+            text += std::format("  br i1 {}, label %found{}, label %searched{}\n", found, id, id);
+            label("found" + id);
+            write_value(t, value, wrap(call.type(), instruction("load " + src + ", ptr " + data)));
+            jump("searched" + id);
+            label("searched" + id);
+            return instruction("load " + t + ", ptr " + value);
+        }
+        if (reduce) {
+            return instruction("load " + dst + ", ptr " + accumulator);
+        }
+        return each ? "void" : data;
+    }
+
     std::string collection_builtin(const BuiltinCallExpr& call) {
         auto& object = *call.args().front();
         auto item = object.type().element();
@@ -652,6 +856,23 @@ struct Emitter {
             return {};
         }
         switch (call.builtin()) {
+            case Builtin::ListEnumerate:
+            case Builtin::ListZip:
+                return pairs(call, slot);
+            case Builtin::ListSort:
+            case Builtin::ListSortBy:
+                return sorted(call, slot);
+            case Builtin::ListFind:
+            case Builtin::ListAny:
+            case Builtin::ListAll:
+            case Builtin::ListMap:
+            case Builtin::ListFilter:
+            case Builtin::ListForEach:
+            case Builtin::ListReduce:
+            case Builtin::ListParMap:
+            case Builtin::ListParFilter:
+            case Builtin::ListParForEach:
+                return transform(call, slot);
             case Builtin::SetItems: {
                 auto value = instruction("load ptr, ptr " + slot);
                 declarations.insert("declare void @kirx_list_share(ptr)\n");
@@ -750,7 +971,13 @@ struct Emitter {
     }
 
     // Materialize rvalues once for borrowed temporaries.
+    std::unordered_map<unsigned, std::string> chains;
+
     std::string address(const Expr& e, bool temporary = false) {
+        if (e.kind() == ExprKind::ChainValue) {
+            auto it = chains.find(cast<ChainValueExpr>(&e)->id());
+            return it == chains.end() ? std::string{} : it->second;
+        }
         if (e.kind() == ExprKind::Index) {
             return indexed(*cast<IndexExpr>(&e), temporary);
         }
@@ -762,7 +989,7 @@ struct Emitter {
             return it == statics.end() ? std::string{} : it->second;
         }
         if (e.kind() == ExprKind::This) {
-            return "%self";
+            return self;
         }
         if (e.kind() == ExprKind::LocalRef) {
             auto it = locals.find(&cast<LocalRefExpr>(&e)->local());
@@ -772,8 +999,9 @@ struct Emitter {
             const auto* field = e.kind() == ExprKind::Field ? cast<FieldExpr>(&e) : nullptr;
             const auto* object = field ? field->object() : cast<TupleFieldExpr>(&e)->object();
             auto index = field ? field->field().index() : cast<TupleFieldExpr>(&e)->index();
-            auto base = address(*object, temporary);
-            auto type = ir_type(object->type());
+            auto base =
+                object->type().is_class() ? expression(*object) : address(*object, temporary);
+            auto type = ir_type(object->type(), true);
             if (base.empty() || type.empty()) {
                 return {};
             }
@@ -823,7 +1051,8 @@ struct Emitter {
         } else {
             auto fields = records.at(e.type().as_struct())->fields();
             std::vector<bool> initialized(fields.size());
-            for (auto entry : cast<StructLiteralExpr>(&e)->values()) {
+            for (auto entry : (e.kind() == ExprKind::New ? cast<NewExpr>(&e)->values()
+                                                         : cast<StructLiteralExpr>(&e)->values())) {
                 auto index = entry.field->index();
                 if (!insert(index, *entry.value)) {
                     return {};
@@ -1004,7 +1233,7 @@ struct Emitter {
         if (op.op() != BinaryOp::Eq && op.op() != BinaryOp::Ne) {
             return {};
         }
-        auto left = op.lhs()->type(), right = op.rhs()->type();
+        auto left = resolve(op.lhs()->type()), right = resolve(op.rhs()->type());
         auto item = (left.is_optional() ? left : right).element();
         auto a = expression(*op.lhs());
         auto b = expression(*op.rhs());
@@ -1037,7 +1266,219 @@ struct Emitter {
         return op.op() == BinaryOp::Eq ? result : instruction("xor i1 " + result + ", true");
     }
 
+    std::string heap(const std::string& type) {
+        runtime = true;
+        declarations.insert("declare ptr @kirx_allocate(i64)\n");
+        return instruction("call ptr @kirx_allocate(i64 ptrtoint (ptr getelementptr (" + type +
+                           ", ptr null, i32 1) to i64))");
+    }
+
+    std::string instance(const NewExpr& e) {
+        auto layout = ir_type(e.type(), true);
+        if (layout.empty()) {
+            return {};
+        }
+        auto init = aggregate(e, layout);
+        if (init.empty()) {
+            return {};
+        }
+        auto ptr = heap(layout);
+        write_value(layout, ptr, init);
+        if (auto* ctor = e.constructor()) {
+            if (!names.contains(ctor) || ctor->params().size() != e.args().size()) {
+                return {};
+            }
+            std::vector<std::string> values(e.args().size());
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                auto j = e.order().empty() ? i : e.order()[i];
+                auto* p = ctor->params()[j];
+                auto* arg = e.args()[j];
+                auto ref = p->is_ref() || p->is_const_ref();
+                auto v = ref ? address(*arg, p->is_const_ref()) : expression(*arg);
+                if (v.empty()) {
+                    return {};
+                }
+                values[j] = ", " + (ref ? "ptr" : ir_type(p->type())) + " " + v;
+            }
+            text += "  call void @" + names.at(ctor) + "(ptr " + ptr;
+            for (auto& value : values) {
+                text += value;
+            }
+            text += ")\n";
+        }
+        return ptr;
+    }
+
+    std::string environment(const LambdaExpr& lambda) {
+        std::string fields;
+        for (auto cap : lambda.captures()) {
+            if (cap.owns) {
+                return {};
+            }
+            auto type = cap.by_ref ? "ptr" : ir_type(cap.local->type());
+            if (type.empty()) {
+                return {};
+            }
+            fields += type + ", ";
+        }
+        if (lambda.captures_this()) {
+            if (!owner) {
+                return {};
+            }
+            fields += ir_type(owner->type()) + ", ";
+        }
+        return "{ " + fields + "i8 }";
+    }
+
+    std::string member(const std::string& layout, const std::string& env, unsigned index) {
+        return instruction(
+            std::format("getelementptr {}, ptr {}, i32 0, i32 {}", layout, env, index));
+    }
+
+    std::string closure(const LambdaExpr& lambda) {
+        auto layout = environment(lambda);
+        if (layout.empty()) {
+            return {};
+        }
+        auto env = lambda.captures().empty() && !lambda.captures_this() ? "null" : heap(layout);
+        unsigned i = 0;
+        for (auto cap : lambda.captures()) {
+            if (!locals.contains(cap.local)) {
+                return {};
+            }
+            auto slot = locals.at(cap.local);
+            auto type = ir_type(cap.local->type());
+            auto value = cap.by_ref ? slot : instruction("load " + type + ", ptr " + slot);
+            if (!cap.by_ref && collection(resolve(cap.local->type()))) {
+                share(value);
+            }
+            write_value(cap.by_ref ? "ptr" : type, member(layout, env, i++), value);
+        }
+        if (lambda.captures_this()) {
+            auto type = ir_type(owner->type());
+            auto value = owner->is_class() ? self : instruction("load " + type + ", ptr " + self);
+            write_value(type, member(layout, env, i), value);
+        }
+        auto name = std::format("lambda.{}", jobs.size());
+        jobs.push_back({name, nullptr, &lambda, bindings, owner});
+        return instruction("insertvalue { ptr, ptr } { ptr @" + name + ", ptr null }, ptr " + env +
+                           ", 1");
+    }
+
+    std::string invoke(const InvokeExpr& e) {
+        auto callee = expression(*e.callee());
+        if (callee.empty()) {
+            return {};
+        }
+        auto fn = instruction("extractvalue { ptr, ptr } " + callee + ", 0");
+        auto env = instruction("extractvalue { ptr, ptr } " + callee + ", 1");
+        std::string args = "ptr " + env;
+        for (auto* arg : e.args()) {
+            auto value = expression(*arg);
+            if (value.empty()) {
+                return {};
+            }
+            args += ", " + ir_type(arg->type()) + " " + value;
+        }
+        if (e.type().is_void()) {
+            text += "  call void " + fn + "(" + args + ")\n";
+            return "void";
+        }
+        if (ir_type(e.type()).empty()) {
+            return {};
+        }
+        return instruction("call " + ir_type(e.type()) + " " + fn + "(" + args + ")");
+    }
+
+    std::string specialize(const Function& fn, std::span<const Type> args) {
+        if (args.empty()) {
+            return names.contains(&fn) ? names.at(&fn) : "";
+        }
+        if (args.size() != fn.type_params().size()) {
+            return {};
+        }
+        Bindings types;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            auto actual = resolve(args[i]);
+            if (ir_type(actual).empty()) {
+                return {};
+            }
+            types.emplace_back(fn.type_params()[i], actual);
+        }
+        for (auto& job : jobs) {
+            if (job.fn == &fn && job.types == types) {
+                return job.name;
+            }
+        }
+        auto name = std::format("generic.{}", jobs.size());
+        jobs.push_back({name, &fn, nullptr, types, fn.owner()});
+        return name;
+    }
+
     std::string expression(const Expr& e) {
+        if (e.kind() == ExprKind::ChainValue) {
+            auto slot = address(e);
+            if (slot.empty()) {
+                return {};
+            }
+            auto value = instruction("load " + ir_type(e.type()) + ", ptr " + slot);
+            if (collection(e.type())) {
+                share(value);
+            }
+            return value;
+        }
+        if (e.kind() == ExprKind::Chain) {
+            auto& c = *cast<ChainExpr>(&e);
+            auto base = address(*c.object(), true);
+            auto object = ir_type(c.object()->type());
+            auto type = ir_type(e.type());
+            bool effect = e.type().is_void();
+            if (base.empty() || object.empty() || (!effect && type.empty())) {
+                return {};
+            }
+            auto has = instruction("load i1, ptr " + base);
+            auto id = std::to_string(next++);
+            std::string slot;
+            if (!effect) {
+                slot = scratch(type);
+                write_value(type, slot, "zeroinitializer");
+            }
+            text += std::format("  br i1 {}, label %chain{}, label %donechain{}\n", has, id, id);
+            label("chain" + id);
+            chains[c.id()] =
+                instruction("getelementptr " + object + ", ptr " + base + ", i32 0, i32 1");
+            auto value = expression(*c.inner());
+            chains.erase(c.id());
+            if (value.empty()) {
+                return {};
+            }
+            if (!effect) {
+                write_value(type, slot,
+                            c.inner()->type() == e.type() ? value : wrap(e.type(), value));
+            }
+            jump("donechain" + id);
+            label("donechain" + id);
+            return effect ? "void" : instruction("load " + type + ", ptr " + slot);
+        }
+        if (e.kind() == ExprKind::New) {
+            return instance(*cast<NewExpr>(&e));
+        }
+        if (e.kind() == ExprKind::Lambda) {
+            return closure(*cast<LambdaExpr>(&e));
+        }
+        if (e.kind() == ExprKind::Invoke) {
+            return invoke(*cast<InvokeExpr>(&e));
+        }
+        if (e.kind() == ExprKind::This && e.type().is_class()) {
+            return self;
+        }
+        if (e.kind() == ExprKind::FunctionRef) {
+            auto& fn = cast<FunctionRefExpr>(&e)->function();
+            if (!names.contains(&fn) || fn.owner() || names.at(&fn) == "main") {
+                return {};
+            }
+            return "{ ptr @" + names.at(&fn) + ", ptr null }";
+        }
         if (e.kind() == ExprKind::StringConst) {
             return string_literal(cast<StringConstExpr>(&e)->value());
         }
@@ -1255,22 +1696,24 @@ struct Emitter {
             auto* method = e.kind() == ExprKind::MethodCall ? cast<MethodCallExpr>(&e) : nullptr;
             auto* call = method ? nullptr : cast<CallExpr>(&e);
             const auto& callee = method ? method->method() : call->callee();
-            auto fn = names.find(&callee);
+            auto name = specialize(callee, method ? method->type_args() : call->type_args());
             auto inputs = method ? method->args() : call->args();
             auto order = method ? method->order() : call->order();
-            if (fn == names.end() || inputs.size() != callee.params().size()) {
+            if (name.empty() || inputs.size() != callee.params().size()) {
                 return {};
             }
-            std::string args;
+            std::string args = (!callee.owner() && name != "main") ? "ptr null" : "";
             if (method && !callee.is_static()) {
                 if (!method->object()) {
                     return {};
                 }
-                auto self = address(*method->object(), true);
-                if (self.empty()) {
+                auto receiver = method->object()->type().is_class()
+                                    ? expression(*method->object())
+                                    : address(*method->object(), true);
+                if (receiver.empty()) {
                     return {};
                 }
-                args = "ptr " + self;
+                args = "ptr " + receiver;
             }
             // Evaluate in source order, pass in parameter order.
             std::vector<std::string> values(inputs.size());
@@ -1283,7 +1726,7 @@ struct Emitter {
                 if (value.empty()) {
                     return {};
                 }
-                values[j] = (borrowed ? "ptr" : ir_type(param->type())) + " " + value;
+                values[j] = (borrowed ? "ptr" : ir_type(inputs[j]->type())) + " " + value;
             }
             for (auto& value : values) {
                 if (!args.empty()) {
@@ -1292,26 +1735,26 @@ struct Emitter {
                 args += value;
             }
             if (e.type().is_void()) {
-                text += std::format("  call {} @{}({})\n", fn->second == "main" ? "i32" : "void",
-                                    fn->second, args);
+                text +=
+                    std::format("  call {} @{}({})\n", name == "main" ? "i32" : "void", name, args);
                 return "void";
             }
-            return instruction(std::format("call {} @{}({})", type, fn->second, args));
+            return instruction(std::format("call {} @{}({})", type, name, args));
         }
         if (e.kind() != ExprKind::Binary) {
             return {};
         }
         const auto& op = *cast<BinaryExpr>(&e);
-        if (op.lhs()->type().is_optional() || op.rhs()->type().is_optional()) {
+        if (resolve(op.lhs()->type()).is_optional() || resolve(op.rhs()->type()).is_optional()) {
             return optional_compare(op);
         }
-        if (op.lhs()->type().is_result() ||
-            (op.lhs()->type().is_enum() && !plain(op.lhs()->type()))) {
+        if (resolve(op.lhs()->type()).is_result() ||
+            (resolve(op.lhs()->type()).is_enum() && !plain(resolve(op.lhs()->type())))) {
             return {};
         }
-        if (op.lhs()->type().is_map() || op.lhs()->type().is_set() || op.lhs()->type().is_list() ||
-            op.lhs()->type().is_array() || op.lhs()->type().is_tuple() ||
-            op.lhs()->type().is_struct()) {
+        if (resolve(op.lhs()->type()).is_map() || resolve(op.lhs()->type()).is_set() ||
+            resolve(op.lhs()->type()).is_list() || resolve(op.lhs()->type()).is_array() ||
+            resolve(op.lhs()->type()).is_tuple() || resolve(op.lhs()->type()).is_struct()) {
             return {};
         }
         const auto lhs = expression(*op.lhs());
@@ -1352,8 +1795,8 @@ struct Emitter {
 
     std::string binary_value(const BinaryExpr& op, const std::string& lhs, const std::string& rhs,
                              const std::string& type) {
-        if (op.lhs()->type().is_string()) {
-            if (!op.rhs()->type().is_string()) {
+        if (resolve(op.lhs()->type()).is_string()) {
+            if (!resolve(op.rhs()->type()).is_string()) {
                 return {};
             }
             if (op.op() == BinaryOp::Add) {
@@ -1387,13 +1830,13 @@ struct Emitter {
             auto cmp = instruction("call i32 @kirx_compare(ptr " + lhs + ", ptr " + rhs + ")");
             return instruction("icmp " + predicate + " i32 " + cmp + ", 0");
         }
-        if (op.lhs()->type().is_pointer()) {
-            auto element = ir_type(op.lhs()->type().element());
-            if (element.empty() || !op.rhs()->type().is_integer() ||
+        if (resolve(op.lhs()->type()).is_pointer()) {
+            auto element = ir_type(resolve(op.lhs()->type()).element());
+            if (element.empty() || !resolve(op.rhs()->type()).is_integer() ||
                 (op.op() != BinaryOp::Add && op.op() != BinaryOp::Sub)) {
                 return {};
             }
-            auto offset = offset64(op.rhs()->type(), rhs);
+            auto offset = offset64(resolve(op.rhs()->type()), rhs);
             if (op.op() == BinaryOp::Sub) {
                 offset = instruction("sub i64 0, " + offset);
             }
@@ -1403,9 +1846,9 @@ struct Emitter {
         // No nsw/nuw: release arithmetic wraps.
         const auto binary = [&](std::string_view opcode) {
             return instruction(
-                std::format("{} {} {}, {}", opcode, ir_type(op.lhs()->type()), lhs, rhs));
+                std::format("{} {} {}, {}", opcode, ir_type(resolve(op.lhs()->type())), lhs, rhs));
         };
-        if (op.lhs()->type().is_float()) {
+        if (resolve(op.lhs()->type()).is_float()) {
             switch (op.op()) {
                 case BinaryOp::Add:
                     return binary("fadd");
@@ -1434,23 +1877,24 @@ struct Emitter {
         switch (op.op()) {
             case BinaryOp::Shl:
             case BinaryOp::Shr: {
-                const auto bits = op.lhs()->type().bit_width();
-                const auto width = op.rhs()->type().bit_width();
+                const auto bits = resolve(op.lhs()->type()).bit_width();
+                const auto width = resolve(op.rhs()->type()).bit_width();
                 auto amount = rhs;
                 if (width != bits) {
                     amount =
                         instruction(std::format("{} {} {} to {}", width > bits ? "trunc" : "zext",
-                                                ir_type(op.rhs()->type()), rhs, type));
+                                                ir_type(resolve(op.rhs()->type())), rhs, type));
                 }
                 amount = instruction(std::format("and {} {}, {}", type, amount, bits - 1));
-                const auto opcode = op.op() == BinaryOp::Shl               ? "shl"
-                                    : op.lhs()->type().is_signed_integer() ? "ashr"
-                                                                           : "lshr";
+                const auto opcode = op.op() == BinaryOp::Shl                        ? "shl"
+                                    : resolve(op.lhs()->type()).is_signed_integer() ? "ashr"
+                                                                                    : "lshr";
                 return instruction(std::format("{} {} {}, {}", opcode, type, lhs, amount));
             }
             case BinaryOp::Div:
             case BinaryOp::Rem:
-                return divide(op.span(), op.lhs()->type(), lhs, rhs, op.op() == BinaryOp::Rem);
+                return divide(op.span(), resolve(op.lhs()->type()), lhs, rhs,
+                              op.op() == BinaryOp::Rem);
             case BinaryOp::Add:
                 return binary("add");
             case BinaryOp::Sub:
@@ -1468,13 +1912,17 @@ struct Emitter {
             case BinaryOp::Ne:
                 return binary("icmp ne");
             case BinaryOp::Lt:
-                return binary(op.lhs()->type().is_signed_integer() ? "icmp slt" : "icmp ult");
+                return binary(resolve(op.lhs()->type()).is_signed_integer() ? "icmp slt"
+                                                                            : "icmp ult");
             case BinaryOp::Le:
-                return binary(op.lhs()->type().is_signed_integer() ? "icmp sle" : "icmp ule");
+                return binary(resolve(op.lhs()->type()).is_signed_integer() ? "icmp sle"
+                                                                            : "icmp ule");
             case BinaryOp::Gt:
-                return binary(op.lhs()->type().is_signed_integer() ? "icmp sgt" : "icmp ugt");
+                return binary(resolve(op.lhs()->type()).is_signed_integer() ? "icmp sgt"
+                                                                            : "icmp ugt");
             case BinaryOp::Ge:
-                return binary(op.lhs()->type().is_signed_integer() ? "icmp sge" : "icmp uge");
+                return binary(resolve(op.lhs()->type()).is_signed_integer() ? "icmp sge"
+                                                                            : "icmp uge");
             default:
                 return {};
         }
@@ -1528,6 +1976,9 @@ struct Emitter {
                             return false;
                         }
                         store(let.local(), value);
+                    } else if (resolve(let.local().type()).is_optional()) {
+                        // Flattened optional chains only assign the result on the present path.
+                        store(let.local(), "zeroinitializer");
                     }
                     break;
                 }
@@ -1657,29 +2108,39 @@ struct Emitter {
         return true;
     }
 
-    bool function(const Function& fn) {
-        if (!fn.body() || (!fn.return_type().is_void() && ir_type(fn.return_type()).empty()) ||
-            !fn.type_params().empty()) {
+    bool function(Job job) {
+        bindings = job.types;
+        owner = job.owner;
+        auto* lambda = job.lambda;
+        auto* fn = job.fn;
+        auto params = lambda ? lambda->params() : fn->params();
+        auto resultType = lambda ? lambda->type().return_type() : fn->return_type();
+        auto* body = lambda ? lambda->body() : fn->body();
+        if (!body || (!resultType.is_void() && ir_type(resultType).empty())) {
             return false;
         }
         locals.clear();
         allocations.clear();
         terminated = false;
-        const bool main = names.at(&fn) == "main";
+        const bool main = job.name == "main";
         void_return = main ? "  ret i32 0\n" : "  ret void\n";
-        const auto result =
-            fn.return_type().is_void() ? (main ? "i32" : "void") : ir_type(fn.return_type());
-        text += "define " + result + " @" + names.at(&fn) + "(";
-        bool receiver = fn.owner() && !fn.is_static();
-        indirect_strings = receiver && ir_type(fn.owner()->type()).contains("ptr");
+        const auto result = resultType.is_void() ? (main ? "i32" : "void") : ir_type(resultType);
+        text += "define " + result + " @" + job.name + "(";
+        bool receiver = fn && owner && !fn->is_static();
+        bool hidden = lambda || (!owner && !main);
+        self = receiver ? "%self" : "";
+        if (hidden) {
+            text += "ptr %env";
+        }
+        indirect_strings = lambda || (receiver && ir_type(owner->type()).contains("ptr"));
         if (receiver) {
             text += "ptr %self";
         }
-        for (const auto* param : fn.params()) {
+        for (const auto* param : params) {
             if (ir_type(param->type()).empty()) {
                 return false;
             }
-            if (receiver || !locals.empty()) {
+            if (hidden || receiver || !locals.empty()) {
                 text += ", ";
             }
             const auto id = std::format("%p{}", locals.size());
@@ -1694,13 +2155,27 @@ struct Emitter {
         text += ") {\n";
         const auto entry = text.size();
         std::size_t index = 0;
-        for (const auto* param : fn.params()) {
+        for (const auto* param : params) {
             if (!param->is_ref() && !param->is_const_ref()) {
                 store(*param, std::format("%p{}", index));
             }
             ++index;
         }
-        if (!block(*fn.body()) || (!terminated && !fn.return_type().is_void())) {
+        if (lambda) {
+            auto layout = environment(*lambda);
+            unsigned i = 0;
+            for (auto cap : lambda->captures()) {
+                auto ptr = member(layout, "%env", i++);
+                locals.emplace(cap.local, cap.by_ref ? instruction("load ptr, ptr " + ptr) : ptr);
+            }
+            if (lambda->captures_this()) {
+                self = member(layout, "%env", i);
+                if (owner->is_class()) {
+                    self = instruction("load ptr, ptr " + self);
+                }
+            }
+        }
+        if (!block(*body) || (!terminated && !resultType.is_void())) {
             return false;
         }
         if (!terminated) {
@@ -1723,8 +2198,10 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
     }
     std::vector<const Function*> functions;
     for (auto* record : module.structs()) {
-        if (record->is_class() || record->is_interface() || record->is_generic() ||
-            record->is_extern()) {
+        if (record->base() || !record->interfaces().empty()) {
+            return std::nullopt;
+        }
+        if (record->is_interface() || record->is_generic() || record->is_extern()) {
             continue;
         }
         out.records.emplace(record->type().as_struct(), record);
@@ -1759,12 +2236,23 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
         functions.push_back(fn);
     }
     for (const auto* fn : functions) {
+        if (!fn->type_params().empty()) {
+            continue;
+        }
         out.names.emplace(fn, !fn->owner() && fn->module() == 0 && fn->name() == "main"
                                   ? "main"
                                   : std::format("kirx.{}", out.names.size()));
     }
     for (const auto* fn : functions) {
-        if (!out.function(*fn)) {
+        if (!fn->type_params().empty()) {
+            continue;
+        }
+        if (!out.function({out.names.at(fn), fn, nullptr, {}, fn->owner()})) {
+            return std::nullopt;
+        }
+    }
+    for (std::size_t i = 0; i < out.jobs.size(); ++i) {
+        if (!out.function(out.jobs[i])) {
             return std::nullopt;
         }
     }

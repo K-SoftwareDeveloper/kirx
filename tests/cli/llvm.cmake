@@ -24,7 +24,7 @@ execute_process(COMMAND "${WORK}/test.exe" RESULT_VARIABLE result)
 if(NOT result STREQUAL "42")
     message(FATAL_ERROR "LLVM program returned ${result}")
 endif()
-file(WRITE "${WORK}/unsupported.kirx" "class Item { public int n = 1; } void main() { Item x = Item(); println(x.n); }")
+file(WRITE "${WORK}/unsupported.kirx" "class Item { public int n = 1; public ~Item() { println(n); } } void main() { Item x = Item(); println(x.n); }")
 execute_process(COMMAND "${KIRX}" emit-llvm unsupported.kirx WORKING_DIRECTORY "${WORK}"
     RESULT_VARIABLE result OUTPUT_VARIABLE ir)
 if(result EQUAL 0 OR NOT ir STREQUAL "")
@@ -72,7 +72,8 @@ find_program(CLANGXX_DRIVER clang++)
 if(CLANG_DRIVER AND CLANGXX_DRIVER)
     foreach(sample integers floats fizzbuzz function_features ref_params aggregate_values structs arrays array_defer
                    strings string_interpolation text_lifetime defer params unique_struct lists list_snapshot range_for tuples chars set_snapshot maps map_snapshot
-                   optionals enums enum_payload match result unwrap unused_result vector2d word_count variant_paths)
+                   optionals enums enum_payload match result unwrap unused_result vector2d word_count variant_paths
+                   lambda lambda_ref lambda_capture match_in_expr implicit_field_assignment list_methods parallel_image callable_paths)
         set(source "${CMAKE_CURRENT_LIST_DIR}/../cases/${sample}.kirx")
         execute_process(COMMAND "${KIRX}" run "${source}" --release
             OUTPUT_VARIABLE reference COMMAND_ERROR_IS_FATAL ANY)

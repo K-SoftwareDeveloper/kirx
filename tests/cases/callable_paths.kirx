@@ -1,0 +1,26 @@
+class Counter {
+    public int n = 1;
+    public Counter(int start) { n += start; }
+    public void add(int delta) { n += delta; }
+}
+
+T carry<T>(T value) => value;
+
+void main() {
+    Counter a = Counter(4);
+    auto b = a;
+    b.add(carry(2));
+    println(a.n); // expect: 7
+    println(carry("generic")); // expect: generic
+
+    List<int> xs = [];
+    for (auto i in 0..1024) { xs.push(i); }
+    auto ys = xs.par_map((int x) => x * 2).par_filter((int x) => x % 4 == 0);
+    println("{ys.len} {ys[1]} {ys[511]}"); // expect: 512 4 2044
+    int calls = 0;
+    println(ys.any([ref calls](x) { calls += 1; return x == 4; })); // expect: true
+    println(calls); // expect: 2
+    List<int>? none = null;
+    none?.for_each([ref calls](x) { calls += 1; });
+    println(calls); // expect: 2
+}
