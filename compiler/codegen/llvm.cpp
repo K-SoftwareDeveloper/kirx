@@ -23,6 +23,9 @@ struct Emitter {
     std::string globals;
     std::set<std::string> declarations;
     bool runtime = false;
+    bool files = false;
+    bool json = false;
+    bool process = false;
     std::string void_return;
 
     std::unordered_map<const sema::Struct*, const Struct*> records;
@@ -61,6 +64,9 @@ struct Emitter {
 
     std::string ir_type(Type type, bool layout = false) {
         type = resolve(type);
+        if (type.kind() == TypeKind::Json) {
+            return "ptr";
+        }
         if (type.is_function()) {
             return "{ ptr, ptr }";
         }
@@ -1279,6 +1285,15 @@ struct Emitter {
         }
         auto hasA = left.is_optional() ? extract(left, a, 0) : "true";
         auto hasB = right.is_optional() ? extract(right, b, 0) : "true";
+        // A null check needs only the presence bit, even for non-comparable payloads.
+        auto none = [](const Expr* e) {
+            return e->kind() == ExprKind::BuiltinCall &&
+                   cast<BuiltinCallExpr>(e)->builtin() == Builtin::OptionalNone;
+        };
+        if (none(op.lhs()) || none(op.rhs())) {
+            auto has = none(op.lhs()) ? hasB : hasA;
+            return op.op() == BinaryOp::Eq ? instruction("xor i1 " + has + ", true") : has;
+        }
         if (left.is_optional()) {
             a = extract(left, a, 1);
         }
@@ -1527,12 +1542,18 @@ struct Emitter {
     std::string native_call(const BuiltinCallExpr& call) {
         auto name = call.native();
         bool math = name.starts_with("math_");
-        if (!math && !name.starts_with("str_") && !name.starts_with("char_") &&
-            name != "bytes_utf8") {
+        bool file = name.starts_with("io_") || name.starts_with("fs_") || name.starts_with("time_");
+        bool document = name.starts_with("json_");
+        bool child = name == "process_run";
+        files |= file;
+        json |= document;
+        process |= child;
+        if (!file && !document && !child && !math && !name.starts_with("str_") &&
+            !name.starts_with("char_") && name != "bytes_utf8") {
             return {};
         }
         auto t = call.type();
-        auto type = ir_type(t);
+        auto type = t.is_void() ? "void" : ir_type(t);
         if (type.empty()) {
             return {};
         }
@@ -1555,18 +1576,34 @@ struct Emitter {
             if (value.empty()) {
                 return {};
             }
-            add(ir_type(arg->type()), value);
+            if (child && arg->type().is_optional()) {
+                add("i32", instruction("zext i1 " + extract(arg->type(), value, 0) + " to i32"));
+                add("ptr", extract(arg->type(), value, 1));
+            } else if (arg->type().is_bool()) {
+                add("i32", instruction("zext i1 " + value + " to i32"));
+            } else {
+                add(ir_type(arg->type()), value);
+            }
         }
         // C ABI returns presence separately so no aggregate crosses the ABI.
         std::string slot;
-        if (t.is_optional()) {
+        if (t.is_optional() || t.is_result()) {
             slot = scratch(type);
             write_value(type, slot, "zeroinitializer");
             add("ptr", member(type, slot, 1));
         }
-        auto result = t.is_optional() || t.is_bool() ? "i32" : type;
+        auto result = t.is_result() || t.is_optional() || t.is_bool() ? "i32" : type;
         declarations.insert("declare " + result + " " + symbol + "(" + signature + ")\n");
-        auto value = instruction("call " + result + " " + symbol + "(" + values + ")");
+        auto invoke = "call " + result + " " + symbol + "(" + values + ")";
+        if (t.is_void()) {
+            text += "  " + invoke + "\n";
+            return "void";
+        }
+        auto value = instruction(invoke);
+        if (t.is_result()) {
+            write_value("i32", slot, value);
+            return instruction("load " + type + ", ptr " + slot);
+        }
         if (!t.is_optional() && !t.is_bool()) {
             return value;
         }
@@ -2487,6 +2524,6 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
     }
     ir += out.globals;
     ir += out.text;
-    return LlvmProgram{std::move(ir), out.runtime};
+    return LlvmProgram{std::move(ir), out.runtime, out.files, out.json, out.process};
 }
 } // namespace kirx::codegen

@@ -262,4 +262,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
             -P ${CMAKE_CURRENT_SOURCE_DIR}/llvm.cmake
     )
     set_tests_properties(cli/llvm PROPERTIES LABELS cli TIMEOUT 900)
+    add_test(NAME cli/llvm-files
+        COMMAND ${CMAKE_COMMAND}
+            -DKIRX=$<TARGET_FILE:kirx>
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/llvm-files-work
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/llvm_files.cmake
+    )
+    set_tests_properties(cli/llvm-files PROPERTIES LABELS cli TIMEOUT 300)
 endif()

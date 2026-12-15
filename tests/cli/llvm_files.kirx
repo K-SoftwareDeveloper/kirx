@@ -1,0 +1,39 @@
+import std.io;
+import std.fs;
+import std.json;
+import std.process;
+
+void main() {
+    string path = fs.join("data", "設定.json").unwrap();
+    println(fs.create_directories("data").unwrap());
+    println(fs.create_directories("data").unwrap());
+    println(fs.parent(path).unwrap());
+    println(fs.filename(path).unwrap());
+    println(fs.kind(path).unwrap());
+    auto values = json.array([json.null_value(), json.integer(-3), json.boolean(false),
+        json.text("描画").unwrap(), json.unsigned_integer(2u64), json.number(2.5).unwrap()]).unwrap();
+    auto doc = json.set(json.object(), "values", values).unwrap();
+    io.write_file(path, json.stringify(doc)).unwrap();
+    println(fs.kind(path).unwrap());
+    println(fs.list_dir("data").unwrap()[0]);
+    println(fs.list_dir(path).is_err());
+    auto parsed = json.parse(io.read_file(path).unwrap()).unwrap();
+    println(json.keys(parsed).unwrap()[0]);
+    println(json.get(parsed, "missing") == null);
+    auto items = json.as_array(json.get(parsed, "values").unwrap()).unwrap();
+    println(json.kind(items[0]));
+    println(json.as_i64(items[1]).unwrap());
+    println(json.as_bool(items[2]).unwrap());
+    println(json.as_string(items[3]).unwrap());
+    println(json.as_u64(items[4]).unwrap());
+    println(json.as_f64(items[5]).unwrap());
+    println(json.parse("[1,]").is_err());
+    println(json.get(json.set(doc, "empty", json.null_value()).unwrap(), "empty") != null);
+    println(process.run("./missing-program", [], null).is_err());
+    auto child = process.run("./child.exe", [], "child-dir").unwrap();
+    println(child.0);
+    println(child.1.utf8().unwrap());
+    println(child.2.utf8().unwrap().trim());
+    println(io.read_line() ?? "eof");
+    println(io.read_line() ?? "eof");
+}
