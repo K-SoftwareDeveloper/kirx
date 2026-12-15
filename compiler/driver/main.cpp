@@ -430,7 +430,34 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
             return kFailure;
         }
         const auto& include = toolchain->runtime_include;
-        command.front() = "clang++";
+        if (ir->files || ir->json || ir->process) {
+            // Clang handles IR. Use the configured C++23 toolchain for std::expected.
+            auto object = (temp->path() / "program.o").string();
+            command.back() = object;
+            command.push_back("-c");
+            auto compiled = kirx::driver::run_command(command, kirx::driver::compiler_env());
+            if (!compiled || compiled->status != 0) {
+                std::println(stderr, "LLVM object generation failed: {}",
+                             compiled ? compiled->output : compiled.error());
+                return kFailure;
+            }
+            command = toolchain->cxx;
+            command.insert(command.end(), {"-O2", object, "-o", binary.string()});
+            if (ir->files) {
+                command.emplace_back("-DKIRX_LLVM_FILES");
+            }
+            if (ir->json) {
+                command.emplace_back("-DKIRX_LLVM_JSON");
+            }
+            if (ir->process) {
+                command.emplace_back("-DKIRX_LLVM_PROCESS");
+            }
+        } else {
+            command.front() = "clang++";
+        }
+        if (kirx::i18n::language() == kirx::i18n::Language::Japanese) {
+            command.emplace_back("-DKIRX_LANG_JA");
+        }
         command.insert(command.end(), {"-std=c++23", "-I" + include.string(),
                                        (include.parent_path() / "llvm_support.cpp").string()});
     }

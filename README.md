@@ -182,6 +182,18 @@ kirx build input.kirx --release --llvm -o program
 kirx run input.kirx --release --llvm
 ```
 
+`std.io`、`std.fs`、`std.time`、`std.json`、`std.process` を使う場合は、`kirx build` または `kirx run` に `--release --llvm` を指定してください。
+Clang で LLVM IR をオブジェクトファイルに変換し、通常のビルドと同じ C++23 コンパイラ（`CXX` で指定可能）でランタイムをコンパイルしてリンクします。
+手動でリンクする場合は、`runtime/llvm_support.cpp` のコンパイル時に使う機能に応じて次の定義を追加します。
+
+| モジュール | コンパイルオプション |
+| --- | --- |
+| `std.io`、`std.fs`、`std.time` | `-DKIRX_LLVM_FILES` |
+| `std.json` | `-DKIRX_LLVM_JSON` |
+| `std.process` | `-DKIRX_LLVM_PROCESS` |
+
+JSON の値を保持する領域はプログラム終了まで解放されません。大量のデータを繰り返し処理する場合はメモリ使用量に注意してください。
+
 KIR から直接 LLVM IR を生成します。関数の値引数と戻り値は 8〜64 ビットの符号付き・符号なし整数、f32、f64、bool に対応し、
 void 関数も扱えます。これらの型を組み合わせたタプルとstruct は値として渡せます。
 フィールドの読み書き、メソッド、演算子オーバーロード、名前付き引数、`ref` と `const ref` に対応します。

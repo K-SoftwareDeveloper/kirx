@@ -16,6 +16,9 @@ namespace kirx::codegen {
 struct LlvmProgram {
     std::string ir;
     bool runtime = false;
+    bool files = false;
+    bool json = false;
+    bool process = false;
 };
 
 std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
