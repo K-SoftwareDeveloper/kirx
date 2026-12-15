@@ -26,6 +26,7 @@ struct Emitter {
     bool files = false;
     bool json = false;
     bool process = false;
+    bool threads = false;
     std::string void_return;
 
     std::unordered_map<const sema::Struct*, const Struct*> records;
@@ -64,6 +65,10 @@ struct Emitter {
 
     std::string ir_type(Type type, bool layout = false) {
         type = resolve(type);
+        if (type.is_sync() || type.kind() == TypeKind::ThreadHandle ||
+            type.kind() == TypeKind::ThreadScope) {
+            return "ptr";
+        }
         if (type.kind() == TypeKind::Json) {
             return "ptr";
         }
@@ -1539,10 +1544,191 @@ struct Emitter {
         return name;
     }
 
+    std::string atomic_call(const BuiltinCallExpr& call, const std::vector<std::string>& args) {
+        auto op = call.builtin();
+        auto item =
+            resolve((op == Builtin::AtomicNew ? call.type() : call.args()[0]->type()).element());
+        auto type = item.is_bool() ? "i8" : ir_type(item);
+        if (type.empty()) {
+            return {};
+        }
+        auto operand = [&](std::size_t i) {
+            return type + " " +
+                   (item.is_bool() ? instruction("zext i1 " + args[i] + " to i8") : args[i]);
+        };
+        auto address = op == Builtin::AtomicNew ? heap(type) : args[0];
+        if (op == Builtin::AtomicNew || op == Builtin::AtomicStore) {
+            auto value = operand(args.size() - 1);
+            text += "  store atomic " + value + ", ptr " + address + " seq_cst, align 8\n";
+            return op == Builtin::AtomicNew ? address : "void";
+        }
+        if (op == Builtin::AtomicCompareExchange) {
+            auto expected = operand(1);
+            auto desired = operand(2);
+            auto pair = instruction("cmpxchg ptr " + address + ", " + expected + ", " + desired +
+                                    " seq_cst seq_cst");
+            return instruction("extractvalue { " + type + ", i1 } " + pair + ", 1");
+        }
+        std::string value;
+        if (op == Builtin::AtomicLoad) {
+            value = instruction("load atomic " + type + ", ptr " + address + " seq_cst, align 8");
+        } else {
+            std::string operation = op == Builtin::AtomicExchange   ? "xchg"
+                                    : op == Builtin::AtomicFetchAdd ? "add"
+                                                                    : "sub";
+            value = instruction("atomicrmw " + operation + " ptr " + address + ", " + operand(1) +
+                                " seq_cst");
+        }
+        return item.is_bool() ? instruction("trunc i8 " + value + " to i1") : value;
+    }
+
+    // Transform adapters keep aggregate values inside IR. Only pointers cross the C ABI.
+    std::string task_adapter(Type callback) {
+        auto params = callback.params();
+        auto result = callback.return_type();
+        auto ret = result.is_void() ? "void" : ir_type(result);
+        if (ret.empty() || params.size() > 1) {
+            return {};
+        }
+        auto name = std::format("@task{}", next++);
+        std::string body =
+            "define internal void " + name + "(ptr %fn, ptr %env, ptr %in, ptr %out) {\n";
+        std::string args = "ptr %env";
+        if (!params.empty()) {
+            auto type = ir_type(params[0]);
+            if (type.empty()) {
+                return {};
+            }
+            body += "  %x = load " + type + ", ptr %in\n";
+            if (collection(params[0])) {
+                declarations.insert("declare void @kirx_list_share(ptr)\n");
+                body += "  call void @kirx_list_share(ptr %x)\n";
+            }
+            args += ", " + type + " %x";
+        }
+        body += std::string(result.is_void() ? "  " : "  %r = ") + "call " + ret + " %fn(" + args +
+                ")\n";
+        if (!result.is_void()) {
+            body += "  store " + ret + " %r, ptr %out\n";
+        }
+        globals += body + "  ret void\n}\n";
+        return name;
+    }
+
+    std::string concurrency(const BuiltinCallExpr& call) {
+        runtime = true;
+        auto op = call.builtin();
+        std::vector<std::string> args;
+        for (auto* arg : call.args()) {
+            auto value = expression(*arg);
+            if (value.empty()) {
+                return {};
+            }
+            args.push_back(value);
+        }
+        if (op >= Builtin::AtomicNew && op <= Builtin::AtomicCompareExchange) {
+            return atomic_call(call, args);
+        }
+        threads = true;
+        auto invoke = [&](std::string ret, std::string name, std::string signature,
+                          std::string operands) {
+            declarations.insert("declare " + ret + " @kirx_" + name + "(" + signature + ")\n");
+            auto code = "call " + ret + " @kirx_" + name + "(" + operands + ")";
+            if (ret != "void") {
+                return instruction(code);
+            }
+            text += "  " + code + "\n";
+            return std::string("void");
+        };
+        if (op == Builtin::ChannelNew) {
+            return invoke("ptr", "channel_new", "", "");
+        }
+        auto receiver = "ptr " + args[0];
+        if (op == Builtin::ChannelClose) {
+            return invoke("void", "channel_close", "ptr", receiver);
+        }
+        if (op == Builtin::HandleReady) {
+            return instruction("icmp ne i32 " + invoke("i32", "ready", "ptr", receiver) + ", 0");
+        }
+        auto result = call.type();
+        auto type = result.is_void() ? "void" : ir_type(result);
+        if (type.empty()) {
+            return {};
+        }
+        if (op == Builtin::ThreadScope || op == Builtin::ScopeSpawn || op == Builtin::ScopeAsync ||
+            op == Builtin::HandleThen || op == Builtin::MutexUpdate) {
+            auto fn = instruction("extractvalue { ptr, ptr } " + args.back() + ", 0");
+            auto env = instruction("extractvalue { ptr, ptr } " + args.back() + ", 1");
+            if (op == Builtin::ThreadScope) {
+                auto scope = invoke("ptr", "scope_begin", "", "");
+                auto code = "call " + type + " " + fn + "(ptr " + env + ", ptr " + scope + ")";
+                std::string value = "void";
+                if (result.is_void()) {
+                    text += "  " + code + "\n";
+                } else {
+                    value = instruction(code);
+                }
+                invoke("void", "scope_end", "ptr", "ptr " + scope);
+                return value;
+            }
+            auto callback = call.args().back()->type();
+            auto adapter = task_adapter(callback);
+            if (adapter.empty()) {
+                return {};
+            }
+            auto bytes =
+                callback.return_type().is_void() ? "i64 0" : size_of(callback.return_type());
+            return invoke(op == Builtin::MutexUpdate ? "void" : "ptr",
+                          op == Builtin::MutexUpdate  ? "mutex_update"
+                          : op == Builtin::HandleThen ? "then"
+                                                      : "spawn",
+                          "ptr, ptr, ptr, ptr, i64",
+                          receiver + ", ptr " + adapter + ", ptr " + fn + ", ptr " + env + ", " +
+                              bytes);
+        }
+        if (op == Builtin::MutexNew || op == Builtin::MutexSet || op == Builtin::ChannelSend) {
+            auto item = call.args().back()->type();
+            auto ty = ir_type(item);
+            if (ty.empty()) {
+                return {};
+            }
+            auto slot = scratch(ty);
+            write_value(ty, slot, args.back());
+            auto data = "ptr " + slot + ", " + size_of(item);
+            if (op == Builtin::MutexNew) {
+                return invoke("ptr", "mutex_new", "ptr, i64", data);
+            }
+            return invoke("void", op == Builtin::MutexSet ? "mutex_set" : "channel_send",
+                          "ptr, ptr, i64", receiver + ", " + data);
+        }
+        auto slot = result.is_void() ? "null" : scratch(type);
+        if (op == Builtin::ChannelReceive) {
+            write_value(type, slot, "zeroinitializer");
+            auto present = invoke("i32", "channel_receive", "ptr, ptr, i64",
+                                  receiver + ", ptr " + member(type, slot, 1) + ", " +
+                                      size_of(result.element()));
+            write_value("i1", slot, instruction("icmp ne i32 " + present + ", 0"));
+        } else {
+            invoke("void", op == Builtin::MutexGet ? "mutex_get" : "join", "ptr, ptr, i64",
+                   receiver + ", ptr " + slot + ", " +
+                       (result.is_void() ? "i64 0" : size_of(result)));
+        }
+        if (result.is_void()) {
+            return "void";
+        }
+        auto value = instruction("load " + type + ", ptr " + slot);
+        if (collection(result)) {
+            share(value);
+        }
+        return value;
+    }
+
     std::string native_call(const BuiltinCallExpr& call) {
         auto name = call.native();
         bool math = name.starts_with("math_");
-        bool file = name.starts_with("io_") || name.starts_with("fs_") || name.starts_with("time_");
+        bool test = name.starts_with("test_");
+        bool file =
+            test || name.starts_with("io_") || name.starts_with("fs_") || name.starts_with("time_");
         bool document = name.starts_with("json_");
         bool child = name == "process_run";
         files |= file;
@@ -1584,6 +1770,14 @@ struct Emitter {
             } else {
                 add(ir_type(arg->type()), value);
             }
+        }
+        if (test) {
+            if (call.args().size() == 2) {
+                auto item = call.args().front()->type();
+                symbol += item.is_char() ? "_char" : item.is_bool() ? "_bool" : "_" + ir_type(item);
+            }
+            signature += ", ptr, i32";
+            values += ", " + location(call.span());
         }
         // C ABI returns presence separately so no aggregate crosses the ABI.
         std::string slot;
@@ -1693,6 +1887,9 @@ struct Emitter {
         }
         if (e.kind() == ExprKind::BuiltinCall) {
             auto& call = *cast<BuiltinCallExpr>(&e);
+            if (call.builtin() >= Builtin::MutexNew && call.builtin() <= Builtin::HandleReady) {
+                return concurrency(call);
+            }
             if (call.builtin() == Builtin::Native) {
                 return native_call(call);
             }
@@ -2524,6 +2721,6 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
     }
     ir += out.globals;
     ir += out.text;
-    return LlvmProgram{std::move(ir), out.runtime, out.files, out.json, out.process};
+    return LlvmProgram{std::move(ir), out.runtime, out.files, out.json, out.process, out.threads};
 }
 } // namespace kirx::codegen

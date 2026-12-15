@@ -182,20 +182,28 @@ kirx build input.kirx --release --llvm -o program
 kirx run input.kirx --release --llvm
 ```
 
-`std.io`、`std.fs`、`std.time`、`std.json`、`std.process` を使う場合は、`kirx build` または `kirx run` に `--release --llvm` を指定してください。
+`std.io`、`std.fs`、`std.time`、`std.json`、`std.process`、`std.thread`、`std.test` を使う場合は、`kirx build` または `kirx run` に `--release --llvm` を指定してください。
 Clang で LLVM IR をオブジェクトファイルに変換し、通常のビルドと同じ C++23 コンパイラ（`CXX` で指定可能）でランタイムをコンパイルしてリンクします。
 手動でリンクする場合は、`runtime/llvm_support.cpp` のコンパイル時に使う機能に応じて次の定義を追加します。
 
 | モジュール | コンパイルオプション |
 | --- | --- |
-| `std.io`、`std.fs`、`std.time` | `-DKIRX_LLVM_FILES` |
+| `std.io`、`std.fs`、`std.time`、`std.test` | `-DKIRX_LLVM_FILES` |
 | `std.json` | `-DKIRX_LLVM_JSON` |
 | `std.process` | `-DKIRX_LLVM_PROCESS` |
+| `std.thread` | `-DKIRX_LLVM_THREADS` |
+
+`thread.scope` は終了時に未完了のスレッドを待ちます。`spawn` と `join`、`async` と `await`、`ready()`、`then()` を使えます。
+LLVM 版では各タスクを専用スレッドで実行し、`await` は結果が出るまで呼び出し元のスレッドを止めます。
+C++ 版のコルーチンと比べ、多数のタスクを同時に待つ場合に必要なスレッド数が増えます。
+`Mutex` と `Channel` はランタイムの同期機能を使い、`Atomic` は LLVM の逐次一貫性を持つアトミック命令に変換します。
+同期オブジェクトとスレッドのハンドル用の領域はプログラム終了まで保持します。
+`std.test` のアサーションは失敗時に KIRX のソース位置を表示します。
 
 JSON の値を保持する領域はプログラム終了まで解放されません。大量のデータを繰り返し処理する場合はメモリ使用量に注意してください。
 
 KIR から直接 LLVM IR を生成します。関数の値引数と戻り値は 8〜64 ビットの符号付き・符号なし整数、f32、f64、bool に対応し、
-void 関数も扱えます。これらの型を組み合わせたタプルとstruct は値として渡せます。
+void 関数も扱えます。これらの型を組み合わせたタプルと struct は値として渡せます。
 フィールドの読み書き、メソッド、演算子オーバーロード、名前付き引数、`ref` と `const ref` に対応します。
 class は、フィールドの初期化、コンストラクタ、メソッドに対応し、代入すると同じインスタンスを参照します。
 非ジェネリックな型では、単一継承、`super`、`virtual` と `override`、複数の interface の実装に対応します。
@@ -228,5 +236,5 @@ string は変数、引数、戻り値、フィールドとして使えます。�
 単一ファイルの Release ビルドで `--llvm` を指定すると PATH 上の clang を呼び出します。
 文字列やリストの処理、配列の境界チェック、ゼロ除算の診断、浮動小数点の表示が必要な場合、clang++ で同梱の
 `runtime/llvm_support.cpp` もリンクします。上の手動リンク例はリポジトリのルートから実行します。
-デストラクタ、ジェネリック型の継承・interface 実装・静的フィールド、非同期処理などに未対応のため、実験的な機能です。
+デストラクタ、ジェネリック型の継承・interface 実装・静的フィールド、コルーチンによる中断と再開などに未対応のため、実験的な機能です。
 通常の build と run は引き続き C++ バックエンドを使います。

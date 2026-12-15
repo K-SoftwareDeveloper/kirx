@@ -267,14 +267,19 @@ void append_value(std::string& out, const T& value) {
 }
 
 template <typename T>
-[[noreturn]] void compare_failed(std::string_view what, const T& left, const T& right,
-                                 const std::source_location& loc) {
+std::string comparison_message(std::string_view what, const T& left, const T& right) {
     std::string message{what};
     message += KIRX_MSG("\n  左: ", "\n  left: ");
     append_value(message, left);
     message += KIRX_MSG("\n  右: ", "\n  right: ");
     append_value(message, right);
-    panic(message, loc);
+    return message;
+}
+
+template <typename T>
+[[noreturn]] void compare_failed(std::string_view what, const T& left, const T& right,
+                                 const std::source_location& loc) {
+    panic(comparison_message(what, left, right), loc);
 }
 
 } // namespace stdlib_detail

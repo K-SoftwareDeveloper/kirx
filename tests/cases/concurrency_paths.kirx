@@ -1,0 +1,31 @@
+import std.thread;
+import std.test;
+
+void main() {
+    Atomic<u8> counter = Atomic<u8>(255);
+    println(counter.fetch_add(1)); // expect: 255
+    println(counter.load()); // expect: 0
+    Atomic<bool> flag = Atomic(false);
+    test.assert(flag.compare_exchange(false, true));
+    test.assert_eq(flag.exchange(false), true);
+    test.assert_ne(flag.load(), true);
+    Channel<List<int>> queue = Channel<List<int>>();
+    List<int> values = [1, 2];
+    queue.send(values);
+    values.push(3);
+    queue.close();
+    test.assert_eq(queue.receive().unwrap().len, 2);
+    test.assert(queue.receive() == null);
+
+    Mutex<string> label = Mutex("hello");
+    thread.scope((s) {
+        auto word = s.spawn(() => "KIRX").then((x) => x + "!");
+        auto result = word.join();
+        label.update((x) => x + " " + result);
+    });
+    test.assert_eq(label.get(), "hello KIRX!");
+    test.assert_ne(1i64, 2i64);
+    test.assert_eq(1.25, 1.25);
+    test.assert_ne('a', 'b');
+    println(label.get()); // expect: hello KIRX!
+}
