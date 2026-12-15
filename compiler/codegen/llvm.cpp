@@ -27,6 +27,7 @@ struct Emitter {
 
     std::unordered_map<const sema::Struct*, const Struct*> records;
 
+    std::vector<const Struct*> concrete;
     std::set<const sema::Enum*> simple;
 
     bool plain(Type t) const { return t.is_enum() && simple.contains(t.as_enum()); }
@@ -132,6 +133,13 @@ struct Emitter {
                     return {};
                 }
                 expanding.push_back(type);
+                if (auto* base = it->second->base()) {
+                    fields = ir_type(base->type(), true);
+                    if (fields.empty()) {
+                        expanding.pop_back();
+                        return {};
+                    }
+                }
                 for (auto* field : it->second->fields()) {
                     if (!append(specialization_types.member_type(field->type(), type))) {
                         expanding.pop_back();
@@ -359,6 +367,9 @@ struct Emitter {
         const auto to = e.type();
         const auto src = ir_type(from);
         const auto dst = ir_type(to);
+        if (from.is_class() && to.is_class() && src == "ptr" && dst == "ptr") {
+            return expression(*e.operand());
+        }
         if (from.is_char() && to.is_integer()) {
             auto value = expression(*e.operand());
             if (value.empty() || dst == "i32") {
@@ -1004,7 +1015,15 @@ struct Emitter {
             auto index = field ? field->field().index() : cast<TupleFieldExpr>(&e)->index();
             auto base =
                 object->type().is_class() ? expression(*object) : address(*object, temporary);
-            auto type = ir_type(object->type(), true);
+            auto type = ir_type(field && field->field().owner().is_class() &&
+                                        object->type().as_struct() !=
+                                            field->field().owner().type().as_struct()
+                                    ? field->field().owner().type()
+                                    : object->type(),
+                                true);
+            if (field && field->field().owner().base()) {
+                ++index;
+            }
             if (base.empty() || type.empty()) {
                 return {};
             }
@@ -1035,13 +1054,25 @@ struct Emitter {
 
     std::string aggregate(const Expr& e, const std::string& type) {
         std::string result = "zeroinitializer";
+        bool derived = e.type().is_class() && records.at(e.type().as_struct())->base();
+        if (derived) {
+            auto* base = records.at(e.type().as_struct())->base();
+            auto layout = ir_type(base->type(), true);
+            NewExpr init{e.span(), base->type(), nullptr, {}, {}, {}};
+            auto parent = aggregate(init, layout);
+            if (parent.empty()) {
+                return {};
+            }
+            result = instruction("insertvalue " + type + " zeroinitializer, " + layout + " " +
+                                 parent + ", 0");
+        }
         auto insert = [&](std::size_t index, const Expr& item) {
             auto value = expression(item);
             if (value.empty()) {
                 return false;
             }
             result = instruction(std::format("insertvalue {} {}, {} {}, {}", type, result,
-                                             ir_type(item.type()), value, index));
+                                             ir_type(item.type()), value, index + derived));
             return true;
         };
         if (e.kind() == ExprKind::ListLiteral) {
@@ -1279,6 +1310,67 @@ struct Emitter {
                            ", ptr null, i32 1) to i64))");
     }
 
+    // All class references point to the payload. The base is its first member,
+    // and the word immediately before it identifies the most-derived type.
+    std::string object_ptr(Type type, const std::string& layout, const std::string& value) {
+        auto* record = records.at(type.as_struct());
+        auto tag = std::ranges::find(concrete, record) - concrete.begin();
+        auto obj = heap("{ i64, " + layout + " }");
+        write_value("i64", obj, std::to_string(tag));
+        auto ptr = instruction("getelementptr i64, ptr " + obj + ", i32 1");
+        write_value(layout, ptr, value);
+        return ptr;
+    }
+
+    static bool matches(const Function& a, const Function& b) {
+        return !a.is_static() && !a.is_constructor() && !a.is_destructor() &&
+               a.name() == b.name() && a.is_const() == b.is_const() &&
+               a.return_type() == b.return_type() &&
+               std::ranges::equal(a.params(), b.params(), [](auto* x, auto* y) {
+                   return x->type() == y->type() && x->is_ref() == y->is_ref() &&
+                          x->is_const_ref() == y->is_const_ref();
+               });
+    }
+
+    std::string dispatch(const Function& method, const std::string& receiver) {
+        auto header = instruction("getelementptr i64, ptr " + receiver + ", i32 -1");
+        auto tag = instruction("load i64, ptr " + header);
+        std::string target;
+        for (std::size_t i = 0; i < concrete.size(); ++i) {
+            auto* record = concrete[i];
+            bool eligible = false;
+            const Function* impl = nullptr;
+            for (auto* r = record; r; r = r->base()) {
+                if (r == method.owner() ||
+                    std::ranges::find(r->interfaces(), method.owner()) != r->interfaces().end()) {
+                    eligible = true;
+                }
+                if (!impl) {
+                    for (auto* m : r->methods()) {
+                        if (matches(*m, method)) {
+                            impl = m;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!eligible) {
+                continue;
+            }
+            if (!impl || !names.contains(impl)) {
+                return {};
+            }
+            auto fn = "@" + names.at(impl);
+            if (target.empty()) {
+                target = fn;
+                continue;
+            }
+            auto test = instruction("icmp eq i64 " + tag + ", " + std::to_string(i));
+            target = instruction("select i1 " + test + ", ptr " + fn + ", ptr " + target);
+        }
+        return target;
+    }
+
     std::string instance(const NewExpr& e) {
         auto layout = ir_type(e.type(), true);
         if (layout.empty()) {
@@ -1288,8 +1380,7 @@ struct Emitter {
         if (init.empty()) {
             return {};
         }
-        auto ptr = heap(layout);
-        write_value(layout, ptr, init);
+        auto ptr = object_ptr(e.type(), layout, init);
         if (auto* ctor = e.constructor()) {
             auto name = specialize(*ctor, {}, e.type());
             if (name.empty() || ctor->params().size() != e.args().size()) {
@@ -1433,6 +1524,60 @@ struct Emitter {
         return name;
     }
 
+    std::string native_call(const BuiltinCallExpr& call) {
+        auto name = call.native();
+        bool math = name.starts_with("math_");
+        if (!math && !name.starts_with("str_") && !name.starts_with("char_") &&
+            name != "bytes_utf8") {
+            return {};
+        }
+        auto t = call.type();
+        auto type = ir_type(t);
+        if (type.empty()) {
+            return {};
+        }
+        runtime = true;
+        if (!math) {
+            ++string_operations;
+        }
+        auto symbol = "@kirx_native_" + std::string(name) + (math ? "_" + type : "");
+        std::string signature, values;
+        auto add = [&](const std::string& ty, const std::string& value) {
+            if (!signature.empty()) {
+                signature += ", ";
+                values += ", ";
+            }
+            signature += ty;
+            values += ty + " " + value;
+        };
+        for (auto* arg : call.args()) {
+            auto value = expression(*arg);
+            if (value.empty()) {
+                return {};
+            }
+            add(ir_type(arg->type()), value);
+        }
+        // C ABI returns presence separately so no aggregate crosses the ABI.
+        std::string slot;
+        if (t.is_optional()) {
+            slot = scratch(type);
+            write_value(type, slot, "zeroinitializer");
+            add("ptr", member(type, slot, 1));
+        }
+        auto result = t.is_optional() || t.is_bool() ? "i32" : type;
+        declarations.insert("declare " + result + " " + symbol + "(" + signature + ")\n");
+        auto value = instruction("call " + result + " " + symbol + "(" + values + ")");
+        if (!t.is_optional() && !t.is_bool()) {
+            return value;
+        }
+        auto flag = instruction("icmp ne i32 " + value + ", 0");
+        if (t.is_bool()) {
+            return flag;
+        }
+        write_value("i1", slot, flag);
+        return instruction("load " + type + ", ptr " + slot);
+    }
+
     std::string expression(const Expr& e) {
         if (e.kind() == ExprKind::ChainValue) {
             auto slot = address(e);
@@ -1511,6 +1656,19 @@ struct Emitter {
         }
         if (e.kind() == ExprKind::BuiltinCall) {
             auto& call = *cast<BuiltinCallExpr>(&e);
+            if (call.builtin() == Builtin::Native) {
+                return native_call(call);
+            }
+            if (call.builtin() == Builtin::Box) {
+                auto& item = *call.args().front();
+                auto type = resolve(item.type());
+                auto layout = ir_type(type);
+                auto value = expression(item);
+                if (layout.empty() || value.empty() || !type.is_struct()) {
+                    return {};
+                }
+                return object_ptr(type, layout, value);
+            }
             if (call.builtin() == Builtin::OptionalNone && e.type().is_optional() &&
                 !ir_type(e.type()).empty()) {
                 return "zeroinitializer";
@@ -1719,7 +1877,9 @@ struct Emitter {
                                                               : Type{TypeKind::Error});
             auto inputs = method ? method->args() : call->args();
             auto order = method ? method->order() : call->order();
-            if (name.empty() || inputs.size() != callee.params().size()) {
+            bool dynamic = method && (callee.is_virtual() || callee.owner()->is_interface());
+            std::string target = "@" + name;
+            if ((!dynamic && name.empty()) || inputs.size() != callee.params().size()) {
                 return {};
             }
             std::string args = (!callee.owner() && name != "main") ? "ptr null" : "";
@@ -1732,6 +1892,12 @@ struct Emitter {
                                     : address(*method->object(), true);
                 if (receiver.empty()) {
                     return {};
+                }
+                if (dynamic) {
+                    target = dispatch(callee, receiver);
+                    if (target.empty()) {
+                        return {};
+                    }
                 }
                 args = "ptr " + receiver;
             }
@@ -1755,11 +1921,11 @@ struct Emitter {
                 args += value;
             }
             if (e.type().is_void()) {
-                text +=
-                    std::format("  call {} @{}({})\n", name == "main" ? "i32" : "void", name, args);
+                text += std::format("  call {} {}({})\n", name == "main" ? "i32" : "void", target,
+                                    args);
                 return "void";
             }
-            return instruction(std::format("call {} @{}({})", type, name, args));
+            return instruction(std::format("call {} {}({})", type, target, args));
         }
         if (e.kind() != ExprKind::Binary) {
             return {};
@@ -2195,6 +2361,36 @@ struct Emitter {
                 }
             }
         }
+        if (fn && fn->is_constructor() && fn->has_super()) {
+            if (auto* base = fn->super_constructor()) {
+                if (!names.contains(base) || base->params().size() != fn->super_args().size()) {
+                    return false;
+                }
+                std::string args;
+                for (std::size_t i = 0; i < fn->super_args().size(); ++i) {
+                    auto* arg = fn->super_args()[i];
+                    auto* param = base->params()[i];
+                    bool ref = param->is_ref() || param->is_const_ref();
+                    auto v = ref ? address(*arg, param->is_const_ref()) : expression(*arg);
+                    if (v.empty()) {
+                        return false;
+                    }
+                    args += ", " + (ref ? "ptr" : ir_type(arg->type())) + " " + v;
+                }
+                text += "  call void @" + names.at(base) + "(ptr %self" + args + ")\n";
+            } else {
+                for (auto init : fn->super_values()) {
+                    auto value = expression(*init.value);
+                    if (value.empty()) {
+                        return false;
+                    }
+                    auto& parent = init.field->owner();
+                    auto dest = member(ir_type(parent.type(), true), self,
+                                       init.field->index() + (parent.base() != nullptr));
+                    write_value(ir_type(init.field->type()), dest, value);
+                }
+            }
+        }
         if (!block(*body) || (!terminated && !resultType.is_void())) {
             return false;
         }
@@ -2218,13 +2414,17 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
     }
     std::vector<const Function*> functions;
     for (auto* record : module.structs()) {
-        if (record->base() || !record->interfaces().empty()) {
+        if (record->is_generic() && (record->base() || !record->interfaces().empty())) {
             return std::nullopt;
         }
-        if (record->is_interface() || record->is_extern()) {
+        if (record->is_extern()) {
             continue;
         }
         out.records.emplace(record->type().as_struct(), record);
+        if (record->is_interface()) {
+            continue;
+        }
+        out.concrete.push_back(record);
         if (record->is_generic() && !record->static_fields().empty()) {
             return std::nullopt;
         }
