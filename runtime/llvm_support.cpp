@@ -2,7 +2,7 @@
 #include "kirx/format.hpp"
 #include "kirx/list.hpp"
 #include "kirx/panic.hpp"
-#include "kirx/stdlib.hpp"
+#include "kirx/text_math.hpp"
 
 #include <algorithm>
 #include <atomic>
