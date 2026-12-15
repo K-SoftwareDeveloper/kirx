@@ -1,0 +1,41 @@
+// Base storage, explicit and implicit super calls, and virtual calls through a base.
+class Message {
+    protected string text;
+
+    public Message(string value) { text = value; }
+    public virtual string suffix() const => ".";
+    public string render() const => text + suffix();
+}
+
+class Greeting : Message {
+    public int count = 2;
+    public Greeting(string name) { super("Hello " + name); }
+    public override string suffix() const => "!".repeat(count);
+}
+
+class Place {
+    public int x;
+    public int y = 5;
+}
+
+class Marker : Place {
+    public string label;
+    public Marker(string name) {
+        super(3);
+        label = name;
+    }
+}
+
+void main() {
+    Greeting g = Greeting("KIRX");
+    Message m = g;
+    println(m.render()); // expect: Hello KIRX!!
+    g.count = 1;
+    println(m.render()); // expect: Hello KIRX!
+    Marker p = Marker("here");
+    println("{p.label} {p.x} {p.y}"); // expect: here 3 5
+    println("こんにちは".bytes().utf8() ?? "bad"); // expect: こんにちは
+    List<u8> broken = [0xFF, 0xFE];
+    println(broken.utf8() == null); // expect: true
+    println("ab".c_bytes().len); // expect: 3
+}

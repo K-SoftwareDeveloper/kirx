@@ -2,6 +2,7 @@
 #include "kirx/format.hpp"
 #include "kirx/list.hpp"
 #include "kirx/panic.hpp"
+#include "kirx/stdlib.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <unordered_set>
 #include <vector>
 
@@ -554,4 +556,246 @@ extern "C" ListStorage* kirx_sorted(ListStorage* input, void* fn, void* env, Com
         return less(fn, env, a.data(), b.data()) != 0;
     });
     return copy;
+}
+
+// Bridge opaque string and list handles to the same library used by generated C++.
+template <class T>
+static ListStorage* export_list(const kirx::rt::List<T>& values) {
+    ListStorage* list = nullptr;
+    for (const auto& item : values) {
+        if constexpr (std::is_same_v<T, Text>) {
+            auto* ptr = keep(item);
+            std::memcpy(kirx_list_push(&list, sizeof(ptr), 0), &ptr, sizeof(ptr));
+        } else {
+            std::memcpy(kirx_list_push(&list, sizeof(T), 0), &item, sizeof(T));
+        }
+    }
+    return list;
+}
+
+template <class T>
+static kirx::rt::List<T> import_list(const ListStorage* list) {
+    kirx::rt::List<T> out;
+    if (list) {
+        for (auto& slot : list->items) {
+            if constexpr (std::is_same_v<T, Text>) {
+                const Text* ptr = nullptr;
+                std::memcpy(&ptr, slot.data(), sizeof(ptr));
+                out.push(string_value(ptr));
+            } else {
+                T item{};
+                std::memcpy(&item, slot.data(), sizeof(item));
+                out.push(item);
+            }
+        }
+    }
+    return out;
+}
+
+extern "C" const Text* kirx_native_str_trim(const Text* a) {
+    return keep(kirx::rt::str_trim(string_value(a)));
+}
+
+extern "C" const Text* kirx_native_str_trim_start(const Text* a) {
+    return keep(kirx::rt::str_trim_start(string_value(a)));
+}
+
+extern "C" const Text* kirx_native_str_trim_end(const Text* a) {
+    return keep(kirx::rt::str_trim_end(string_value(a)));
+}
+
+extern "C" int kirx_native_str_starts_with(const Text* a, const Text* b) {
+    return kirx::rt::str_starts_with(string_value(a), string_value(b));
+}
+
+extern "C" int kirx_native_str_ends_with(const Text* a, const Text* b) {
+    return kirx::rt::str_ends_with(string_value(a), string_value(b));
+}
+
+extern "C" int kirx_native_str_find(const Text* a, const Text* b, std::int32_t* out) {
+    auto result = kirx::rt::str_find(string_value(a), string_value(b));
+    if (!result) {
+        return 0;
+    }
+    *out = *result;
+    return 1;
+}
+
+extern "C" const Text* kirx_native_str_replace(const Text* a, const Text* b, const Text* c) {
+    return keep(kirx::rt::str_replace(string_value(a), string_value(b), string_value(c)));
+}
+
+extern "C" const Text* kirx_native_str_to_upper(const Text* a) {
+    return keep(kirx::rt::str_to_upper(string_value(a)));
+}
+
+extern "C" const Text* kirx_native_str_to_lower(const Text* a) {
+    return keep(kirx::rt::str_to_lower(string_value(a)));
+}
+
+extern "C" const Text* kirx_native_str_repeat(const Text* a, std::int32_t b) {
+    return keep(kirx::rt::str_repeat(string_value(a), b));
+}
+
+extern "C" const Text* kirx_native_str_slice(const Text* a, std::int32_t b, std::int32_t c) {
+    return keep(kirx::rt::str_slice(string_value(a), b, c));
+}
+
+extern "C" ListStorage* kirx_native_str_lines(const Text* a) {
+    return export_list(kirx::rt::str_lines(string_value(a)));
+}
+
+extern "C" int kirx_native_str_is_empty(const Text* a) {
+    return kirx::rt::str_is_empty(string_value(a));
+}
+
+extern "C" ListStorage* kirx_native_str_bytes(const Text* a) {
+    return export_list(kirx::rt::str_bytes(string_value(a)));
+}
+
+extern "C" ListStorage* kirx_native_str_c_bytes(const Text* a) {
+    return export_list(kirx::rt::str_c_bytes(string_value(a)));
+}
+
+extern "C" int kirx_native_bytes_utf8(ListStorage* a, const Text** out) {
+    auto result = kirx::rt::bytes_utf8(import_list<std::uint8_t>(a));
+    if (!result) {
+        return 0;
+    }
+    *out = keep(*result);
+    return 1;
+}
+
+extern "C" int kirx_native_str_parse_int(const Text* a, std::int32_t* out) {
+    auto result = kirx::rt::str_parse_int(string_value(a));
+    if (!result) {
+        return 0;
+    }
+    *out = *result;
+    return 1;
+}
+
+extern "C" int kirx_native_str_parse_float(const Text* a, double* out) {
+    auto result = kirx::rt::str_parse_float(string_value(a));
+    if (!result) {
+        return 0;
+    }
+    *out = *result;
+    return 1;
+}
+
+extern "C" const Text* kirx_native_str_join(ListStorage* a, const Text* b) {
+    return keep(kirx::rt::str_join(import_list<Text>(a), string_value(b)));
+}
+
+extern "C" int kirx_native_char_is_digit(std::uint32_t a) {
+    return kirx::rt::char_is_digit(a);
+}
+
+extern "C" int kirx_native_char_is_alpha(std::uint32_t a) {
+    return kirx::rt::char_is_alpha(a);
+}
+
+extern "C" int kirx_native_char_is_whitespace(std::uint32_t a) {
+    return kirx::rt::char_is_whitespace(a);
+}
+
+extern "C" std::uint32_t kirx_native_char_to_upper(std::uint32_t a) {
+    return kirx::rt::char_to_upper(a);
+}
+
+extern "C" std::uint32_t kirx_native_char_to_lower(std::uint32_t a) {
+    return kirx::rt::char_to_lower(a);
+}
+
+extern "C" const Text* kirx_native_char_to_string(std::uint32_t a) {
+    return keep(kirx::rt::char_to_string(a));
+}
+
+extern "C" double kirx_native_math_sqrt_double(double a) {
+    return kirx::rt::math_sqrt(a);
+}
+
+extern "C" double kirx_native_math_pow_double(double a, double b) {
+    return kirx::rt::math_pow(a, b);
+}
+
+extern "C" double kirx_native_math_exp_double(double a) {
+    return kirx::rt::math_exp(a);
+}
+
+extern "C" double kirx_native_math_log_double(double a) {
+    return kirx::rt::math_log(a);
+}
+
+extern "C" double kirx_native_math_log10_double(double a) {
+    return kirx::rt::math_log10(a);
+}
+
+extern "C" double kirx_native_math_sin_double(double a) {
+    return kirx::rt::math_sin(a);
+}
+
+extern "C" double kirx_native_math_cos_double(double a) {
+    return kirx::rt::math_cos(a);
+}
+
+extern "C" double kirx_native_math_tan_double(double a) {
+    return kirx::rt::math_tan(a);
+}
+
+extern "C" double kirx_native_math_atan2_double(double a, double b) {
+    return kirx::rt::math_atan2(a, b);
+}
+
+extern "C" double kirx_native_math_floor_double(double a) {
+    return kirx::rt::math_floor(a);
+}
+
+extern "C" double kirx_native_math_ceil_double(double a) {
+    return kirx::rt::math_ceil(a);
+}
+
+extern "C" double kirx_native_math_round_double(double a) {
+    return kirx::rt::math_round(a);
+}
+
+extern "C" std::int32_t kirx_native_math_abs_i32(std::int32_t a) {
+    return kirx::rt::math_abs(a);
+}
+
+extern "C" std::int64_t kirx_native_math_abs_i64(std::int64_t a) {
+    return kirx::rt::math_abs(a);
+}
+
+extern "C" double kirx_native_math_abs_double(double a) {
+    return kirx::rt::math_abs(a);
+}
+
+extern "C" std::int32_t kirx_native_math_min_i32(std::int32_t a, std::int32_t b) {
+    return kirx::rt::math_min(a, b);
+}
+
+extern "C" std::int64_t kirx_native_math_min_i64(std::int64_t a, std::int64_t b) {
+    return kirx::rt::math_min(a, b);
+}
+
+extern "C" double kirx_native_math_min_double(double a, double b) {
+    return kirx::rt::math_min(a, b);
+}
+
+extern "C" std::int32_t kirx_native_math_max_i32(std::int32_t a, std::int32_t b) {
+    return kirx::rt::math_max(a, b);
+}
+
+extern "C" std::int64_t kirx_native_math_max_i64(std::int64_t a, std::int64_t b) {
+    return kirx::rt::math_max(a, b);
+}
+
+extern "C" double kirx_native_math_max_double(double a, double b) {
+    return kirx::rt::math_max(a, b);
+}
+
+extern "C" double kirx_native_math_pi_double() {
+    return kirx::rt::math_pi();
 }
