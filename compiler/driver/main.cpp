@@ -430,7 +430,7 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
             return kFailure;
         }
         const auto& include = toolchain->runtime_include;
-        if (ir->files || ir->json || ir->process) {
+        if (ir->files || ir->json || ir->process || ir->threads) {
             // Clang handles IR. Use the configured C++23 toolchain for std::expected.
             auto object = (temp->path() / "program.o").string();
             command.back() = object;
@@ -443,6 +443,9 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
             }
             command = toolchain->cxx;
             command.insert(command.end(), {"-O2", object, "-o", binary.string()});
+            if (ir->threads) {
+                command.emplace_back("-DKIRX_LLVM_THREADS");
+            }
             if (ir->files) {
                 command.emplace_back("-DKIRX_LLVM_FILES");
             }

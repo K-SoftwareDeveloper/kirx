@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.25)
+find_program(CLANG_DRIVER clang)
+if(NOT CLANG_DRIVER)
+    return()
+endif()
+file(MAKE_DIRECTORY "${WORK}")
+file(WRITE "${WORK}/failure.kirx" [=[
+import std.test;
+void main() {
+    test.assert_eq("left", "right");
+}
+]=])
+foreach(sample threads threads_async threads_suspend parallel concurrency_paths failure)
+    set(source "${CMAKE_CURRENT_LIST_DIR}/../cases/${sample}.kirx")
+    if(sample STREQUAL "failure")
+        set(source failure.kirx)
+    endif()
+    foreach(backend native llvm)
+        set(flags)
+        if(backend STREQUAL "llvm")
+            set(flags --llvm)
+        endif()
+        execute_process(COMMAND "${KIRX}" build "${source}" --release ${flags} -o "${backend}.exe"
+            WORKING_DIRECTORY "${WORK}" COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(COMMAND "${WORK}/${backend}.exe" WORKING_DIRECTORY "${WORK}"
+            RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE diagnostic TIMEOUT 30)
+        if(sample STREQUAL "failure")
+            if(NOT status STREQUAL "101" OR NOT diagnostic MATCHES "failure[.]kirx:3")
+                message(FATAL_ERROR "Wrong ${backend} assertion location: ${status} ${diagnostic}")
+            endif()
+            string(REGEX MATCH "panic: .*" output "${diagnostic}")
+        elseif(NOT status STREQUAL "0")
+            message(FATAL_ERROR "${sample} (${backend}): ${status} ${diagnostic}")
+        endif()
+        if(backend STREQUAL "native")
+            set(expected "${output}")
+        elseif(NOT output STREQUAL expected)
+            message(FATAL_ERROR "${sample} differs: ${output} vs ${expected}")
+        endif()
+    endforeach()
+endforeach()

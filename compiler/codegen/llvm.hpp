@@ -19,6 +19,7 @@ struct LlvmProgram {
     bool files = false;
     bool json = false;
     bool process = false;
+    bool threads = false;
 };
 
 std::optional<LlvmProgram> generate_llvm(const kir::Module& module,

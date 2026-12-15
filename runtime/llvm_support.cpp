@@ -59,6 +59,8 @@ const Text& string_value(const Text* value) {
 
 std::mutex arena_lock;
 thread_local bool worker = false;
+// A scope may still have workers allocating strings while its caller is running.
+thread_local unsigned scope_depth = 0;
 std::vector<std::unique_ptr<Text>> strings;
 std::unordered_set<const Text*> live;
 
@@ -82,11 +84,11 @@ const Text* formatted(T value, const char* pattern) {
 // Only collect allocations made since entering the loop. Caller values
 // and temporaries that predate the checkpoint cannot be invalidated.
 extern "C" std::uint64_t kirx_text_checkpoint() {
-    return worker ? 0 : strings.size();
+    return (worker || scope_depth) ? 0 : strings.size();
 }
 
 extern "C" void kirx_text_mark(const Text* value) {
-    if (worker) {
+    if (worker || scope_depth) {
         return;
     }
     if (value) {
@@ -95,7 +97,7 @@ extern "C" void kirx_text_mark(const Text* value) {
 }
 
 extern "C" void kirx_text_collect(std::uint64_t checkpoint) {
-    if (worker) {
+    if (worker || scope_depth) {
         return;
     }
     auto end = static_cast<std::size_t>(checkpoint);
@@ -1084,5 +1086,198 @@ extern "C" int kirx_native_json_as_u64(const Json* v, std::uint64_t* out) {
 
 extern "C" int kirx_native_json_as_f64(const Json* v, double* out) {
     return optional_scalar(kirx::rt::json_as_f64(json_value(v)), out);
+}
+#endif
+
+#ifdef KIRX_LLVM_THREADS
+#include "kirx/thread.hpp"
+
+namespace {
+using Lock = kirx::rt::Mutex<Slot>;
+using Pipe = kirx::rt::Channel<Slot>;
+using Task = kirx::rt::ThreadHandle<Slot>;
+using Scope = kirx::rt::ThreadScope;
+
+// A handle can be copied into an aggregate or retained by a closure.
+template <class T>
+T* retain_handle(T value) {
+    static std::vector<std::unique_ptr<T>> handles;
+    std::lock_guard guard(arena_lock);
+    return handles.emplace_back(std::make_unique<T>(std::move(value))).get();
+}
+
+Slot copy_slot(const void* value, std::uint64_t size) {
+    Slot slot(std::max<std::uint64_t>(1, (size + 7) / 8));
+    std::memcpy(slot.data(), value, size);
+    return slot;
+}
+
+struct Callback {
+    Transform apply;
+    void* fn;
+    void* env;
+    std::uint64_t bytes;
+
+    Slot operator()(Slot input) const {
+        Slot output(std::max<std::uint64_t>(1, (bytes + 7) / 8));
+        apply(fn, env, input.data(), output.data());
+        return output;
+    }
+};
+} // namespace
+
+extern "C" Lock* kirx_mutex_new(const void* value, std::uint64_t bytes) {
+    return retain_handle(Lock(copy_slot(value, bytes)));
+}
+
+extern "C" void kirx_mutex_get(Lock* lock, void* out, std::uint64_t bytes) {
+    auto value = lock->get();
+    std::memcpy(out, value.data(), bytes);
+}
+
+extern "C" void kirx_mutex_set(Lock* lock, const void* value, std::uint64_t bytes) {
+    lock->set(copy_slot(value, bytes));
+}
+
+extern "C" void kirx_mutex_update(Lock* lock, Transform apply, void* fn, void* env,
+                                  std::uint64_t bytes) {
+    lock->update(Callback{apply, fn, env, bytes});
+}
+
+extern "C" Pipe* kirx_channel_new() {
+    return retain_handle(Pipe(Pipe::Make{}));
+}
+
+extern "C" void kirx_channel_send(Pipe* pipe, const void* value, std::uint64_t bytes) {
+    pipe->send(copy_slot(value, bytes));
+}
+
+extern "C" int kirx_channel_receive(Pipe* pipe, void* out, std::uint64_t bytes) {
+    auto item = pipe->receive();
+    if (!item) {
+        return 0;
+    }
+    std::memcpy(out, item->data(), bytes);
+    return 1;
+}
+
+extern "C" void kirx_channel_close(Pipe* pipe) {
+    pipe->close();
+}
+
+extern "C" Scope* kirx_scope_begin() {
+    ++scope_depth;
+    return retain_handle(Scope(Scope::Make{}));
+}
+
+extern "C" void kirx_scope_end(Scope* scope) {
+    scope->finish();
+    --scope_depth;
+}
+
+extern "C" Task* kirx_spawn(Scope* scope, Transform apply, void* fn, void* env,
+                            std::uint64_t bytes) {
+    return retain_handle(scope->spawn([callback = Callback{apply, fn, env, bytes}] {
+        ++scope_depth;
+        auto output = callback({});
+        --scope_depth;
+        return output;
+    }));
+}
+
+extern "C" Task* kirx_then(Task* task, Transform apply, void* fn, void* env, std::uint64_t bytes) {
+    return retain_handle(task->then(Callback{apply, fn, env, bytes}));
+}
+
+extern "C" int kirx_ready(Task* task) {
+    return task->ready();
+}
+
+extern "C" void kirx_join(Task* task, void* out, std::uint64_t bytes) {
+    auto value = task->join();
+    if (bytes) {
+        std::memcpy(out, value.data(), bytes);
+    }
+}
+#endif
+
+#ifdef KIRX_LLVM_FILES
+extern "C" void kirx_native_test_assert(int condition, const char* path, int line) {
+    if (!condition) {
+        kirx::rt::panic_at(KIRX_MSG("assert が失敗した", "assertion failed"), path, line);
+    }
+}
+
+extern "C" void kirx_native_test_fail(const Text* message, const char* path, int line) {
+    kirx::rt::panic_at(string_value(message).view(), path, line);
+}
+
+namespace {
+template <class T>
+void check_equal(bool expected, const T& a, const T& b, const char* path, int line) {
+    if ((a == b) != expected) {
+        auto reason =
+            expected
+                ? KIRX_MSG("assert_eq が失敗した（等しくない）", "assert_eq failed (not equal)")
+                : KIRX_MSG("assert_ne が失敗した（等しい）", "assert_ne failed (equal)");
+        kirx::rt::panic_at(kirx::rt::stdlib_detail::comparison_message(reason, a, b), path, line);
+    }
+}
+} // namespace
+
+extern "C" void kirx_native_test_assert_eq_bool(int a, int b, const char* path, int line) {
+    check_equal(true, bool(a), bool(b), path, line);
+}
+
+extern "C" void kirx_native_test_assert_ne_bool(int a, int b, const char* path, int line) {
+    check_equal(false, bool(a), bool(b), path, line);
+}
+
+extern "C" void kirx_native_test_assert_eq_i32(std::int32_t a, std::int32_t b, const char* path,
+                                               int line) {
+    check_equal(true, a, b, path, line);
+}
+
+extern "C" void kirx_native_test_assert_ne_i32(std::int32_t a, std::int32_t b, const char* path,
+                                               int line) {
+    check_equal(false, a, b, path, line);
+}
+
+extern "C" void kirx_native_test_assert_eq_i64(std::int64_t a, std::int64_t b, const char* path,
+                                               int line) {
+    check_equal(true, a, b, path, line);
+}
+
+extern "C" void kirx_native_test_assert_ne_i64(std::int64_t a, std::int64_t b, const char* path,
+                                               int line) {
+    check_equal(false, a, b, path, line);
+}
+
+extern "C" void kirx_native_test_assert_eq_double(double a, double b, const char* path, int line) {
+    check_equal(true, a, b, path, line);
+}
+
+extern "C" void kirx_native_test_assert_ne_double(double a, double b, const char* path, int line) {
+    check_equal(false, a, b, path, line);
+}
+
+extern "C" void kirx_native_test_assert_eq_char(std::uint32_t a, std::uint32_t b, const char* path,
+                                                int line) {
+    check_equal(true, char32_t(a), char32_t(b), path, line);
+}
+
+extern "C" void kirx_native_test_assert_ne_char(std::uint32_t a, std::uint32_t b, const char* path,
+                                                int line) {
+    check_equal(false, char32_t(a), char32_t(b), path, line);
+}
+
+extern "C" void kirx_native_test_assert_eq_ptr(const Text* a, const Text* b, const char* path,
+                                               int line) {
+    check_equal(true, string_value(a), string_value(b), path, line);
+}
+
+extern "C" void kirx_native_test_assert_ne_ptr(const Text* a, const Text* b, const char* path,
+                                               int line) {
+    check_equal(false, string_value(a), string_value(b), path, line);
 }
 #endif
