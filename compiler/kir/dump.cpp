@@ -321,7 +321,7 @@ public:
                 const auto& f = *cast<StaticFieldExpr>(&e);
                 open("static", e);
                 out_ += ' ';
-                out_ += f.field().owner().name();
+                out_ += f.receiver_type().name();
                 out_ += '.';
                 out_ += f.field().name();
                 out_ += ')';

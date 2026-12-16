@@ -1,0 +1,22 @@
+// ジェネリック型でも継承・interface・static アクセスの規則を守る。
+interface Named {
+    int id() const;
+};
+class Parent<T> {
+    public static int count = 0;
+};
+class Child : Parent {};              // expect-error: E0351
+class Missing<T> : Named {};          // expect-error: E0344
+class Base {};
+struct Invalid<T> : Base {};          // expect-error: E0341
+struct Sorted<T: Comparable> {
+    static int count = 0;
+};
+
+void main() {
+    Parent<int> p = Parent<int>();
+    Parent<bool> q = p;                // expect-error: E0303
+    println(Parent.count);             // expect-error: E0351
+    println(p.count);                  // expect-error: E0327
+    println(Sorted<bool>.count);       // expect-error: E0352
+}

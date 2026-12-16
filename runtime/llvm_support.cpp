@@ -381,7 +381,8 @@ extern "C" int kirx_set_operation(void* slot, const void* key, int tag, int oper
 
 // Operation numbers mirror MapAccess in the IR emitter.
 extern "C" void* kirx_map_access(void* slot, const void* key, int tag, int operation,
-                                 std::uint64_t size, int nested, const char* path, int line) {
+                                 std::uint64_t size, int nested, const char* path, int line,
+                                 void (*drop)(void*)) {
     enum { Lookup, Read, Write, Upsert, Remove };
 
     auto* current = read_list(slot);
@@ -407,6 +408,9 @@ extern "C" void* kirx_map_access(void* slot, const void* key, int tag, int opera
     }
     auto* map = writable(slot);
     if (operation == Remove) {
+        if (drop) {
+            drop(map->items[pos].data());
+        }
         map->keys.erase(map->keys.begin() + pos);
         map->items.erase(map->items.begin() + pos);
         return map;
@@ -467,6 +471,67 @@ extern "C" void* kirx_allocate(std::uint64_t bytes) {
     static std::vector<Slot> objects;
     std::lock_guard guard(arena_lock);
     return objects.emplace_back(bytes / 8 + 1).data();
+}
+
+namespace {
+using Drop = void (*)(void*);
+
+// Payload addresses remain stable until shutdown, including after the last strong
+// reference is gone. A weak field can therefore test the count without an ABA race.
+struct ObjectHeader {
+    std::atomic<std::uint64_t> strong{1};
+    Drop drop;
+    std::uint64_t tag; // immediately precedes the payload, including on 32-bit targets
+};
+
+static_assert(offsetof(ObjectHeader, tag) + sizeof(std::uint64_t) == sizeof(ObjectHeader));
+
+ObjectHeader& header(void* payload) {
+    return *(static_cast<ObjectHeader*>(payload) - 1);
+}
+} // namespace
+
+extern "C" void* kirx_object(std::uint64_t bytes, std::uint64_t tag, Drop drop) {
+    auto* object = new (kirx_allocate(sizeof(ObjectHeader) + bytes)) ObjectHeader{1, drop, tag};
+    return object + 1;
+}
+
+extern "C" void kirx_retain(void* payload) {
+    if (payload) {
+        header(payload).strong.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+extern "C" void kirx_release(void* payload) {
+    if (payload) {
+        auto& object = header(payload);
+        if (object.strong.fetch_sub(1, std::memory_order_acq_rel) == 1 && object.drop) {
+            object.drop(payload);
+        }
+    }
+}
+
+extern "C" void* kirx_weak_lock(void* payload) {
+    if (payload) {
+        auto& count = header(payload).strong;
+        auto n = count.load();
+        while (n != 0) {
+            if (count.compare_exchange_weak(n, n + 1)) {
+                return payload;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// A copied collection owns its own references even while it shares storage.
+// Copy-on-write can split the backing allocation without changing ownership.
+extern "C" void kirx_visit(ListStorage* list, Drop visit) {
+    if (list) {
+        for (auto& item : list->items) {
+            visit(item.data());
+        }
+    }
 }
 
 using Transform = void (*)(void*, void*, const void*, void*);
@@ -1092,11 +1157,24 @@ extern "C" int kirx_native_json_as_f64(const Json* v, double* out) {
 #ifdef KIRX_LLVM_THREADS
 #include "kirx/thread.hpp"
 
+#include <utility>
+
 namespace {
 using Lock = kirx::rt::Mutex<Slot>;
 using Pipe = kirx::rt::Channel<Slot>;
 using Task = kirx::rt::ThreadHandle<Slot>;
 using Scope = kirx::rt::ThreadScope;
+
+// Owned by the C++ coroutine, never by a worker thread. The LLVM frame yields
+// a task to await and consumes the value only after the driver resumes it.
+struct AwaitPoint {
+    Task* waiting = nullptr;
+    void* frame = nullptr;
+    Slot value;
+};
+
+using AsyncBody = void (*)(void*, AwaitPoint*, void*);
+using Resume = void (*)(void*);
 
 // A handle can be copied into an aggregate or retained by a closure.
 template <class T>
@@ -1112,15 +1190,26 @@ Slot copy_slot(const void* value, std::uint64_t size) {
     return slot;
 }
 
+// The caller may drop a closure before its worker or continuation runs.
+std::shared_ptr<void> keep_environment(void* env) {
+    if (!env) {
+        return {};
+    }
+    kirx_retain(env);
+    return {env, kirx_release};
+}
+
 struct Callback {
     Transform apply;
     void* fn;
-    void* env;
+    std::shared_ptr<void> env;
     std::uint64_t bytes;
 
     Slot operator()(Slot input) const {
         Slot output(std::max<std::uint64_t>(1, (bytes + 7) / 8));
-        apply(fn, env, input.data(), output.data());
+        ++scope_depth;
+        apply(fn, env.get(), input.data(), output.data());
+        --scope_depth;
         return output;
     }
 };
@@ -1141,7 +1230,7 @@ extern "C" void kirx_mutex_set(Lock* lock, const void* value, std::uint64_t byte
 
 extern "C" void kirx_mutex_update(Lock* lock, Transform apply, void* fn, void* env,
                                   std::uint64_t bytes) {
-    lock->update(Callback{apply, fn, env, bytes});
+    lock->update(Callback{apply, fn, keep_environment(env), bytes});
 }
 
 extern "C" Pipe* kirx_channel_new() {
@@ -1177,16 +1266,42 @@ extern "C" void kirx_scope_end(Scope* scope) {
 
 extern "C" Task* kirx_spawn(Scope* scope, Transform apply, void* fn, void* env,
                             std::uint64_t bytes) {
-    return retain_handle(scope->spawn([callback = Callback{apply, fn, env, bytes}] {
+    Callback callback{apply, fn, keep_environment(env), bytes};
+    return retain_handle(scope->spawn([callback] { return callback({}); }));
+}
+
+extern "C" void kirx_await(AwaitPoint* point, void* frame, Task* task) {
+    point->frame = frame;
+    point->waiting = task;
+}
+
+extern "C" void* kirx_await_value(AwaitPoint* point) {
+    return point->value.data();
+}
+
+extern "C" Task* kirx_async(Scope* scope, AsyncBody start, void* env, Resume resume,
+                            std::uint64_t bytes) {
+    auto closure = keep_environment(env);
+    return retain_handle(scope->async([=]() -> kirx::rt::AsyncTask<Slot> {
+        AwaitPoint point;
+        Slot output(std::max<std::uint64_t>(1, (bytes + 7) / 8));
         ++scope_depth;
-        auto output = callback({});
+        start(closure.get(), &point, output.data());
         --scope_depth;
-        return output;
+        // Subscribe only after the LLVM frame has suspended. A task which
+        // completes immediately can then resume it without racing the yield.
+        while (auto* task = std::exchange(point.waiting, nullptr)) {
+            point.value = co_await task->suspend();
+            ++scope_depth;
+            resume(point.frame);
+            --scope_depth;
+        }
+        co_return output;
     }));
 }
 
 extern "C" Task* kirx_then(Task* task, Transform apply, void* fn, void* env, std::uint64_t bytes) {
-    return retain_handle(task->then(Callback{apply, fn, env, bytes}));
+    return retain_handle(task->then(Callback{apply, fn, keep_environment(env), bytes}));
 }
 
 extern "C" int kirx_ready(Task* task) {

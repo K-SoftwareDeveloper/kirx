@@ -1,0 +1,40 @@
+import std.thread;
+
+struct Pair {
+    int first;
+    int second;
+    string label;
+}
+
+void main() {
+    Channel<int> gate1 = Channel<int>();
+    Channel<int> gate2 = Channel<int>();
+    Channel<int> stage = Channel<int>();
+    Atomic<bool> cleaned = Atomic(false);
+    thread.scope((s) {
+        auto a = s.spawn(() => gate1.receive() ?? 0);
+        auto b = s.spawn(() => gate2.receive() ?? 0);
+        auto result = async s {
+            defer cleaned.store(true);
+            string label = "resume";
+            stage.send(1);
+            int x = await a;
+            if (x < 0) {
+                return Pair{0, 0, "early"};
+            }
+            stage.send(2);
+            int y = await b;
+            return Pair{x, y, label};
+        };
+        println(stage.receive() ?? 0); // expect: 1
+        println(result.ready()); // expect: false
+        gate1.send(20);
+        println(stage.receive() ?? 0); // expect: 2
+        println(cleaned.load()); // expect: false
+        gate2.send(22);
+        Pair pair = await result;
+        println(pair.first + pair.second); // expect: 42
+        println(pair.label); // expect: resume
+        println(cleaned.load()); // expect: true
+    });
+}

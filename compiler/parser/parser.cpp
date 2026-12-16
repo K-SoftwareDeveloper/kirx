@@ -980,7 +980,7 @@ private:
         return peek(offset + *n + 1 + params).is(TokenKind::LParen);
     }
 
-    // 式の中の `名前<型, ...>` の後ろに `(` か（struct のリテラルを書ける所なら）`{` が続けば、
+    // 式の中の `名前<型, ...>` の後ろに `(`・`.`・（許される所で）`{` が続けば、
     // 型引数の付いた名前（`max<int>(...)`, `Stack<int>()`, `Pair<int, string>{...}`）とみなして、
     // `名前<...>` のトークンの数を返す。`a < b > (c)` という式もこの形になるが、型引数とみなす。
     [[nodiscard]] std::optional<std::size_t> generic_name_length() const {
@@ -992,7 +992,8 @@ private:
             return std::nullopt;
         }
         const Token& next = peek(*n);
-        if (next.is(TokenKind::LParen) || (allow_struct_literal_ && next.is(TokenKind::LBrace))) {
+        if (next.is(TokenKind::LParen) || next.is(TokenKind::Dot) ||
+            (allow_struct_literal_ && next.is(TokenKind::LBrace))) {
             return n;
         }
         return std::nullopt;
@@ -2717,7 +2718,7 @@ private:
     }
 
     // `型名 { 値, ... }` / `型名 { 名前: 値, ... }`。今のトークンは型名。最後の `,` は書いてよい。
-    // `名前<型, ...>` に続く `(...)` / `{...}`。generic_name_length() のときに呼ぶ。
+    // `名前<型, ...>` に続く `(...)` / `{...}` / `.member`。generic_name_length() のときに呼ぶ。
     ast::Expr* parse_generic_name() {
         const std::uint32_t begin = peek().span.begin;
         const auto* generic = ast::cast<ast::GenericTypeExpr>(parse_base_type());

@@ -2875,12 +2875,6 @@ private:
                        .primary(decl.type_params().front().name.span)
                        .note(i18n::tr(
                            "今のところ、ジェネリックにできるのは関数・struct・class だけ")));
-        } else if (!decl.bases().empty()) {
-            report(Diagnostic::error(Code::UnsupportedFeature,
-                                     i18n::format("ジェネリックな {} はまだ継承・interface の実装が"
-                                                  "できない",
-                                                  decl.is_class() ? "class" : "struct"))
-                       .primary(decl.bases().front().span));
         }
     }
 
@@ -3198,12 +3192,6 @@ private:
     void declare_members(Struct& st) {
         const std::size_t saved = push_type_params(&st, nullptr);
         for (const ast::FieldDecl& decl : st.decl().fields()) {
-            if (st.is_generic() && decl.is_static) {
-                report(Diagnostic::error(
-                           Code::UnsupportedFeature,
-                           i18n::tr("ジェネリックな型にはまだ static フィールドを書けない"))
-                           .primary(decl.name.span));
-            }
             Type type = resolve_type(decl.type);
             if (type.is_void()) {
                 report(Diagnostic::error(Code::InvalidVoidType,
@@ -3336,6 +3324,14 @@ private:
                 continue;
             }
             const Struct& base = **found;
+            // 基底型の構文は名前だけなので、型引数を持つ基底型は指定できない。
+            if (base.is_generic()) {
+                report(Diagnostic::error(
+                           Code::InvalidGeneric,
+                           i18n::format("ジェネリックな型 `{}` は基底型にできない", name.name))
+                           .primary(name.span));
+                continue;
+            }
             if (base.is_interface() && !st.is_interface()) {
                 if (std::ranges::find(st.interfaces_, &base) != st.interfaces_.end()) {
                     report(Diagnostic::error(
@@ -4842,7 +4838,8 @@ private:
         if (from == to) {
             return 0;
         }
-        if (!from.is_class() || !to.is_class()) {
+        // 同じ宣言でも Box<int> と Box<string> は別の型。基底型には型引数がない。
+        if (!from.is_class() || !to.is_class() || !to.args().empty()) {
             return std::nullopt;
         }
         int steps = 0;
@@ -5134,6 +5131,13 @@ private:
     }
 
     Type check_name(const ast::NameExpr& expr) {
+        if (!expr.type_args().empty()) {
+            // 型名からの static アクセスは resolve_member で解決する。変数には型引数を書けない。
+            report(Diagnostic::error(Code::InvalidGeneric,
+                                     i18n::format("`{}` は型引数を取らない", expr.name().name))
+                       .primary(expr.span()));
+            return record(&expr, TypeKind::Error);
+        }
         const Entry* entry = lookup(expr.name());
         if (entry == nullptr) {
             report_undefined(expr);
@@ -6081,6 +6085,19 @@ private:
             if (entry != nullptr) {
                 if (const auto* const* st = std::get_if<const Struct*>(&entry->symbol)) {
                     result_.symbols_.insert_or_assign(type_name, entry->symbol);
+                    Type receiver = (*st)->type();
+                    if ((*st)->is_generic() || !type_name->type_args().empty()) {
+                        std::vector<Type> args;
+                        for (const ast::TypeExpr* arg : type_name->type_args()) {
+                            args.push_back(resolve_type(arg));
+                        }
+                        receiver =
+                            instance_of(**st, args, type_name->span(), type_name->type_args());
+                        if (receiver.is_error()) {
+                            return std::nullopt;
+                        }
+                    }
+                    record(expr.object(), receiver);
                     if (name.name.empty()) {
                         return std::nullopt;
                     }
@@ -6109,7 +6126,7 @@ private:
                         .via_type = true,
                         .builtin = std::nullopt,
                         .object = TypeKind::Error,
-                        .receiver = TypeKind::Error,
+                        .receiver = receiver,
                     };
                 }
             }
@@ -6191,7 +6208,7 @@ private:
                        Code::StaticMemberMismatch,
                        i18n::format("`{}` は static メンバなので、型の名前から使う", name.name))
                        .primary(name.span)
-                       .help(i18n::format("`{}.{}` と書く", st->name(), name.name)));
+                       .help(i18n::format("`{}.{}` と書く", object.name(), name.name)));
             return std::nullopt;
         }
         if (!check_member_access(*member, name.span)) {
@@ -6250,7 +6267,7 @@ private:
     // `Color.Red` のように、左辺が enum の名前なら、その enum（名前の指すものも記録する）。
     const Enum* enum_of_type_name(const ast::MemberExpr& expr) {
         const auto* name = ast::dyn_cast<ast::NameExpr>(strip_parens(expr.object()));
-        if (name == nullptr || expr.is_optional()) {
+        if (name == nullptr || expr.is_optional() || !name->type_args().empty()) {
             return nullptr;
         }
         const Entry* entry = lookup(name->name());

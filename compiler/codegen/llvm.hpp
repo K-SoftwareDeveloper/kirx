@@ -22,6 +22,9 @@ struct LlvmProgram {
     bool threads = false;
 };
 
+// Queried lazily only when the IR requires version-specific intrinsics.
+using ClangVersion = unsigned (*)();
 std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
-                                         const source::SourceManager& sources);
+                                         const source::SourceManager& sources,
+                                         ClangVersion clang_major = nullptr);
 } // namespace kirx::codegen

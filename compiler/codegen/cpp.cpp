@@ -877,8 +877,9 @@ public:
                     continue;
                 }
                 line_directive(field->span());
-                line(std::format("{} {}::{} = {};", field_type(*field), record_name(st->type()),
-                                 field_name(*field), expr(*field->default_value())));
+                line(std::format("{}{} {}::{} = {};", owner_template_prefix(*st),
+                                 field_type(*field), record_name(st->type()), field_name(*field),
+                                 expr(*field->default_value())));
             }
         }
         for (const kir::Function* fn : module_.functions()) {
@@ -907,8 +908,9 @@ public:
             }
             if (!st->is_class() && !st->interfaces().empty()) {
                 line("");
-                line(std::format("{0}::{0}({1} v) : value(std::move(v)) {{}}", box_name(*st),
-                                 record_name(st->type())));
+                line(std::format("{}{}::{}({} v) : value(std::move(v)) {{}}",
+                                 owner_template_prefix(*st), box_name(st->type()),
+                                 base_box_name(*st), record_name(st->type())));
             }
             if (st->is_class() && !has_constructor(*st)) {
                 // 暗黙のコンストラクタ（フィールドの値は NewExpr で後から入れる）
@@ -1527,26 +1529,17 @@ private:
         for (const kir::Struct* iface : st.interfaces()) {
             bases.push_back(record_name(iface->type()));
         }
-        line(std::format("struct {} final : {} {{", box_name(st), join(bases)));
+        line(std::format("{}struct {} final : {} {{", owner_template_prefix(st), base_box_name(st),
+                         join(bases)));
         ++indent_;
         line(std::format("{} value;", record_name(st.type())));
-        line(std::format("explicit {}({} v);", box_name(st), record_name(st.type())));
+        line(std::format("explicit {}({} v);", base_box_name(st), record_name(st.type())));
         for (const Forwarder& f : forwarders(st)) {
             line(signature(*f.method, false) + (f.method->is_const() ? " const" : "") +
                  " override;");
         }
         --indent_;
         line("};");
-    }
-
-    // 型 type の struct / class / interface。
-    const kir::Struct* struct_of(Type type) const {
-        for (const kir::Struct* st : module_.structs()) {
-            if (st->type() == type) {
-                return st;
-            }
-        }
-        bug(i18n::tr("型に対応する struct がない"));
     }
 
     // 型 type（ジェネリックな struct なら型引数を当てはめた型）を宣言した struct。なければ
@@ -1563,8 +1556,16 @@ private:
         return nullptr;
     }
 
-    static std::string box_name(const kir::Struct& st) {
+    static std::string base_box_name(const kir::Struct& st) {
         return std::format("b_{}{}", st.type().node()->cpp_prefix, st.name());
+    }
+
+    std::string box_name(Type type) const {
+        const kir::Struct* st = declared_struct(type);
+        if (st == nullptr) {
+            bug(i18n::tr("型に対応する struct がない"));
+        }
+        return base_box_name(*st) + template_args(type.args());
     }
 
     // st（とその基底 class）が iface を実装していれば true。
@@ -1668,7 +1669,7 @@ private:
     }
 
     void forwarder_definition(const kir::Struct& st, const Forwarder& f) {
-        const std::string owner = st.is_class() ? record_name(st.type()) : box_name(st);
+        const std::string owner = st.is_class() ? record_name(st.type()) : box_name(st.type());
         std::string head = signature(*f.method, true);
         // signature は interface の名前で修飾するので、転送関数を持つ型の名前に置き換える
         head.replace(head.find(record_name(f.method->owner()->type()) + "::"),
@@ -1688,8 +1689,8 @@ private:
         } else {
             callee = std::format("this->{}", function_name(*f.impl));
         }
-        line(std::format("{}{} {{ return {}({}); }}", head, f.method->is_const() ? " const" : "",
-                         callee, join(args)));
+        line(std::format("{}{}{} {{ return {}({}); }}", owner_template_prefix(st), head,
+                         f.method->is_const() ? " const" : "", callee, join(args)));
     }
 
     std::string signature(const kir::Function& fn, bool definition) {
@@ -2157,7 +2158,7 @@ private:
             }
             case ExprKind::StaticField: {
                 const auto* f = kir::cast<kir::StaticFieldExpr>(&e);
-                return std::format("{}::{}", record_name(f->field().owner().type()),
+                return std::format("{}::{}", record_name(f->receiver_type()),
                                    field_name(f->field()));
             }
             case ExprKind::This:
@@ -2982,9 +2983,8 @@ private:
             case kir::Builtin::WeakLock:
                 return member_call("lock");
             case kir::Builtin::Box: {
-                const kir::Struct* st = struct_of(args.front()->type());
                 return std::format("{}{{{}make<{}>({})}}", cpp_type(e.type()), kRuntime,
-                                   box_name(*st), expr(*args.front()));
+                                   box_name(args.front()->type()), expr(*args.front()));
             }
             case kir::Builtin::OptionalCoalesce:
                 // 右辺は左辺に値がないときだけ評価する

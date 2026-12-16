@@ -1,0 +1,52 @@
+// ジェネリックな class の継承と interface への変換、型引数ごとの static フィールド。
+interface Score {
+    int score() const;
+};
+
+class Base {
+    protected int offset;
+    public Base(int offset) { this.offset = offset; }
+    public virtual int score() const => offset;
+};
+
+class Entry<T> : Base, Score {
+    T item;
+    public static int count = 0;
+
+    public Entry(T item, int offset) {
+        super(offset);
+        this.item = item;
+        count += 1;
+    }
+
+    public override int score() const => offset + count;
+};
+
+struct Box<T> : Score {
+    T item;
+    int value;
+    static int bonus = 1;
+    int score() const => value + bonus;
+};
+
+int bonus_of<T>(T item) => Box<T>.bonus;
+
+void main() {
+    auto first = Entry<int>(7, 10);
+    auto second = Entry<bool>(true, 20);
+    Base base = first;
+    Score score = second;
+    Entry<int>.count += 2;
+    println(base.score());         // expect: 13
+    println(score.score());        // expect: 21
+    println(Entry<bool>.count);    // expect: 1
+
+    auto box = Box<int>{3, 4};
+    Score copy = box;
+    box.value = 7;
+    Box<int>.bonus = 5;
+    println(copy.score());         // expect: 9
+    println(box.score());          // expect: 12
+    println(bonus_of(false));      // expect: 1
+    println(bonus_of(0));          // expect: 5
+}

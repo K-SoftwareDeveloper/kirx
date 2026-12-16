@@ -46,6 +46,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
@@ -390,6 +391,21 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
     return kirx::driver::project_output(build);
 }
 
+unsigned clang_major_version() {
+    const auto result =
+        kirx::driver::run_command({"clang", "-dumpversion"}, kirx::driver::compiler_env());
+    if (result && result->status == 0) {
+        const auto& output = result->output;
+        unsigned major = 0;
+        const auto parsed = std::from_chars(output.data(), output.data() + output.size(), major);
+        if (parsed.ec == std::errc{}) {
+            return major;
+        }
+    }
+    // Allow emit-llvm without a local clang, targeting LLVM 19 by default.
+    return 19;
+}
+
 int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& binary = {}) {
     SourceManager sources;
     DiagnosticEngine diagnostics;
@@ -404,7 +420,8 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
     if (!program->analysis || diagnostics.has_errors()) {
         return kFailure;
     }
-    const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis), sources);
+    const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis), sources,
+                                                 clang_major_version);
     if (!ir) {
         std::println(stderr, "Unsupported LLVM input: unsupported type, expression or statement");
         return kFailure;

@@ -1613,6 +1613,23 @@ TEST_CASE("ジェネリクス", "[sema][generics]") {
     CHECK(codes("T f<T>() => f();" + in_main("auto x = f();")) == Codes{Code::CannotInferType});
 }
 
+TEST_CASE("ジェネリック型の static フィールド", "[sema][generics]") {
+    const std::string box = "struct Box<T> { static T? item = null; } ";
+    auto a = analyze_ok(box + in_main("Box<int>.item = 1; auto v = Box<int>.item; "
+                                      "auto n = Box<Box<bool>>.item;"));
+    CHECK(a->init_type(1, 1).element() == Type{TypeKind::I32});
+    CHECK(a->init_type(1, 2).element().name() == "Box<bool>");
+    CHECK(codes(box + in_main("Box<int>.item = false;")) == Codes{Code::TypeMismatch});
+    CHECK(codes(box + in_main("auto v = Box.item;")) == Codes{Code::InvalidGeneric});
+    CHECK(codes(box + in_main("auto v = Box<int, int>.item;")) == Codes{Code::InvalidGeneric});
+    CHECK(codes("class N<T> { private static int k = 0; }" + in_main("int x = N<int>.k;")) ==
+          Codes{Code::InaccessibleMember});
+    CHECK(codes("struct S { static int n = 0; }" + in_main("int x = S<int>.n;")) ==
+          Codes{Code::InvalidGeneric});
+    CHECK(codes("struct S { int n; }" + in_main("auto s = S{1}; int x = s<int>.n;")) ==
+          Codes{Code::InvalidGeneric});
+}
+
 TEST_CASE("型引数の制約", "[sema][generics]") {
     // 組み込みの制約で比べられるようになる
     CHECK(codes("bool f<T: Equatable>(T a, T b) => a == b && a != b;" + in_main("")) == Codes{});

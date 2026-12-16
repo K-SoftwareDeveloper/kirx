@@ -10,10 +10,22 @@ void main() {
     test.assert_eq("left", "right");
 }
 ]=])
-foreach(sample threads threads_async threads_suspend parallel concurrency_paths failure)
+foreach(sample threads threads_async threads_suspend threads_resume parallel concurrency_paths failure)
     set(source "${CMAKE_CURRENT_LIST_DIR}/../cases/${sample}.kirx")
     if(sample STREQUAL "failure")
         set(source failure.kirx)
+    endif()
+    if(sample STREQUAL "threads_resume")
+        execute_process(COMMAND "${KIRX}" emit-llvm "${source}" OUTPUT_VARIABLE ir
+            WORKING_DIRECTORY "${WORK}" COMMAND_ERROR_IS_FATAL ANY)
+        # A blocking join gives the same stdout. Only the outer await may join.
+        string(REGEX MATCHALL "call i8 @llvm[.]coro[.]suspend" suspends "${ir}")
+        string(REGEX MATCHALL "call void @kirx_join" joins "${ir}")
+        list(LENGTH suspends suspend_count)
+        list(LENGTH joins join_count)
+        if(NOT suspend_count EQUAL 2 OR NOT join_count EQUAL 1)
+            message(FATAL_ERROR "Expected two coroutine suspensions and one outer join")
+        endif()
     endif()
     foreach(backend native llvm)
         set(flags)

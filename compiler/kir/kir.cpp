@@ -320,8 +320,9 @@ MethodCallExpr::MethodCallExpr(source::Span span, Expr* object, const Function& 
 FieldExpr::FieldExpr(source::Span span, Expr* object, const Field& field, std::optional<Type> type)
     : Expr(kKind, type.value_or(field.type()), span), object_(object), field_(&field) {}
 
-StaticFieldExpr::StaticFieldExpr(source::Span span, const Field& field)
-    : Expr(kKind, field.type(), span), field_(&field) {}
+StaticFieldExpr::StaticFieldExpr(source::Span span, const Field& field, Type receiver_type,
+                                 Type type)
+    : Expr(kKind, type, span), field_(&field), receiver_type_(receiver_type) {}
 
 const Function* Module::find_function(std::string_view name) const {
     const auto it =

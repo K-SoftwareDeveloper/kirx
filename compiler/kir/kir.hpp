@@ -729,12 +729,16 @@ class StaticFieldExpr final : public Expr {
 public:
     static constexpr ExprKind kKind = ExprKind::StaticField;
 
-    StaticFieldExpr(source::Span span, const Field& field);
+    StaticFieldExpr(source::Span span, const Field& field, Type receiver_type, Type type);
 
     [[nodiscard]] const Field& field() const { return *field_; }
 
+    // Box<int>.count なら Box<int>。型引数ごとに別の記憶領域を持つ。
+    [[nodiscard]] Type receiver_type() const { return receiver_type_; }
+
 private:
     const Field* field_;
+    Type receiver_type_;
 };
 
 // `this`（メソッドを呼んだ値）。

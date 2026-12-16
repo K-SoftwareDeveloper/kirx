@@ -11,7 +11,8 @@ int over(string x) => 2;         // expect-error: E0351
 
 struct Box<T> {
     T value;
-    static int count = 0;        // expect-error: E0316
+    static int count;            // expect-error: E0320
+    static int size() => 0;      // expect-error: E0316
 };
 struct Self<T> {
     Self<T>? next;               // expect-error: E0326

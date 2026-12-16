@@ -1003,10 +1003,15 @@ private:
 
     // フィールドの参照。object が nullptr なら、メソッドの中で名前だけで書いたフィールド
     // （static フィールドなら object は使わない）。
-    Expr* field_access(source::Span span, Expr* object, const sema::Field& field) {
+    Expr* field_access(source::Span span, Expr* object, const sema::Field& field,
+                       std::optional<Type> qualifier = std::nullopt) {
         const Field& kf = field_of(field);
         if (field.is_static()) {
-            return make<StaticFieldExpr>(span, kf);
+            // 基底 class の static フィールドは、派生 class の型引数によらず共有する。
+            const Type owner = kf.owner().type();
+            const Type receiver = kf.owner().is_generic() ? qualifier.value_or(owner) : owner;
+            return make<StaticFieldExpr>(span, kf, receiver,
+                                         analysis_.member_type(kf.type(), receiver));
         }
         if (object == nullptr) {
             object = this_expr(span);
@@ -1026,7 +1031,7 @@ private:
             return access;
         }
         const std::vector<Expr*> args{access};
-        return make<BuiltinCallExpr>(access->span(), field->type(), Builtin::WeakLock,
+        return make<BuiltinCallExpr>(access->span(), access->type(), Builtin::WeakLock,
                                      arena().copy(args));
     }
 
@@ -1106,8 +1111,10 @@ private:
                 expr.span(), type_of(expr), chain,
                 read_field(field_access(expr.span(), chain_value(expr, *chain), **field)));
         }
-        Expr* object = (*field)->is_static() ? nullptr : lower_expr(*expr.object());
-        return read_field(field_access(expr.span(), object, **field));
+        if ((*field)->is_static()) {
+            return read_field(field_access(expr.span(), nullptr, **field, type_of(*expr.object())));
+        }
+        return read_field(field_access(expr.span(), lower_expr(*expr.object()), **field));
     }
 
     static Builtin kir_builtin(sema::BuiltinMember member) {
