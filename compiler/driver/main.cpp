@@ -20,7 +20,6 @@
 
 #include "bindgen/bindgen.hpp"
 #include "codegen/llvm.hpp"
-#include "kir/lower.hpp"
 #include "diag/diagnostic.hpp"
 #include "diag/render.hpp"
 #include "driver/add.hpp"
@@ -29,12 +28,14 @@
 #include "driver/cmake_build.hpp"
 #include "driver/compile.hpp"
 #include "driver/deps.hpp"
+#include "driver/llvm_build.hpp"
 #include "driver/manifest.hpp"
 #include "driver/project.hpp"
 #include "driver/toolchain.hpp"
 #include "driver/update.hpp"
 #include "format/format.hpp"
 #include "i18n/i18n.hpp"
+#include "kir/lower.hpp"
 #include "lsp/server.hpp"
 #include "platform/platform.hpp"
 #include "source/source_manager.hpp"
@@ -46,7 +47,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
@@ -56,6 +56,7 @@
 #include <iostream>
 #include <optional>
 #include <print>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -143,6 +144,7 @@ struct BuildRequest {
     bool release = false;
     // 空でなければ、生成した C++ をここにも書き出す。
     std::string emit_cpp;
+    bool llvm = false;
 };
 
 // .kirx ファイルから実行ファイルを作る。診断はすべて表示する。成功したら true。
@@ -293,13 +295,16 @@ std::vector<std::filesystem::path> source_files(const std::filesystem::path& dir
     return files;
 }
 
-// プロジェクトをビルドする（src/ の .kirx を C++ にして、CMake + Ninja でビルドする）。成功したら
-// 実行ファイルのパス。診断はすべて表示する。
+std::optional<kirx::codegen::LlvmProgram>
+analyze_llvm(std::span<const kirx::driver::Package> packages, const std::filesystem::path& file);
+
+// プロジェクトをビルドする（src/ の .kirx を C++ または LLVM IR にして、CMake + Ninja
+// でビルドする）。成功したら 実行ファイルのパス。診断はすべて表示する。
 //
 // test なら `kirx test` 用にビルドする（src/ の .kirx
 // ファイルすべてのテストを走らせる実行ファイル を target/test/ に作る）。
 std::optional<std::filesystem::path> build_project(const Project& project, bool release,
-                                                   bool test = false) {
+                                                   bool test = false, bool llvm = false) {
     const SourceManager none;
     const auto toolchain = kirx::driver::find_toolchain();
     if (!toolchain) {
@@ -317,7 +322,8 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
         manifest = kirx::driver::load_manifest(project.root / "kirx.toml", sources, diagnostics);
         if (manifest) {
             packages = kirx::driver::time_build_step("package-resolution", [&] {
-                return kirx::driver::resolve_packages(project.root, *manifest, sources, diagnostics);
+                return kirx::driver::resolve_packages(project.root, *manifest, sources,
+                                                      diagnostics);
             });
         }
         // import した同梱のライブラリ（gfx など）を加え、その C/C++ ライブラリも使う
@@ -333,9 +339,8 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
         }
     }
     // C/C++ ライブラリ（[cpp.dependencies]）のための vcpkg を用意する
-    auto vcpkg = kirx::driver::time_build_step("vcpkg-preparation", [&] {
-        return kirx::driver::prepare_vcpkg(project.root, *manifest);
-    });
+    auto vcpkg = kirx::driver::time_build_step(
+        "vcpkg-preparation", [&] { return kirx::driver::prepare_vcpkg(project.root, *manifest); });
     if (!vcpkg) {
         print_diagnostic(vcpkg.error(), none);
         return std::nullopt;
@@ -353,7 +358,40 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
             root_file = project.root / "src" / kirx::source::kLibFile;
         }
     }
+    kirx::driver::ProjectBuild build = project.build(release);
+    if (llvm) {
+        const auto clang = kirx::driver::find_llvm_clang();
+        if (!clang) {
+            print_diagnostic(clang.error(), none);
+            return std::nullopt;
+        }
+        build.target_dir = project.root / "target" / "llvm";
+        build.llvm_clang = *clang;
+    }
     const auto generate = [&] -> std::optional<std::vector<kirx::codegen::CppFile>> {
+        if (llvm) {
+            auto ir = analyze_llvm(*packages, root_file);
+            if (!ir) {
+                return std::nullopt;
+            }
+            std::vector<kirx::codegen::CppFile> generated;
+            generated.push_back({"program.ll", std::move(ir->ir)});
+            if (ir->runtime) {
+                // Keep the support TU separate. Ninja tracks its included headers,
+                // so edits to a Kirx module only recompile the generated IR.
+                const auto defines = kirx::driver::llvm_runtime_macros(*ir);
+                std::string support;
+                for (const auto& macro : defines) {
+                    support += "#define " + macro + "\n";
+                }
+                support += "#include <../llvm_support.cpp>\n";
+                generated.push_back({"llvm_runtime.cpp", std::move(support), true});
+            }
+            if (!ir->cpp_bridge.empty()) {
+                generated.push_back({"llvm_bridge.cpp", std::move(ir->cpp_bridge), true});
+            }
+            return generated;
+        }
         SourceManager sources;
         DiagnosticEngine diagnostics;
         auto files = kirx::driver::compile_program_files(*packages, root_file, sources, diagnostics,
@@ -361,7 +399,6 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
         print_diagnostics(diagnostics, sources);
         return files;
     };
-    kirx::driver::ProjectBuild build = project.build(release);
     if (test) {
         build.target_dir = project.root / "target" / "test";
     }
@@ -391,39 +428,34 @@ std::optional<std::filesystem::path> build_project(const Project& project, bool 
     return kirx::driver::project_output(build);
 }
 
-unsigned clang_major_version() {
-    const auto result =
-        kirx::driver::run_command({"clang", "-dumpversion"}, kirx::driver::compiler_env());
-    if (result && result->status == 0) {
-        const auto& output = result->output;
-        unsigned major = 0;
-        const auto parsed = std::from_chars(output.data(), output.data() + output.size(), major);
-        if (parsed.ec == std::errc{}) {
-            return major;
-        }
-    }
-    // Allow emit-llvm without a local clang, targeting LLVM 19 by default.
-    return 19;
-}
-
-int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& binary = {}) {
+std::optional<kirx::codegen::LlvmProgram>
+analyze_llvm(std::span<const kirx::driver::Package> packages, const std::filesystem::path& file) {
     SourceManager sources;
     DiagnosticEngine diagnostics;
-    const std::vector<kirx::driver::Package> packages{
-        {.name = {}, .src_dir = file.parent_path(), .dependencies = {}}};
     const auto program = kirx::driver::analyze_program(packages, file, sources, diagnostics);
     if (program->analysis && !diagnostics.has_errors()) {
-        kirx::driver::check_entry_point(*program->analysis,
-                                        sources.file(program->modules.front().file->file), diagnostics);
+        kirx::driver::check_entry_point(
+            *program->analysis, sources.file(program->modules.front().file->file), diagnostics);
     }
     print_diagnostics(diagnostics, sources);
     if (!program->analysis || diagnostics.has_errors()) {
-        return kFailure;
+        return std::nullopt;
     }
-    const auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis), sources,
-                                                 clang_major_version);
+    std::string reason;
+    auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis), sources,
+                                           kirx::driver::clang_major_version, &reason);
     if (!ir) {
-        std::println(stderr, "Unsupported LLVM input: unsupported type, expression or statement");
+        std::println(stderr, "Unsupported LLVM input: {}",
+                     reason.empty() ? "unsupported type, expression or statement" : reason);
+    }
+    return ir;
+}
+
+int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& binary = {}) {
+    const std::vector<kirx::driver::Package> packages{
+        {.name = {}, .src_dir = file.parent_path(), .dependencies = {}}};
+    auto ir = analyze_llvm(packages, file);
+    if (!ir) {
         return kFailure;
     }
     if (binary.empty()) {
@@ -434,57 +466,24 @@ int emit_llvm(const std::filesystem::path& file, const std::filesystem::path& bi
     if (!temp) {
         return temp.error();
     }
-    const auto path = temp->path() / "program.ll";
+    auto path = temp->path() / "program.ll";
+    const SourceManager none;
     if (auto written = write_file(path, ir->ir); !written) {
-        print_diagnostic(written.error(), sources);
+        print_diagnostic(written.error(), none);
         return kFailure;
     }
-    std::vector<std::string> command{"clang", "-O2", path.string(), "-o", binary.string()};
-    if (ir->runtime) {
-        const auto toolchain = kirx::driver::find_toolchain();
-        if (!toolchain) {
-            print_diagnostic(toolchain.error(), sources);
+    std::filesystem::path bridge;
+    if (!ir->cpp_bridge.empty()) {
+        bridge = temp->path() / "llvm_bridge.cpp";
+        if (auto written = write_file(bridge, ir->cpp_bridge); !written) {
+            print_diagnostic(written.error(), none);
             return kFailure;
         }
-        const auto& include = toolchain->runtime_include;
-        if (ir->files || ir->json || ir->process || ir->threads) {
-            // Clang handles IR. Use the configured C++23 toolchain for std::expected.
-            auto object = (temp->path() / "program.o").string();
-            command.back() = object;
-            command.push_back("-c");
-            auto compiled = kirx::driver::run_command(command, kirx::driver::compiler_env());
-            if (!compiled || compiled->status != 0) {
-                std::println(stderr, "LLVM object generation failed: {}",
-                             compiled ? compiled->output : compiled.error());
-                return kFailure;
-            }
-            command = toolchain->cxx;
-            command.insert(command.end(), {"-O2", object, "-o", binary.string()});
-            if (ir->threads) {
-                command.emplace_back("-DKIRX_LLVM_THREADS");
-            }
-            if (ir->files) {
-                command.emplace_back("-DKIRX_LLVM_FILES");
-            }
-            if (ir->json) {
-                command.emplace_back("-DKIRX_LLVM_JSON");
-            }
-            if (ir->process) {
-                command.emplace_back("-DKIRX_LLVM_PROCESS");
-            }
-        } else {
-            command.front() = "clang++";
-        }
-        if (kirx::i18n::language() == kirx::i18n::Language::Japanese) {
-            command.emplace_back("-DKIRX_LANG_JA");
-        }
-        command.insert(command.end(), {"-std=c++23", "-I" + include.string(),
-                                       (include.parent_path() / "llvm_support.cpp").string()});
     }
-    const auto result = kirx::driver::run_command(command, kirx::driver::compiler_env());
-    if (!result || result->status != 0) {
-        std::println(stderr, "LLVM build failed (clang): {}",
-                     result ? result->output : result.error());
+    if (auto result = kirx::driver::compile_llvm(*ir, path, bridge, binary,
+                                                 std::filesystem::absolute(file).parent_path());
+        !result) {
+        print_diagnostic(result.error(), none);
         return kFailure;
     }
     return 0;
@@ -497,8 +496,8 @@ int export_cpp(const std::filesystem::path& file, const std::filesystem::path& d
     options.library = true;
     const std::vector<kirx::driver::Package> packages{
         {.name = {}, .src_dir = file.parent_path(), .dependencies = {}}};
-    const auto files = kirx::driver::compile_program_files(packages, file, sources, diagnostics,
-                                                           options);
+    const auto files =
+        kirx::driver::compile_program_files(packages, file, sources, diagnostics, options);
     print_diagnostics(diagnostics, sources);
     if (!files) {
         return kFailure;
@@ -506,8 +505,8 @@ int export_cpp(const std::filesystem::path& file, const std::filesystem::path& d
     // A fresh directory prevents overwriting host sources or linking stale modules.
     std::error_code ec;
     if (!std::filesystem::create_directories(directory, ec)) {
-        std::println(stderr, "Cannot create new output directory '{}': {}",
-                     directory.string(), ec ? ec.message() : "already exists");
+        std::println(stderr, "Cannot create new output directory '{}': {}", directory.string(),
+                     ec ? ec.message() : "already exists");
         return kFailure;
     }
     for (const auto& unit : *files) {
@@ -526,6 +525,10 @@ int export_cpp(const std::filesystem::path& file, const std::filesystem::path& d
 }
 
 int run_build(BuildRequest request) {
+    if (request.llvm && (!request.release || !request.emit_cpp.empty())) {
+        std::println(stderr, "--llvm requires --release and excludes --emit-cpp");
+        return kFailure;
+    }
     if (request.source.empty()) {
         const std::optional<Project> project = find_project();
         if (!project) {
@@ -541,7 +544,7 @@ int run_build(BuildRequest request) {
             return kFailure;
         }
         const std::optional<std::filesystem::path> binary =
-            build_project(*project, request.release);
+            build_project(*project, request.release, false, request.llvm);
         if (!binary) {
             return kFailure;
         }
@@ -555,6 +558,9 @@ int run_build(BuildRequest request) {
     }
     if (request.output.empty()) {
         request.output = default_output(request.source);
+    }
+    if (request.llvm) {
+        return emit_llvm(request.source, request.output);
     }
     auto work_dir = make_work_dir();
     if (!work_dir) {
@@ -604,8 +610,8 @@ int run_run(std::string source, bool release, bool llvm, std::vector<std::string
         args.insert(args.begin(), std::move(source));
         source.clear();
     }
-    if (llvm && (source.empty() || !release)) {
-        std::println(stderr, "--llvm requires a .kirx file and --release");
+    if (llvm && !release) {
+        std::println(stderr, "--llvm requires --release");
         return kFailure;
     }
     if (source.empty()) {
@@ -613,7 +619,8 @@ int run_run(std::string source, bool release, bool llvm, std::vector<std::string
         if (!project) {
             return kFailure;
         }
-        const std::optional<std::filesystem::path> binary = build_project(*project, release);
+        const std::optional<std::filesystem::path> binary =
+            build_project(*project, release, false, llvm);
         if (!binary) {
             return kFailure;
         }
@@ -935,7 +942,7 @@ int main(int argc, char** argv) {
     std::string output;
     build_cmd->add_option("-o,--output", output,
                           "Output executable (default: the file name without .kirx)");
-    build_cmd->add_flag("--llvm", build_llvm, "Use experimental LLVM backend (single file, --release)");
+    build_cmd->add_flag("--llvm", build_llvm, "Use experimental LLVM backend (requires --release)");
     build_cmd->add_flag("--release", build_request.release,
                         "Optimize, and wrap around on integer overflow instead of panicking");
     build_cmd->add_option("--emit-cpp", build_request.emit_cpp,
@@ -949,7 +956,7 @@ int main(int argc, char** argv) {
         app.add_subcommand("run", "Build and run the project in this directory, or a .kirx file");
     run_cmd->add_option("file", run_source,
                         "The .kirx file to run (default: the project in this directory)");
-    run_cmd->add_flag("--llvm", run_llvm, "Use experimental LLVM backend (single file, --release)");
+    run_cmd->add_flag("--llvm", run_llvm, "Use experimental LLVM backend (requires --release)");
     run_cmd->add_flag("--release", run_release,
                       "Optimize, and wrap around on integer overflow instead of panicking");
     run_cmd->add_option("args", run_args, "Arguments for the program (after --)");
@@ -1001,9 +1008,11 @@ int main(int argc, char** argv) {
     import_cmd->add_option("-o,--output", cpp_output, "New .kirx file beside header")->required();
     import_cmd->add_option("--python", python, "Python interpreter with clang.cindex");
     import_cmd->add_option("--type", cpp_types, "Template arguments, e.g. i32,f64 (repeatable)")
-        ->expected(1, -1)->allow_extra_args(false);
+        ->expected(1, -1)
+        ->allow_extra_args(false);
     import_cmd->add_option("--flag", clang_flags, "Clang parsing option (repeatable)")
-        ->expected(1, -1)->allow_extra_args(false);
+        ->expected(1, -1)
+        ->allow_extra_args(false);
 
     CLI::App* bindgen_cmd = app.add_subcommand(
         "bindgen", "Generate extern cpp declarations (.kirx) from a C header (needs libclang)");
@@ -1013,8 +1022,9 @@ int main(int argc, char** argv) {
         ->required();
     bindgen_cmd->add_option("--prefix", bindgen_options.prefixes,
                             "Only names starting with this (case-insensitive. repeatable)");
-    bindgen_cmd->add_option("--allow", bindgen_allow,
-                            "A file listing functions and optional types and constants (one per line)");
+    bindgen_cmd->add_option(
+        "--allow", bindgen_allow,
+        "A file listing functions and optional types and constants (one per line)");
     bindgen_cmd
         ->add_option("--clang-arg", bindgen_options.clang_args,
                      "An option for libclang, such as -I<dir> (repeatable)")
@@ -1051,8 +1061,8 @@ int main(int argc, char** argv) {
         return run_add(add_request);
     }
     if (import_cmd->parsed()) {
-        std::vector<std::string> command{
-            python, kirx::driver::cpp_import_tool().string(), "-o", cpp_output};
+        std::vector<std::string> command{python, kirx::driver::cpp_import_tool().string(), "-o",
+                                         cpp_output};
         for (const auto& type : cpp_types) {
             command.push_back("--type=" + type);
         }
@@ -1079,15 +1089,8 @@ int main(int argc, char** argv) {
         return export_cpp(export_source, export_directory);
     }
     if (build_cmd->parsed()) {
-        if (build_llvm) {
-            if (build_request.source.empty() || !build_request.release || !build_request.emit_cpp.empty()) {
-                std::println(stderr, "--llvm requires a file and --release, and excludes --emit-cpp");
-                return kFailure;
-            }
-            return emit_llvm(build_request.source, output.empty() ? default_output(build_request.source)
-                                                                  : std::filesystem::path{output});
-        }
         build_request.output = output;
+        build_request.llvm = build_llvm;
         return run_build(std::move(build_request));
     }
     if (run_cmd->parsed()) {

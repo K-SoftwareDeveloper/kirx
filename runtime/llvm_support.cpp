@@ -63,6 +63,13 @@ thread_local bool worker = false;
 thread_local unsigned scope_depth = 0;
 std::vector<std::unique_ptr<Text>> strings;
 std::unordered_set<const Text*> live;
+// C code may invoke an exported callback on its own threads, for which
+// ThreadScope cannot guarantee the text arena is quiescent.
+std::atomic<bool> c_callbacks{false};
+
+bool skip_text_collection() {
+    return worker || scope_depth || c_callbacks.load(std::memory_order_acquire);
+}
 
 const Text* keep(Text value) {
     if (value.size() == 0) {
@@ -83,12 +90,21 @@ const Text* formatted(T value, const char* pattern) {
 
 // Only collect allocations made since entering the loop. Caller values
 // and temporaries that predate the checkpoint cannot be invalidated.
+extern "C" void kirx_register_c_callback() {
+    std::lock_guard guard(arena_lock);
+    c_callbacks.store(true, std::memory_order_release);
+}
+
 extern "C" std::uint64_t kirx_text_checkpoint() {
-    return (worker || scope_depth) ? 0 : strings.size();
+    if (skip_text_collection()) {
+        return 0;
+    }
+    std::lock_guard guard(arena_lock);
+    return skip_text_collection() ? 0 : strings.size();
 }
 
 extern "C" void kirx_text_mark(const Text* value) {
-    if (worker || scope_depth) {
+    if (skip_text_collection()) {
         return;
     }
     if (value) {
@@ -97,7 +113,13 @@ extern "C" void kirx_text_mark(const Text* value) {
 }
 
 extern "C" void kirx_text_collect(std::uint64_t checkpoint) {
-    if (worker || scope_depth) {
+    if (skip_text_collection()) {
+        return;
+    }
+    // Serialize collection with publishing callbacks and allocating text.
+    std::lock_guard guard(arena_lock);
+    if (skip_text_collection()) {
+        live.clear();
         return;
     }
     auto end = static_cast<std::size_t>(checkpoint);

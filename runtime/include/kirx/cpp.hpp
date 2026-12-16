@@ -228,10 +228,10 @@ template <typename T, typename F>
     return c_field<T>(const_cast<F&>(field)); // NOLINT(cppcoreguidelines-pro-type-const-cast)
 }
 
-// C++ の関数 function から例外が飛んできた。what は例外のメッセージ（std::exception でない
-// 例外なら nullptr）。location は呼んだ所（.kirx の行）。
-[[noreturn]] inline void cpp_exception(std::string_view function, const char* what,
-                                       std::source_location location) noexcept {
+// Used by both the native and LLVM C++ wrappers. The LLVM caller has
+// explicit path/line data rather than a C++ std::source_location.
+[[noreturn]] inline void cpp_exception_at(std::string_view function, const char* what,
+                                          std::string_view path, std::uint_least32_t line) noexcept {
     std::string message = KIRX_MSG("C++ の関数 `", "C++ function `");
     message += function;
     message += KIRX_MSG("` が例外を投げた", "` threw an exception");
@@ -241,7 +241,12 @@ template <typename T, typename F>
     } else {
         message += KIRX_MSG("（std::exception ではない例外）", " (not a std::exception)");
     }
-    panic(message, location);
+    panic_at(message, path, line);
+}
+
+[[noreturn]] inline void cpp_exception(std::string_view function, const char* what,
+                                       std::source_location location) noexcept {
+    cpp_exception_at(function, what, location.file_name(), location.line());
 }
 
 } // namespace kirx::rt

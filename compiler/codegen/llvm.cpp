@@ -10,6 +10,7 @@
 #include <format>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace kirx::codegen {
@@ -17,8 +18,8 @@ namespace {
 using namespace kir;
 
 struct Emitter {
-    Emitter(const source::SourceManager& manager, ClangVersion version)
-        : sources(manager), clang_major(version) {}
+    Emitter(const source::SourceManager& manager, ClangVersion version, std::string* error)
+        : sources(manager), clang_major(version), reason(error) {}
 
     const source::SourceManager& sources;
     std::string globals;
@@ -29,6 +30,7 @@ struct Emitter {
     bool process = false;
     bool threads = false;
     ClangVersion clang_major;
+    std::string* reason;
     bool coroutine = false;
     std::string coro_end;
     std::string void_return;
@@ -70,8 +72,19 @@ struct Emitter {
         return t;
     }
 
+    std::string ffi_unsupported(std::string message) const {
+        if (reason && reason->empty()) {
+            *reason = std::move(message);
+        }
+        return {};
+    }
+
     std::string ir_type(Type type, bool layout = false) {
         type = resolve(type);
+        if (type.is_struct() && extern_records.contains(type.as_struct())) {
+            return ffi_unsupported("extern cpp record values are not supported: " +
+                                   std::string(extern_records.at(type.as_struct())->cpp_name()));
+        }
         if (type.is_sync() || type.kind() == TypeKind::ThreadHandle ||
             type.kind() == TypeKind::ThreadScope) {
             return "ptr";
@@ -112,7 +125,7 @@ struct Emitter {
         if (type.is_char()) {
             return "i32";
         }
-        if (type.is_pointer() || type.is_string()) {
+        if (type.is_pointer() || type.is_c_function() || type.is_string()) {
             return "ptr";
         }
         if (type.is_array()) {
@@ -388,7 +401,8 @@ struct Emitter {
         const auto to = e.type();
         const auto src = ir_type(from);
         const auto dst = ir_type(to);
-        if (from.is_class() && to.is_class() && src == "ptr" && dst == "ptr") {
+        if ((from.is_class() && to.is_class() && src == "ptr" && dst == "ptr") ||
+            (from.is_pointer() && to.is_pointer())) {
             return expression(*e.operand());
         }
         if (from.is_char() && to.is_integer()) {
@@ -1869,6 +1883,350 @@ struct Emitter {
         return instruction("call " + ir_type(e.type()) + " " + fn + "(" + args + ")");
     }
 
+    // Only an opaque C ABI crosses from LLVM into the C++ compiler. In
+    // particular, C++ aggregate layout and return conventions never cross it.
+    std::string cpp_boundary_type(Type t, bool pointee = false) const {
+        using enum TypeKind;
+        switch (t.kind()) {
+            case Void:
+                return "void";
+            case Bool:
+                return "bool";
+            case Char:
+                return "char32_t";
+            case I8:
+                return "std::int8_t";
+            case I16:
+                return "std::int16_t";
+            case I32:
+                return "std::int32_t";
+            case I64:
+                return "std::int64_t";
+            case U8:
+                return "std::uint8_t";
+            case U16:
+                return "std::uint16_t";
+            case U32:
+                return "std::uint32_t";
+            case U64:
+                return "std::uint64_t";
+            case ISize:
+                return "std::intptr_t";
+            case USize:
+                return "std::uintptr_t";
+            case F32:
+                return "float";
+            case F64:
+                return "double";
+            case String:
+                return pointee ? "" : "::kirx::rt::String";
+            case Struct: {
+                auto it = extern_records.find(t.as_struct());
+                return pointee && it != extern_records.end() ? std::string(it->second->cpp_name())
+                                                             : "";
+            }
+            case Pointer: {
+                auto e = cpp_boundary_type(t.element(), true);
+                return e.empty() ? "" : e + (t.is_const_pointer() ? " const*" : "*");
+            }
+            case CFunction: {
+                if (!c_callback_type(t)) {
+                    return {};
+                }
+                auto signature = cpp_boundary_type(t.return_type()) + "(";
+                std::string separator;
+                for (auto param : t.params()) {
+                    signature += separator + cpp_boundary_type(param);
+                    separator = ", ";
+                }
+                return "std::add_pointer_t<" + signature + ")>";
+            }
+            default:
+                return {};
+        }
+    }
+
+    bool c_callback_type(Type type) const {
+        auto scalar = [&](Type t) {
+            return t.is_numeric() || t.is_bool() || t.is_char() ||
+                   (t.is_pointer() && !cpp_boundary_type(t.element(), true).empty());
+        };
+        return (type.return_type().is_void() || scalar(type.return_type())) &&
+               std::ranges::all_of(type.params(), scalar);
+    }
+
+    std::string cpp_bridge_defs;
+    std::unordered_map<const sema::Struct*, const Struct*> extern_records;
+    std::set<std::string> ffi_symbols;
+
+    std::string ffi_prepare(const Function& fn) {
+        if (fn.owner() || !names.contains(&fn) || !fn.is_extern()) {
+            return ffi_unsupported("unsupported extern cpp declaration: " + std::string(fn.name()));
+        }
+        auto result = fn.return_type();
+        auto ret = cpp_boundary_type(result);
+        if (ret.empty()) {
+            return ffi_unsupported("unsupported extern cpp return type: " +
+                                   std::string(fn.cpp_name()));
+        }
+        auto name = "kirx_ffi_" + names.at(&fn).substr(5); // kirx.<number>
+        if (ffi_symbols.contains(name)) {
+            return name;
+        }
+        std::string args, aliases, params, decl;
+        for (std::size_t i = 0; i < fn.params().size(); ++i) {
+            const auto& param = *fn.params()[i];
+            auto kind = param.type();
+            auto cpp = cpp_boundary_type(kind);
+            if (cpp.empty() || (param.is_ref() && kind.is_string()) ||
+                ((param.is_ref() || param.is_const_ref()) && kind.is_bool())) {
+                // LLVM's i1 storage does not guarantee C++ bool object representation.
+                return ffi_unsupported(
+                    "unsupported extern cpp parameter: " + std::string(fn.cpp_name()) + " (" +
+                    std::string(param.name()) + ")");
+            }
+            auto index = std::to_string(i);
+            auto alias = "T" + index;
+            auto arg = "a" + index;
+            if (!kind.is_string() && !kind.is_bool()) {
+                aliases += "    using " + alias + " = " + cpp + ";\n";
+            }
+            params += "void* " + arg + ", ";
+            decl += "ptr, ";
+            if (!args.empty()) {
+                args += ", ";
+            }
+            if (param.is_ref()) {
+                args += "*static_cast<" + alias + "*>(" + arg + ")";
+            } else if (param.is_const_ref() && !kind.is_string()) {
+                args += "::kirx::rt::to_cpp(*static_cast<" + alias + " const*>(" + arg + "))";
+            } else if (kind.is_string()) {
+                args += "::kirx::rt::to_cpp(kirx_ffi_text(" + arg + "))";
+            } else if (kind.is_bool()) {
+                args += "(*static_cast<unsigned char const*>(" + arg + ") != 0)";
+            } else {
+                args += "::kirx::rt::to_cpp(kirx_ffi_load<" + alias + ">(" + arg + "))";
+            }
+        }
+        ffi_symbols.insert(name);
+        runtime = true;
+        declarations.insert("declare void @" + name + "(" + decl + "ptr, ptr, i32)\n");
+        auto symbol = fn.cpp_name();
+        auto display = symbol.starts_with("::") ? symbol.substr(2) : symbol;
+        // A macro must be evaluated without a leading ::, e.g. #define LIMIT 100.
+        std::string call =
+            fn.is_constant() ? std::string(display) : std::format("{}({})", symbol, args);
+        if (fn.is_constant() && display.contains("::")) {
+            call = std::string(symbol);
+        }
+        cpp_bridge_defs += "extern \"C\" void " + name + "(" + params +
+                           (result.is_void() ? "[[maybe_unused]] " : "") +
+                           "void* out, const char* path, std::uint32_t line) noexcept {\n" +
+                           aliases + "    try {\n";
+        if (result.is_void()) {
+            cpp_bridge_defs += "        " + call + ";\n";
+        } else {
+            cpp_bridge_defs +=
+                "        auto result = ::kirx::rt::from_cpp<" + ret + ">(" + call + ");\n";
+            if (result.is_string()) {
+                cpp_bridge_defs += "        auto view = result.view();\n"
+                                   "        auto handle = kirx_text(view.data(), view.size());\n"
+                                   "        kirx_ffi_store(out, handle);\n";
+            } else if (result.is_bool()) {
+                cpp_bridge_defs +=
+                    "        kirx_ffi_store(out, static_cast<unsigned char>(result));\n";
+            } else {
+                cpp_bridge_defs += "        kirx_ffi_store(out, result);\n";
+            }
+        }
+        cpp_bridge_defs += "    } catch (const std::exception& e) {\n"
+                           "        ::kirx::rt::cpp_exception_at(\"" +
+                           std::string(display) +
+                           "\", e.what(), path, line);\n"
+                           "    } catch (...) {\n"
+                           "        ::kirx::rt::cpp_exception_at(\"" +
+                           std::string(display) +
+                           "\", nullptr, path, line);\n"
+                           "    }\n}\n\n";
+        return name;
+    }
+
+    std::string ffi_pass(Type type, const std::string& value) {
+        auto ty = ir_type(type);
+        if (type.is_string()) {
+            return value;
+        }
+        if (type.is_bool()) {
+            auto ptr = scratch("i8");
+            write_value("i8", ptr, instruction("zext i1 " + value + " to i8"));
+            return ptr;
+        }
+        auto ptr = scratch(ty);
+        write_value(ty, ptr, value);
+        return ptr;
+    }
+
+    std::string ffi_invoke(const Function& fn, const std::string& name,
+                           const std::vector<std::string>& slots, source::Span span) {
+        auto result = fn.return_type();
+        auto type = ir_type(result);
+        auto out = result.is_void() ? "null" : scratch(result.is_bool() ? "i8" : type);
+        std::string args;
+        for (const auto& s : slots) {
+            args += "ptr " + s + ", ";
+        }
+        text += "  call void @" + name + "(" + args + "ptr " + out + ", " + location(span) + ")\n";
+        if (result.is_void()) {
+            return "void";
+        }
+        if (result.is_string()) {
+            ++string_operations;
+        }
+        if (result.is_bool()) {
+            auto value = instruction("load i8, ptr " + out);
+            return instruction("icmp ne i8 " + value + ", 0");
+        }
+        return instruction("load " + type + ", ptr " + out);
+    }
+
+    std::string ffi_call(const CallExpr& e) {
+        const auto& fn = e.callee();
+        auto name = ffi_prepare(fn);
+        if (name.empty() || e.args().size() != fn.params().size()) {
+            return {};
+        }
+        std::vector<std::string> args(e.args().size());
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            auto j = e.order().empty() ? i : e.order()[i];
+            const auto& p = *fn.params()[j];
+            const auto& arg = *e.args()[j];
+            auto type = p.type();
+            auto value = p.is_ref() || (p.is_const_ref() && !type.is_string())
+                             ? address(arg, p.is_const_ref())
+                             : expression(arg);
+            if (value.empty()) {
+                return {};
+            }
+            args[j] = p.is_ref() || p.is_const_ref() ? value : ffi_pass(type, value);
+        }
+        return ffi_invoke(fn, name, args, e.span());
+    }
+
+    std::string ffi_function_value(const FunctionRefExpr& e) {
+        const auto& fn = e.function();
+        auto name = ffi_prepare(fn);
+        if (name.empty() || fn.is_constant()) {
+            return {};
+        }
+        for (auto* p : fn.params()) {
+            if (p->is_ref() || p->is_const_ref()) {
+                return {};
+            }
+        }
+        // IR-native adapter for a Kirx first-class function. The bridge itself
+        // is the same one used at a direct call site.
+        auto outer = std::exchange(text, {});
+        auto outer_allocations = std::exchange(allocations, {});
+        auto adapter = "@" + names.at(&fn) + ".ffi." + std::to_string(next++);
+        auto ret = fn.return_type().is_void() ? "void" : ir_type(fn.return_type());
+        text = "define internal " + ret + " " + adapter + "(ptr %env";
+        for (std::size_t i = 0; i < fn.params().size(); ++i) {
+            text += ", " + ir_type(fn.params()[i]->type()) + " %a" + std::to_string(i);
+        }
+        text += ") {\n";
+        auto entry = text.size();
+        std::vector<std::string> args;
+        for (std::size_t i = 0; i < fn.params().size(); ++i) {
+            args.push_back(ffi_pass(fn.params()[i]->type(), "%a" + std::to_string(i)));
+        }
+        auto value = ffi_invoke(fn, name, args, e.span());
+        text += "  ret " + ret + (ret == "void" ? "" : " " + value) + "\n}\n";
+        text.insert(entry, allocations);
+        globals += std::exchange(text, std::move(outer));
+        allocations = std::move(outer_allocations);
+        return "{ ptr " + adapter + ", ptr null }";
+    }
+
+    std::string c_callback(const FunctionRefExpr& e) {
+        const auto& fn = e.function();
+        if (!c_callback_type(e.type()) || fn.is_extern()) {
+            return {};
+        }
+        auto symbol = "@" + names.at(&fn) + ".callback";
+        if (ffi_symbols.insert(symbol).second) {
+            // Sign/zero extension matches Clang's ABI for small integers and bool.
+            auto extension = [](Type t) -> std::string_view {
+                if (t.is_bool()) {
+                    return "zeroext ";
+                }
+                if (t.is_integer() && t.bit_width() < 32) {
+                    return t.is_signed_integer() ? "signext " : "zeroext ";
+                }
+                return "";
+            };
+            auto result = fn.return_type();
+            auto ret = result.is_void() ? "void" : ir_type(result);
+            globals +=
+                "define internal " + std::string(extension(result)) + ret + " " + symbol + "(";
+            std::string args = "ptr null";
+            for (std::size_t i = 0; i < fn.params().size(); ++i) {
+                auto t = fn.params()[i]->type();
+                auto param = ir_type(t);
+                auto value = "%a" + std::to_string(i);
+                if (i) {
+                    globals += ", ";
+                }
+                globals += param + " " + std::string(extension(t)) + value;
+                args += ", " + param + " " + value;
+            }
+            globals += std::string(") {\n  ") + (result.is_void() ? "" : "%r = ") + "call " + ret +
+                       " @" + names.at(&fn) + "(" + args + ")\n  ret " + ret +
+                       (result.is_void() ? "" : " %r") + "\n}\n";
+        }
+        runtime = true;
+        declarations.insert("declare void @kirx_register_c_callback()\n");
+        text += "  call void @kirx_register_c_callback()\n";
+        return symbol;
+    }
+
+    std::string ffi_source(const Module& module) const {
+        if (cpp_bridge_defs.empty()) {
+            return {};
+        }
+        std::string cpp = "// C++ ABI bridge for the LLVM backend. No Kirx bodies in this file.\n"
+                          "#include <kirx/cpp.hpp>\n"
+                          "#include <cstdint>\n"
+                          "#include <cstddef>\n"
+                          "#include <cstring>\n"
+                          "#include <exception>\n"
+                          "#include <type_traits>\n";
+        std::set<std::string> includes;
+        for (const auto& m : module.modules()) {
+            for (const auto& h : m.cpp_includes) {
+                if (includes.insert(h).second) {
+                    cpp += h.starts_with('<') ? "#include " + h + "\n" : "#include \"" + h + "\"\n";
+                }
+            }
+        }
+        cpp += "\nstatic_assert(sizeof(void*) == 8, \"the Kirx LLVM ABI requires 64-bit pointers\");\n"
+               "extern \"C\" const ::kirx::rt::String* kirx_text(const char*, std::uint64_t);\n"
+               "namespace {\n"
+               "[[maybe_unused]] const ::kirx::rt::String& kirx_ffi_text(const void* data) {\n"
+               "    static const ::kirx::rt::String empty;\n"
+               "    return data ? *static_cast<const ::kirx::rt::String*>(data) : empty;\n"
+               "}\n"
+               "template <class T> T kirx_ffi_load(const void* data) {\n"
+               "    T value;\n"
+               "    std::memcpy(&value, data, sizeof(value));\n"
+               "    return value;\n"
+               "}\n"
+               "template <class T> void kirx_ffi_store(void* data, T value) {\n"
+               "    std::memcpy(data, &value, sizeof(value));\n"
+               "}\n"
+               "} // namespace\n\n";
+        return cpp + cpp_bridge_defs;
+    }
+
     std::string specialize(const Function& fn, std::span<const Type> args,
                            Type receiver = TypeKind::Error) {
         if (args.empty() && !(fn.owner() && fn.owner()->is_generic())) {
@@ -2303,6 +2661,9 @@ struct Emitter {
             label("donechain" + id);
             return effect ? "void" : instruction("load " + type + ", ptr " + slot);
         }
+        if (e.kind() == ExprKind::AddrOf) {
+            return address(*cast<AddrOfExpr>(&e)->place());
+        }
         if (e.kind() == ExprKind::New) {
             return instance(*cast<NewExpr>(&e));
         }
@@ -2319,6 +2680,13 @@ struct Emitter {
             auto& fn = cast<FunctionRefExpr>(&e)->function();
             if (!names.contains(&fn) || fn.owner() || names.at(&fn) == "main") {
                 return {};
+            }
+            const auto& ref = *cast<FunctionRefExpr>(&e);
+            if (e.type().is_c_function()) {
+                return c_callback(ref);
+            }
+            if (fn.is_extern()) {
+                return ffi_function_value(ref);
             }
             return "{ ptr @" + names.at(&fn) + ", ptr null }";
         }
@@ -2366,9 +2734,13 @@ struct Emitter {
                 }
                 return object_ptr(type, layout, value);
             }
-            if (call.builtin() == Builtin::OptionalNone && e.type().is_optional() &&
-                !ir_type(e.type()).empty()) {
-                return "zeroinitializer";
+            if (call.builtin() == Builtin::OptionalNone) {
+                if (e.type().is_pointer() || e.type().is_c_function()) {
+                    return "null";
+                }
+                if (e.type().is_optional() && !ir_type(e.type()).empty()) {
+                    return "zeroinitializer";
+                }
             }
             if (call.builtin() == Builtin::OptionalWrap) {
                 auto value = expression(*call.args()[0]);
@@ -2574,6 +2946,11 @@ struct Emitter {
             auto* method = e.kind() == ExprKind::MethodCall ? cast<MethodCallExpr>(&e) : nullptr;
             auto* call = method ? nullptr : cast<CallExpr>(&e);
             const auto& callee = method ? method->method() : call->callee();
+            if (callee.is_extern()) {
+                return call ? ffi_call(*call)
+                            : ffi_unsupported("extern cpp methods are not supported: " +
+                                              std::string(callee.name()));
+            }
             auto name = specialize(callee, method ? method->type_args() : call->type_args(),
                                    method && method->object() ? method->object()->type()
                                                               : Type{TypeKind::Error});
@@ -2718,7 +3095,14 @@ struct Emitter {
             auto cmp = instruction("call i32 @kirx_compare(ptr " + lhs + ", ptr " + rhs + ")");
             return instruction("icmp " + predicate + " i32 " + cmp + ", 0");
         }
-        if (resolve(op.lhs()->type()).is_pointer()) {
+        if (resolve(op.lhs()->type()).is_pointer() || resolve(op.lhs()->type()).is_c_function()) {
+            if (op.op() == BinaryOp::Eq || op.op() == BinaryOp::Ne) {
+                return instruction("icmp " + std::string(op.op() == BinaryOp::Eq ? "eq" : "ne") +
+                                   " ptr " + lhs + ", " + rhs);
+            }
+            if (resolve(op.lhs()->type()).is_c_function()) {
+                return {};
+            }
             auto element = ir_type(resolve(op.lhs()->type()).element());
             if (element.empty() || !resolve(op.rhs()->type()).is_integer() ||
                 (op.op() != BinaryOp::Add && op.op() != BinaryOp::Sub)) {
@@ -3160,8 +3544,11 @@ struct Emitter {
 
 std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
                                          const source::SourceManager& sources,
-                                         ClangVersion clang_major) {
-    Emitter out{sources, clang_major};
+                                         ClangVersion clang_major, std::string* reason) {
+    if (reason) {
+        reason->clear();
+    }
+    Emitter out{sources, clang_major, reason};
     for (auto* en : module.enums()) {
         out.variants.emplace(en->type().as_enum(), en);
         if (en->is_simple()) {
@@ -3171,6 +3558,7 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
     std::vector<const Function*> functions;
     for (auto* record : module.structs()) {
         if (record->is_extern()) {
+            out.extern_records.emplace(record->type().as_struct(), record);
             continue;
         }
         out.records.emplace(record->type().as_struct(), record);
@@ -3195,7 +3583,7 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
                                   : std::format("kirx.{}", out.names.size()));
     }
     for (const auto* fn : functions) {
-        if (!fn->type_params().empty()) {
+        if (!fn->type_params().empty() || fn->is_extern()) {
             continue;
         }
         if (!out.function({out.names.at(fn), fn, nullptr, {}, fn->owner()})) {
@@ -3211,6 +3599,7 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
     }
     ir += out.globals;
     ir += out.text;
-    return LlvmProgram{std::move(ir), out.runtime, out.files, out.json, out.process, out.threads};
+    return LlvmProgram{std::move(ir), out.runtime, out.files, out.json, out.process, out.threads,
+                       out.ffi_source(module)};
 }
 } // namespace kirx::codegen

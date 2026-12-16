@@ -80,6 +80,8 @@ struct CMakeProject {
     std::vector<std::string> vcpkg_ports = {};
     // pkg-config で探してリンクする OS のライブラリ（`glfw3>=3.3` の形）。
     std::vector<std::string> system_packages = {};
+    // Generated IR, compiled with clang; the resulting object is linked by CXX.
+    std::string llvm_source = {};
     // NOLINTEND(readability-redundant-member-init)
 };
 
@@ -104,6 +106,7 @@ struct ProjectBuild {
     std::vector<std::filesystem::path> cpp_dirs = {};
     // pkg-config で探してリンクする OS のライブラリ（[system.dependencies]）。
     std::vector<SystemDependency> system_dependencies = {};
+    std::optional<std::filesystem::path> llvm_clang = std::nullopt;
     // NOLINTEND(readability-redundant-member-init)
 
     [[nodiscard]] std::filesystem::path target() const {

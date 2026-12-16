@@ -73,6 +73,13 @@ environment_with(const std::vector<std::pair<std::string, std::string>>& overrid
 [[nodiscard]] std::expected<std::filesystem::path, std::string>
 make_temp_dir(std::string_view prefix);
 
+// Per-user cache storage on POSIX. Reject paths shared with other users.
+[[nodiscard]] std::optional<std::filesystem::path> private_cache_dir(std::string_view app);
+
+// Create a uniquely named temporary work directory within an already private parent.
+[[nodiscard]] std::expected<std::filesystem::path, std::string>
+make_temp_dir(std::string_view prefix, const std::filesystem::path& base);
+
 // 子プロセスの終了状態（reproc の wait が返す値）がシグナルで止まったことを表していれば、
 // そのシグナルの番号。Windows にシグナルはないので、いつも nullopt。
 [[nodiscard]] std::optional<int> terminating_signal(int status);

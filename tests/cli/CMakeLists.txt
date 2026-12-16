@@ -276,4 +276,20 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
             -P ${CMAKE_CURRENT_SOURCE_DIR}/llvm_threads.cmake
     )
     set_tests_properties(cli/llvm-threads PROPERTIES LABELS cli TIMEOUT 420)
+    add_test(NAME cli/llvm-project
+        COMMAND ${CMAKE_COMMAND}
+            -DKIRX=$<TARGET_FILE:kirx>
+            -DCXX=${CMAKE_CXX_COMPILER}
+            -DRUNTIME=${PROJECT_SOURCE_DIR}/runtime
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/llvm-project-work
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/llvm_project.cmake
+    )
+    set_tests_properties(cli/llvm-project PROPERTIES LABELS cli TIMEOUT 120)
+    add_test(NAME cli/llvm-ffi
+        COMMAND ${CMAKE_COMMAND}
+            -DKIRX=$<TARGET_FILE:kirx>
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/llvm-ffi-work
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/llvm_ffi.cmake
+    )
+    set_tests_properties(cli/llvm-ffi PROPERTIES LABELS cli TIMEOUT 240)
 endif()

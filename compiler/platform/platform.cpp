@@ -25,6 +25,7 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 extern char** environ; // NOLINT(readability-redundant-declaration)
@@ -342,7 +343,13 @@ std::expected<std::filesystem::path, std::string> make_temp_dir(std::string_view
     if (ec) {
         return std::unexpected{ec.message()};
     }
+    return make_temp_dir(prefix, base);
+}
+
+std::expected<std::filesystem::path, std::string> make_temp_dir(std::string_view prefix,
+                                                                const std::filesystem::path& base) {
 #if defined(_WIN32)
+    std::error_code ec;
     // 他の人が先に作れない名前を、乱数で選んで作る（作れたら自分のもの）
     std::random_device random;
     constexpr int kAttempts = 100;
@@ -363,6 +370,64 @@ std::expected<std::filesystem::path, std::string> make_temp_dir(std::string_view
         return std::unexpected{std::error_code{errno, std::generic_category()}.message()};
     }
     return std::filesystem::path{pattern};
+#endif
+}
+
+std::optional<std::filesystem::path> private_cache_dir(std::string_view app) {
+#if defined(_WIN32)
+    // A POSIX permission check cannot establish a private Windows DACL.
+    static_cast<void>(app);
+    return std::nullopt;
+#else
+    std::filesystem::path base;
+    if (auto xdg = env("XDG_CACHE_HOME"); xdg && std::filesystem::path(*xdg).is_absolute()) {
+        base = *xdg;
+    } else if (auto home = home_dir()) {
+        base = *home / ".cache";
+    } else {
+        return std::nullopt;
+    }
+    if (!base.is_absolute()) {
+        return std::nullopt;
+    }
+
+    const auto uid = ::geteuid();
+    std::filesystem::path dir;
+    auto trusted = [&](const std::filesystem::path& path) {
+        struct stat info{};
+        if (::lstat(path.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
+            (info.st_uid != uid && info.st_uid != 0)) {
+            return false;
+        }
+        // A root-owned sticky directory (e.g. /tmp) does not allow other
+        // users to replace one of our directories. All other parents must
+        // be non-writable by group and other.
+        return (info.st_mode & (S_IWGRP | S_IWOTH)) == 0 ||
+               (info.st_uid == 0 && (info.st_mode & S_ISVTX) != 0);
+    };
+    for (const auto& component : (base / app).lexically_normal()) {
+        if (component.empty()) {
+            continue;
+        }
+        dir /= component;
+        // Check each parent before entering it; do not resolve symlinks.
+        if (!trusted(dir)) {
+            // Another process may have created this directory since the check.
+            if (::mkdir(dir.c_str(), S_IRWXU) != 0 && errno != EEXIST) {
+                return std::nullopt;
+            }
+            if (!trusted(dir)) {
+                return std::nullopt;
+            }
+        }
+    }
+
+    struct stat info{};
+    if (::lstat(dir.c_str(), &info) != 0 || info.st_uid != uid ||
+        (info.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
+        return std::nullopt;
+    }
+    return dir;
 #endif
 }
 

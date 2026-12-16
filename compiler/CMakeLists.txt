@@ -227,6 +227,7 @@ add_library(kirx_driver STATIC
     driver/bundled.cpp
     driver/compile.cpp
     driver/deps.cpp
+    driver/llvm_build.cpp
     driver/manifest.cpp
     driver/cmake_build.cpp
     driver/project.cpp
