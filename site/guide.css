@@ -1,59 +1,150 @@
-/* The four illustrated chapter openers share a single transparent image. */
+/* A single wide spread. Only the contents leaf scrolls independently. */
+.reader{
+  --book-face:Georgia,"Noto Serif CJK JP","Yu Mincho","Hiragino Mincho ProN",serif;
+  --paper:#151a2a;--flyleaf:#111525;--ink:#e1e4f0;--gold:#e6c18c;--rule:#32384d;
+  --edge:#242a40;--shadow:#0005;
+}
+[data-theme=light] .reader{
+  --paper:#fffdf7;--flyleaf:#f9f6ed;--ink:#303040;--gold:#815417;--rule:#e0d9c9;
+  --edge:#f2eee3;--shadow:#34281826;
+}
+.reader main{background:radial-gradient(ellipse 74% 560px at 50% 0,var(--tint),transparent)}
+.book{
+  grid-template-columns:clamp(268px,25vw,320px) minmax(0,1fr);
+  gap:0;padding-block:38px 76px;
+}
+.book .toc{
+  top:92px;max-height:calc(100dvh - 112px);padding:0 24px 28px;
+  background:linear-gradient(to left,var(--shadow),transparent 16px),var(--flyleaf);
+  border:1px solid var(--rule);border-radius:14px 3px 3px 14px;
+  box-shadow:0 4px 0 -1px var(--edge),0 5px 0 -1px var(--rule),0 12px 30px -16px var(--shadow);
+}
+.book-title{padding:28px 10px 12px}
+.book-title span{color:var(--gold);font:600 .75rem/1.4 var(--sans);letter-spacing:.06em}
+.book-title strong{display:block;font:600 1.7rem/1.45 var(--book-face);letter-spacing:.035em}
+.book .search{top:0;margin:0;padding:12px 0;background:var(--flyleaf);z-index:1}
+.book .search input{background:var(--paper);border-color:var(--rule);border-radius:6px}
+.book .outline{counter-reset:lesson}
+.book .outline li{counter-increment:lesson}
+.book .outline b{
+  display:flex;align-items:center;gap:10px;margin:20px 0 10px 8px;
+  font-size:.85rem;color:var(--gold);text-transform:none;letter-spacing:.035em;
+}
+.book .outline b::after{content:'';background:var(--rule);flex:1;height:1px}
+.book .outline a{display:flex;gap:12px;padding:8px 10px;border-radius:4px;font-size:.89rem}
+.book .outline a::before{flex:none;content:counter(lesson,decimal-leading-zero);font:500 .75rem/1.75 var(--mono);color:var(--faint)}
+.book .outline a[aria-current]{box-shadow:inset 3px 0 var(--link);background:color-mix(in srgb,var(--link) 12%,transparent)}
+.book .outline a[aria-current]::before{color:inherit}
+.book .resume{color:var(--gold);font-weight:550;font-size:.85rem}
+.book .resume::before{content:'';display:inline-block;width:9px;height:13px;margin-right:8px;background:currentColor;clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%)}
+.book .prose{
+  background:linear-gradient(to right,var(--shadow),transparent 22px),var(--paper);
+  border:1px solid var(--rule);border-radius:3px 14px 14px 3px;
+  padding:22px clamp(38px,5vw,78px) 30px;min-height:calc(100dvh - 148px);
+  box-shadow:2px 4px 0 -1px var(--edge),2px 5px 0 -1px var(--rule),4px 8px 0 -1px var(--paper),
+    4px 9px 0 -1px var(--rule),4px 16px 32px -16px var(--shadow);
+  font-size:1.07rem;line-height:1.92;
+}
+.book .prose p,.book .prose li{color:var(--ink)}
+.book .prose:lang(ja) p{line-height:2;letter-spacing:.018em}
+.book .prose :is(h1,h2,h3){font-family:var(--book-face);font-weight:650;letter-spacing:.015em}
+.book .prose h3{font-size:1.36rem;margin-top:2.2rem}
+.book small{display:block;font:600 .81rem/1.6 var(--sans);color:var(--gold);letter-spacing:.045em}
+.folio{display:flex;align-items:center;gap:18px;margin-bottom:26px;border-bottom:1px solid var(--rule);padding-bottom:12px}
+.page-number{flex:none;font:500 .8rem/1.5 var(--mono);color:var(--muted)}
+.folio progress{
+  width:100%;height:3px;border:0;appearance:none;overflow:hidden;
+  border-radius:3px;background:var(--rule);color:var(--gold);accent-color:var(--gold);
+}
+.folio progress::-webkit-progress-bar{background:var(--rule)}
+.folio progress::-webkit-progress-value{background:var(--gold)}
+.folio progress::-moz-progress-bar{background:var(--gold)}
+.bookmark{
+  display:flex;align-items:center;flex:none;gap:6px;min-height:42px;
+  font:550 .85rem/1.2 var(--sans);color:var(--muted)
+}
+.bookmark:hover,.bookmark[aria-pressed=true]{color:var(--gold)}
+.bookmark[aria-pressed=true] svg{fill:currentColor}
+.cover,.lesson{display:grid;align-items:center;gap:14px}
+.cover{
+  position:relative;grid-template-columns:1fr 33%;margin-bottom:38px;
+  background:radial-gradient(ellipse at 82% 52%,#8e7aff30,transparent 55%),
+    linear-gradient(120deg,var(--tint),transparent);
+  padding:clamp(20px,2vw,32px) 14px clamp(20px,2vw,32px) clamp(24px,2.7vw,42px);
+  border-block:1px solid var(--rule);
+}
+.cover::before,.cover::after{
+  content:'✦';font:normal 18px/1 var(--book-face);color:var(--gold);background:var(--paper);
+  position:absolute;top:-10px;left:50%;translate:-50%;padding:0 9px;
+}
+.cover::after{top:auto;bottom:-9px}
+.cover h1{margin:12px 0;font-size:clamp(1.95rem,3vw,2.8rem);line-height:1.35;text-wrap:balance}
+.cover p{font-size:1rem;margin:12px 0}
+.cover a{font-size:.9rem}
 .kitten{display:block;aspect-ratio:1;background:url(guide-art.webp) 0 0 / 200% 200% no-repeat}
 .art2{background-position:100% 0}
 .art3{background-position:0 100%}
 .art4{background-position:100% 100%}
-.book .prose{padding-top:36px}
-.book small{display:block;font:600 .82rem/1.6 var(--mono);color:var(--link)}
-.cover,.lesson{display:grid;align-items:center;gap:16px}
-.cover{
-  position:relative;grid-template-columns:1fr 34%;margin-bottom:36px;
-  padding:clamp(22px,3vw,40px) 12px clamp(22px,3vw,40px) clamp(28px,3.5vw,52px);
-  border:1px solid var(--border2);border-radius:7px 22px 22px 7px;
-  background:radial-gradient(ellipse at 85% 30%,#8581ff2b,transparent 64%),linear-gradient(115deg,var(--tint),transparent),var(--surface);
-  box-shadow:0 4px 0 -1px var(--surface2),0 5px 0 -1px var(--border2),0 8px 0 -1px var(--surface),0 9px 0 -1px var(--border2)
-}
-.cover::before{content:'';position:absolute;inset:0 auto 0 11px;border-left:1px solid var(--border2)}
-.cover h1{margin:10px 0;font-size:clamp(1.8rem,3.2vw,2.7rem);text-wrap:balance}
-.cover p{font-size:1rem;margin:12px 0}
-.cover a{font-size:.9rem}
-.lesson{grid-template-columns:1fr clamp(110px,18vw,158px);margin-bottom:20px;border-bottom:1px solid var(--border);padding-bottom:14px}
-.lesson h2{margin:10px 0 0;outline:none}
+.lesson{grid-template-columns:1fr clamp(110px,13vw,150px);margin-bottom:22px;border-bottom:1px solid var(--rule);padding-bottom:18px}
+#about .lesson{display:block}
+.book .lesson h2{margin:10px 0 0;font-size:clamp(1.7rem,2.6vw,2.25rem);line-height:1.46;outline:none}
 .book section+section{scroll-margin-top:0;border:0;padding:0}
-.book section{margin:0 0 36px}
+.book section{margin:0}
 .book summary{cursor:pointer}
 .compare summary,.quiz summary{color:var(--link);font-weight:550;font-size:.96rem}
-.quiz{margin:36px 0 24px;padding:20px 24px;border-radius:14px;background:var(--tint);border:1px solid var(--border)}
-.quiz strong{color:var(--link);font-size:.91rem}
+.quiz{margin:36px 0 24px;padding:18px 24px;background:color-mix(in srgb,var(--gold) 6%,transparent);border-left:3px solid var(--gold)}
+.quiz strong{color:var(--gold);font:650 1.1rem/1.6 var(--book-face);letter-spacing:.04em}
 .quiz p{margin:6px 0 12px}
 .quiz details p{margin-bottom:0}
-.turn{display:flex;gap:20px;border-top:1px solid var(--border);padding:22px 0}
+.turn{display:flex;gap:20px;border-top:1px solid var(--rule);padding-top:18px}
 .turn a{max-width:48%;color:var(--fg);font-size:.97rem}
 .turn a:last-child{margin-left:auto;text-align:right}
 .turn small{margin-bottom:4px}
-.book .outline{counter-reset:lesson}
-.book .outline li{counter-increment:lesson}
-.book .outline a{display:flex;gap:10px}
-.book .outline a::before{flex:none;content:counter(lesson,decimal-leading-zero);font:500 .77rem/1.7 var(--mono);color:var(--faint)}
-.book .outline a[aria-current]::before{color:inherit}
 @media screen{
-  .book.paged section:not(.current),.book.paged:not(:has(#about.current)) .cover{display:none}
+  .book.paged section:not(.current),.book.paged:not(:has(#about.current)) .cover,
+  .book.paged .print-number{display:none}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+  .book.paged .current{animation:leaf .35s ease-out;transform-origin:left top}
+  .turn a:hover{color:var(--link);text-decoration:none}
+  .book .outline a,.turn a{transition:background-color .2s,color .2s}
+  @keyframes leaf{
+    from{opacity:.5;transform:perspective(1250px) rotateY(-3deg)}
+    to{opacity:1;transform:perspective(1250px) rotateY(0)}
+  }
+}
+@media(max-width:1023px){
+  .book{grid-template-columns:minmax(0,1fr);padding-top:0;max-width:860px}
+  .book .toc{
+    top:65px;padding:0 12px;border:0;border-bottom:1px solid var(--rule);
+    border-radius:0;background:var(--flyleaf);max-height:calc(90dvh - 74px);
+  }
+  .book .toc summary{background:var(--flyleaf);z-index:2;padding-inline:6px}
+  .book-title{display:none}
+  .book .search{top:48px}
+  .book .prose{border-top:0;background:var(--paper);padding:14px clamp(18px,5vw,38px) 26px;border-radius:0 0 9px 9px}
 }
 @media(max-width:650px){
-  .cover{grid-template-columns:1fr 30%;gap:0;padding:24px 16px 24px 26px}
+  .book{padding-inline:0;padding-bottom:36px}
+  .book .prose{border-inline:0;font-size:1rem}
+  .folio{gap:12px;padding-bottom:8px;margin-bottom:20px}
+  .page-number,.bookmark{font-size:.76rem}
+  .cover{grid-template-columns:1fr 30%;gap:0;padding:18px 12px}
   .cover>div{display:contents}
   .cover small,.cover h1{grid-column:1}
-  .cover small,.lesson small{font-size:.74rem}
-  .cover h1{font-size:1.65rem;margin:6px 0 0}
+  .cover small,.lesson small{font-size:.73rem}
+  .cover h1{font-size:clamp(1.35rem,5.6vw,1.74rem);margin:6px 0 0}
   .cover p,.cover a{grid-column:1/-1}
   .cover .kitten{grid-area:1/2/3/3}
-  .lesson{grid-template-columns:1fr 24%;gap:4px}
-  .lesson h2{font-size:1.35rem}
+  .lesson{grid-template-columns:1fr 24%;gap:8px}
+  .book .lesson h2{font-size:1.45rem}
   .quiz{padding:15px}
+  .turn a{font-size:.9rem}
 }
 @media print{
-  .site-head,.site-foot,.toc,.turn,.copy{display:none}
-  .book{display:block}
+  .site-head,.site-foot,.toc,.turn,.copy,.folio{display:none}
+  .book{display:block;padding:0}
+  .book .prose{padding:0;box-shadow:none;border:0;background:white}
   .book section+section{break-before:page}
   .quiz,pre,.lesson{break-inside:avoid}
   .kitten{print-color-adjust:exact}

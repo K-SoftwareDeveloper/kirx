@@ -29,7 +29,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="guide.css">
 </head>
-<body>
+<body class="reader">
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="site-head">
@@ -68,6 +68,7 @@
 <nav class="toc" aria-label="Contents">
 <details open>
 <summary>Contents</summary>
+<div class="book-title"><span>Beginner’s Guide</span><strong>Contents</strong></div>
 <div class="outline">
 <b>01　Getting started</b>
 <ol>
@@ -108,6 +109,14 @@
 </nav>
 
 <article class="prose">
+<div class="folio" hidden>
+<span class="page-number"></span>
+<progress max="22" value="1" aria-label="Current lesson"></progress>
+<button type="button" class="bookmark" aria-pressed="false">
+<svg width="17" height="20" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" aria-hidden="true"><path d="M2 2h12v16l-6-4-6 4z"/></svg>
+<span>Bookmark</span>
+</button>
+</div>
 <header class="cover" id="cover">
 <div><small>KIRX　/　BEGINNER’S GUIDE</small>
 <h1>Your first steps with KIRX</h1>
@@ -117,7 +126,7 @@
 </header>
 <section id="about">
 <header class="lesson">
-<div><small>Chapter 1　Getting started　·　01 / 22</small>
+<div><small>Chapter 1　Getting started<span class="print-number">　·　01 / 22</span></small>
 <h2 tabindex="-1">What is KIRX?</h2></div>
 
 </header>
@@ -150,7 +159,7 @@
 
 <section id="need">
 <header class="lesson">
-<div><small>Chapter 1　Getting started　·　02 / 22</small>
+<div><small>Chapter 1　Getting started<span class="print-number">　·　02 / 22</span></small>
 <h2 tabindex="-1">What you need</h2></div>
 <span class="kitten art1" aria-hidden="true"></span>
 </header>
@@ -184,7 +193,7 @@
 
 <section id="install">
 <header class="lesson">
-<div><small>Chapter 1　Getting started　·　03 / 22</small>
+<div><small>Chapter 1　Getting started<span class="print-number">　·　03 / 22</span></small>
 <h2 tabindex="-1">Installing</h2></div>
 <span class="kitten art1" aria-hidden="true"></span>
 </header>
@@ -225,7 +234,7 @@ cmake --install build/release --prefix ~/.local    # install into ~/.local</code
 
 <section id="editor">
 <header class="lesson">
-<div><small>Chapter 1　Getting started　·　04 / 22</small>
+<div><small>Chapter 1　Getting started<span class="print-number">　·　04 / 22</span></small>
 <h2 tabindex="-1">Setting up an editor</h2></div>
 <span class="kitten art1" aria-hidden="true"></span>
 </header>
@@ -249,7 +258,7 @@ cmake --install build/release --prefix ~/.local    # install into ~/.local</code
 
 <section id="hello">
 <header class="lesson">
-<div><small>Chapter 1　Getting started　·　05 / 22</small>
+<div><small>Chapter 1　Getting started<span class="print-number">　·　05 / 22</span></small>
 <h2 tabindex="-1">Your first program</h2></div>
 <span class="kitten art1" aria-hidden="true"></span>
 </header>
@@ -287,7 +296,7 @@ kirx build hello.kirx        # build an executable ./hello (hello.exe on Windows
 
 <section id="values">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　06 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　06 / 22</span></small>
 <h2 tabindex="-1">Values and variables</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -363,7 +372,7 @@ println(jp.chars().len);  // character count</code></pre><div class="run-out"><b
 
 <section id="control">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　07 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　07 / 22</span></small>
 <h2 tabindex="-1">Conditions and loops</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -418,7 +427,7 @@ println("steps: {steps}");</code></pre><div class="run-out"><b>Output</b><samp>s
 
 <section id="functions">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　08 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　08 / 22</span></small>
 <h2 tabindex="-1">Functions</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -470,7 +479,7 @@ void main() {
 
 <section id="collections">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　09 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　09 / 22</span></small>
 <h2 tabindex="-1">Lists and maps</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -538,7 +547,7 @@ melon: 1</samp></div>
 
 <section id="struct-class">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　10 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　10 / 22</span></small>
 <h2 tabindex="-1">Your own types: struct and class</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -611,7 +620,7 @@ true</samp></div>
 
 <section id="null">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　11 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　11 / 22</span></small>
 <h2 tabindex="-1">Maybe-missing values (T?)</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -644,7 +653,7 @@ got 42</samp></div>
 
 <section id="enum">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　12 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　12 / 22</span></small>
 <h2 tabindex="-1">Cases: enum and match</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -686,7 +695,7 @@ println(kind);</code></pre><div class="run-out"><b>Output</b><samp>weekend</samp
 
 <section id="errors">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　13 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　13 / 22</span></small>
 <h2 tabindex="-1">Handling failure</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -742,7 +751,7 @@ not a number: x</samp></div>
 
 <section id="std">
 <header class="lesson">
-<div><small>Chapter 2　Language basics　·　14 / 22</small>
+<div><small>Chapter 2　Language basics<span class="print-number">　·　14 / 22</span></small>
 <h2 tabindex="-1">Input, files, and math</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -796,7 +805,7 @@ void main() {
 
 <section id="project">
 <header class="lesson">
-<div><small>Chapter 3　Projects　·　15 / 22</small>
+<div><small>Chapter 3　Projects<span class="print-number">　·　15 / 22</span></small>
 <h2 tabindex="-1">Splitting into a project</h2></div>
 <span class="kitten art3" aria-hidden="true"></span>
 </header>
@@ -838,7 +847,7 @@ void main() {
 
 <section id="packages">
 <header class="lesson">
-<div><small>Chapter 3　Projects　·　16 / 22</small>
+<div><small>Chapter 3　Projects<span class="print-number">　·　16 / 22</span></small>
 <h2 tabindex="-1">Using other packages</h2></div>
 <span class="kitten art3" aria-hidden="true"></span>
 </header>
@@ -868,7 +877,7 @@ fmt = "12.2.1"</code></pre>
 
 <section id="test">
 <header class="lesson">
-<div><small>Chapter 3　Projects　·　17 / 22</small>
+<div><small>Chapter 3　Projects<span class="print-number">　·　17 / 22</span></small>
 <h2 tabindex="-1">Writing tests</h2></div>
 <span class="kitten art3" aria-hidden="true"></span>
 </header>
@@ -898,7 +907,7 @@ kirx test add          # run only tests whose names contain "add"</code></pre>
 
 <section id="fmt-debug">
 <header class="lesson">
-<div><small>Chapter 3　Projects　·　18 / 22</small>
+<div><small>Chapter 3　Projects<span class="print-number">　·　18 / 22</span></small>
 <h2 tabindex="-1">Formatting and debugging</h2></div>
 <span class="kitten art3" aria-hidden="true"></span>
 </header>
@@ -917,7 +926,7 @@ kirx fmt --check      # verify formatting without modifying files (ideal for CI)
 
 <section id="cpp">
 <header class="lesson">
-<div><small>Chapter 4　Going further　·　19 / 22</small>
+<div><small>Chapter 4　Going further<span class="print-number">　·　19 / 22</span></small>
 <h2 tabindex="-1">Using C++ libraries</h2></div>
 <span class="kitten art4" aria-hidden="true"></span>
 </header>
@@ -943,7 +952,7 @@ void main() {
 
 <section id="parallel">
 <header class="lesson">
-<div><small>Chapter 4　Going further　·　20 / 22</small>
+<div><small>Chapter 4　Going further<span class="print-number">　·　20 / 22</span></small>
 <h2 tabindex="-1">Running in parallel</h2></div>
 <span class="kitten art4" aria-hidden="true"></span>
 </header>
@@ -973,7 +982,7 @@ void main() {
 
 <section id="window">
 <header class="lesson">
-<div><small>Chapter 4　Going further　·　21 / 22</small>
+<div><small>Chapter 4　Going further<span class="print-number">　·　21 / 22</span></small>
 <h2 tabindex="-1">Opening a window and drawing</h2></div>
 <span class="kitten art4" aria-hidden="true"></span>
 </header>
@@ -1009,7 +1018,7 @@ void main() {
 
 <section id="next">
 <header class="lesson">
-<div><small>Chapter 4　Going further　·　22 / 22</small>
+<div><small>Chapter 4　Going further<span class="print-number">　·　22 / 22</span></small>
 <h2 tabindex="-1">Where to go next</h2></div>
 <span class="kitten art4" aria-hidden="true"></span>
 </header>

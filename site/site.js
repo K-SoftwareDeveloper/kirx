@@ -187,6 +187,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const toc = document.querySelector('.toc details');
   if (toc) {
+    const book = toc.closest('.book');
     const narrow = matchMedia('(max-width: 1023px)');
     toc.querySelector('summary').textContent = ja ? '目次と検索' : 'Contents and search';
     toc.open = !narrow.matches;
@@ -203,7 +204,8 @@ document.addEventListener('DOMContentLoaded', () => {
     search.innerHTML = icon('M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6');
     const input = document.createElement('input');
     input.type = 'search';
-    input.placeholder = ja ? '見出し・API を検索' : 'Search headings & APIs';
+    input.placeholder = book ? (ja ? 'ガイドの見出しを検索' : 'Search the guide')
+      : (ja ? '見出し・API を検索' : 'Search headings & APIs');
     input.setAttribute('aria-label', input.placeholder);
     search.append(input);
     const results = document.createElement('div');
@@ -264,22 +266,81 @@ document.addEventListener('DOMContentLoaded', () => {
         panel.scrollTop += y - panel.clientHeight / 2;
       }
     }
-    const book = toc.closest('.book');
     if (book) {
-      const cover = book.querySelector('.cover');
+      const folio = book.querySelector('.folio');
+      const number = folio.querySelector('.page-number');
+      const progress = folio.querySelector('progress');
+      const bookmark = folio.querySelector('.bookmark');
+      const resume = document.createElement('a');
+      resume.className = 'resume';
+      search.before(resume);
+      progress.max = sections.length;
+      folio.hidden = false;
+      const bookmarkKey = 'kirx-guide-bookmark';
+      const digits = n => String(n).padStart(2, '0');
+      let saved;
+      try { saved = localStorage.getItem(bookmarkKey); } catch { /* In-memory only. */ }
+
+      function updateBookmark() {
+        const index = sections.findIndex(section => section.id === saved);
+        resume.hidden = index < 0;
+        if (index >= 0) {
+          resume.href = links[index].hash;
+          resume.textContent = (ja ? 'しおり' : 'Bookmark') + ' · ' + digits(index + 1)
+            + ' ' + links[index].textContent;
+        }
+        const here = active === links[index];
+        bookmark.setAttribute('aria-pressed', String(here));
+        bookmark.title = here ? (ja ? 'しおりを外す' : 'Remove bookmark')
+          : (ja ? 'このページにしおりを挟む' : 'Bookmark this page');
+      }
+      bookmark.addEventListener('click', () => {
+        const id = active.hash.slice(1);
+        saved = id === saved ? null : id;
+        try {
+          if (saved) localStorage.setItem(bookmarkKey, saved);
+          else localStorage.removeItem(bookmarkKey);
+        } catch { /* Still usable on this page without storage. */ }
+        updateBookmark();
+      });
+      toc.addEventListener('keydown', event => {
+        if (narrow.matches && event.key === 'Escape' && !input.value) {
+          toc.open = false;
+          toc.querySelector('summary').focus();
+        }
+      });
+      toc.addEventListener('click', event => {
+        const anchor = event.target.closest('a');
+        if (!anchor) return;
+        if (input.value) {
+          input.value = '';
+          input.dispatchEvent(new Event('input'));
+        }
+        if (anchor.hash === location.hash) {
+          event.preventDefault();
+          turnPage(false);
+        }
+      });
       const title = document.title;
       function turnPage(initial) {
         const target = document.getElementById(location.hash.slice(1));
+        if (target?.id === 'main' && active) return;
         const page = target?.closest('section') || sections[0];
         const heading = page.querySelector('h2');
         for (const section of sections) section.classList.toggle('current', section === page);
         book.classList.add('paged');
-        markSection(sections.indexOf(page));
+        const index = sections.indexOf(page);
+        const step = digits(index + 1) + ' / ' + sections.length;
+        number.textContent = (ja ? 'レッスン ' : 'Lesson ') + step;
+        toc.querySelector('summary').textContent = (ja ? '目次と検索' : 'Contents and search') + '　' + step;
+        progress.value = index + 1;
+        markSection(index);
+        updateBookmark();
         document.title = heading.textContent + ' · ' + title;
         document.querySelector('.lang-switch').hash = location.hash;
         if (!target || target.id === 'main') return;
         // Reveal the page before following a deep link, including search results.
-        const start = target === page ? (page === sections[0] ? cover : page) : target;
+        const start = target === page || target.id === 'cover' ? book.querySelector('.prose') : target;
         if (!initial) {
           const focus = target === page ? heading : target;
           focus.tabIndex = -1;
@@ -289,6 +350,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       window.addEventListener('hashchange', () => turnPage(false));
       turnPage(true);
+      // Native fragment scrolling runs after DOMContentLoaded. Keep the folio
+      // reachable below the sticky navigation on direct lesson links as well.
+      if (location.hash) {
+        window.addEventListener('pageshow', () => turnPage(true), { once: true });
+      }
     } else {
       const follow = () => markSection(sections.findLastIndex(section =>
         section.getBoundingClientRect().top <= 180));

@@ -29,7 +29,7 @@
 <link rel="stylesheet" href="../style.css">
 <link rel="stylesheet" href="../guide.css">
 </head>
-<body>
+<body class="reader">
 <a class="skip" href="#main">本文へ移動</a>
 
 <header class="site-head">
@@ -68,6 +68,7 @@
 <nav class="toc" aria-label="目次">
 <details open>
 <summary>目次</summary>
+<div class="book-title"><span>入門ガイド</span><strong>目次</strong></div>
 <div class="outline">
 <b>01　はじめに</b>
 <ol>
@@ -108,6 +109,14 @@
 </nav>
 
 <article class="prose">
+<div class="folio" hidden>
+<span class="page-number"></span>
+<progress max="22" value="1" aria-label="現在のレッスン"></progress>
+<button type="button" class="bookmark" aria-pressed="false">
+<svg width="17" height="20" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" aria-hidden="true"><path d="M2 2h12v16l-6-4-6 4z"/></svg>
+<span>しおり</span>
+</button>
+</div>
 <header class="cover" id="cover">
 <div><small>KIRX　/　入門ガイド</small>
 <h1>はじめての KIRX</h1>
@@ -117,7 +126,7 @@
 </header>
 <section id="about">
 <header class="lesson">
-<div><small>第 1 章　はじめに　·　01 / 22</small>
+<div><small>第 1 章　はじめに<span class="print-number">　·　01 / 22</span></small>
 <h2 tabindex="-1">KIRX とは</h2></div>
 
 </header>
@@ -150,7 +159,7 @@
 
 <section id="need">
 <header class="lesson">
-<div><small>第 1 章　はじめに　·　02 / 22</small>
+<div><small>第 1 章　はじめに<span class="print-number">　·　02 / 22</span></small>
 <h2 tabindex="-1">準備するもの</h2></div>
 <span class="kitten art1" aria-hidden="true"></span>
 </header>
@@ -184,7 +193,7 @@
 
 <section id="install">
 <header class="lesson">
-<div><small>第 1 章　はじめに　·　03 / 22</small>
+<div><small>第 1 章　はじめに<span class="print-number">　·　03 / 22</span></small>
 <h2 tabindex="-1">インストール</h2></div>
 <span class="kitten art1" aria-hidden="true"></span>
 </header>
@@ -225,7 +234,7 @@ cmake --install build/release --prefix ~/.local    # ~/.local に配置する</c
 
 <section id="editor">
 <header class="lesson">
-<div><small>第 1 章　はじめに　·　04 / 22</small>
+<div><small>第 1 章　はじめに<span class="print-number">　·　04 / 22</span></small>
 <h2 tabindex="-1">エディタを用意する</h2></div>
 <span class="kitten art1" aria-hidden="true"></span>
 </header>
@@ -249,7 +258,7 @@ cmake --install build/release --prefix ~/.local    # ~/.local に配置する</c
 
 <section id="hello">
 <header class="lesson">
-<div><small>第 1 章　はじめに　·　05 / 22</small>
+<div><small>第 1 章　はじめに<span class="print-number">　·　05 / 22</span></small>
 <h2 tabindex="-1">はじめてのプログラム</h2></div>
 <span class="kitten art1" aria-hidden="true"></span>
 </header>
@@ -287,7 +296,7 @@ kirx build hello.kirx        # 実行ファイル ./hello を作る（Windows �
 
 <section id="values">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　06 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　06 / 22</span></small>
 <h2 tabindex="-1">値と変数</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -363,7 +372,7 @@ println(jp.chars().len);  // 見た目上の文字数（3）</code></pre><div cl
 
 <section id="control">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　07 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　07 / 22</span></small>
 <h2 tabindex="-1">条件と繰り返し</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -418,7 +427,7 @@ println("steps: {steps}");</code></pre><div class="run-out"><b>実行結果</b><
 
 <section id="functions">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　08 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　08 / 22</span></small>
 <h2 tabindex="-1">関数</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -470,7 +479,7 @@ void main() {
 
 <section id="collections">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　09 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　09 / 22</span></small>
 <h2 tabindex="-1">リストと辞書</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -538,7 +547,7 @@ melon: 1</samp></div>
 
 <section id="struct-class">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　10 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　10 / 22</span></small>
 <h2 tabindex="-1">自分の型を作る: struct と class</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -611,7 +620,7 @@ true</samp></div>
 
 <section id="null">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　11 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　11 / 22</span></small>
 <h2 tabindex="-1">値がないかもしれないとき（T?）</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -644,7 +653,7 @@ got 42</samp></div>
 
 <section id="enum">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　12 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　12 / 22</span></small>
 <h2 tabindex="-1">場合分け: enum と match</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -686,7 +695,7 @@ println(kind);</code></pre><div class="run-out"><b>実行結果</b><samp>weekend
 
 <section id="errors">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　13 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　13 / 22</span></small>
 <h2 tabindex="-1">失敗を扱う</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -742,7 +751,7 @@ not a number: x</samp></div>
 
 <section id="std">
 <header class="lesson">
-<div><small>第 2 章　言語の基本　·　14 / 22</small>
+<div><small>第 2 章　言語の基本<span class="print-number">　·　14 / 22</span></small>
 <h2 tabindex="-1">入力・ファイル・数学</h2></div>
 <span class="kitten art2" aria-hidden="true"></span>
 </header>
@@ -796,7 +805,7 @@ void main() {
 
 <section id="project">
 <header class="lesson">
-<div><small>第 3 章　プロジェクト　·　15 / 22</small>
+<div><small>第 3 章　プロジェクト<span class="print-number">　·　15 / 22</span></small>
 <h2 tabindex="-1">プロジェクトに分ける</h2></div>
 <span class="kitten art3" aria-hidden="true"></span>
 </header>
@@ -838,7 +847,7 @@ void main() {
 
 <section id="packages">
 <header class="lesson">
-<div><small>第 3 章　プロジェクト　·　16 / 22</small>
+<div><small>第 3 章　プロジェクト<span class="print-number">　·　16 / 22</span></small>
 <h2 tabindex="-1">ほかのパッケージを使う</h2></div>
 <span class="kitten art3" aria-hidden="true"></span>
 </header>
@@ -868,7 +877,7 @@ fmt = "12.2.1"</code></pre>
 
 <section id="test">
 <header class="lesson">
-<div><small>第 3 章　プロジェクト　·　17 / 22</small>
+<div><small>第 3 章　プロジェクト<span class="print-number">　·　17 / 22</span></small>
 <h2 tabindex="-1">テストを書く</h2></div>
 <span class="kitten art3" aria-hidden="true"></span>
 </header>
@@ -898,7 +907,7 @@ kirx test add          # 名前に add を含むテストだけを実行</code><
 
 <section id="fmt-debug">
 <header class="lesson">
-<div><small>第 3 章　プロジェクト　·　18 / 22</small>
+<div><small>第 3 章　プロジェクト<span class="print-number">　·　18 / 22</span></small>
 <h2 tabindex="-1">整形とデバッグ</h2></div>
 <span class="kitten art3" aria-hidden="true"></span>
 </header>
@@ -917,7 +926,7 @@ kirx fmt --check      # 整形漏れがないか確認（CI での自動チェ�
 
 <section id="cpp">
 <header class="lesson">
-<div><small>第 4 章　応用　·　19 / 22</small>
+<div><small>第 4 章　応用<span class="print-number">　·　19 / 22</span></small>
 <h2 tabindex="-1">C++ のライブラリを使う</h2></div>
 <span class="kitten art4" aria-hidden="true"></span>
 </header>
@@ -943,7 +952,7 @@ void main() {
 
 <section id="parallel">
 <header class="lesson">
-<div><small>第 4 章　応用　·　20 / 22</small>
+<div><small>第 4 章　応用<span class="print-number">　·　20 / 22</span></small>
 <h2 tabindex="-1">並列に動かす</h2></div>
 <span class="kitten art4" aria-hidden="true"></span>
 </header>
@@ -973,7 +982,7 @@ void main() {
 
 <section id="window">
 <header class="lesson">
-<div><small>第 4 章　応用　·　21 / 22</small>
+<div><small>第 4 章　応用<span class="print-number">　·　21 / 22</span></small>
 <h2 tabindex="-1">ウィンドウを開いて絵を描く</h2></div>
 <span class="kitten art4" aria-hidden="true"></span>
 </header>
@@ -1009,7 +1018,7 @@ void main() {
 
 <section id="next">
 <header class="lesson">
-<div><small>第 4 章　応用　·　22 / 22</small>
+<div><small>第 4 章　応用<span class="print-number">　·　22 / 22</span></small>
 <h2 tabindex="-1">次に読むもの</h2></div>
 <span class="kitten art4" aria-hidden="true"></span>
 </header>

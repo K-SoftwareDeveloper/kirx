@@ -28,7 +28,6 @@ html:has(.home){scroll-behavior:smooth}
 /* Let the bright facets of the glass catch a moving band of light. */
 .prism{
   animation:rise .85s var(--ease);
-  transition:translate .7s var(--ease);
 }
 .prism::after{
   content:"";
@@ -43,19 +42,20 @@ html:has(.home){scroll-behavior:smooth}
   to{background-position:0 50%}
 }
 @media(hover:hover){
-  .prism:hover{translate:0 -7px}
   .prism::after{transition:background-position 1.25s ease-in-out}
   .prism:hover::after{background-position:0 50%}
 }
 
-.samples a{transition:color .2s,border-color .2s}
+.samples a,.motion-toggle{transition:color .2s,border-color .2s}
+.guide-link{transition:translate .3s var(--ease),border-color .3s}
+.guide-link:hover{translate:0 -4px}
 .sample[role=tabpanel] pre,.sample[role=tabpanel] .explanation,
 .compare[open] .table{animation:rise .28s var(--ease) backwards}
 .sample[role=tabpanel] .explanation{animation-delay:55ms}
 tbody tr{transition:background-color .2s}
 
 @supports (animation-timeline:view()){
-  .start .wrap,.reading{
+  .tour h2,.features>div,.start .wrap,.reading{
     animation:rise linear backwards;
     animation-timeline:view();
     animation-range:entry 0% entry 32%;
