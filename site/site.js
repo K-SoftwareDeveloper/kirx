@@ -188,8 +188,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const toc = document.querySelector('.toc details');
   if (toc) {
     const book = toc.closest('.book');
+    const lookup = toc.closest('.lookup');
+    const summary = toc.querySelector('summary');
     const narrow = matchMedia('(max-width: 1023px)');
-    toc.querySelector('summary').textContent = ja ? '目次と検索' : 'Contents and search';
+    summary.textContent = ja ? '目次と検索' : 'Contents and search';
     toc.open = !narrow.matches;
     narrow.addEventListener('change', () => { toc.open = !narrow.matches; });
     toc.addEventListener('click', e => {
@@ -211,17 +213,53 @@ document.addEventListener('DOMContentLoaded', () => {
     const results = document.createElement('div');
     results.className = 'results';
     results.hidden = true;
-    outline.before(search, results);
+    const matchCount = document.createElement('div');
+    matchCount.className = 'match-count';
+    matchCount.setAttribute('role', 'status');
+    outline.before(search);
+    if (lookup) outline.before(matchCount);
+    outline.before(results);
 
     const entries = [];
+    const entryKey = s => s.toLowerCase().normalize('NFKC');
+    const compact = s => entryKey(s).replace(/[^a-z0-9_]/g, '');
+    function addPermalink(container, id, label) {
+      const a = document.createElement('a');
+      a.className = 'permalink';
+      a.href = '#' + id;
+      a.setAttribute('aria-label', (ja ? '直リンク: ' : 'Permalink: ') + label);
+      a.innerHTML = icon('M10 13a4 4 0 0 0 6 .4l4-4a4 4 0 0 0-5.6-5.6l-2.2 2.2m1.8 5a4 4 0 0 0-6-.4l-4 4a4 4 0 0 0 5.6 5.6l2.2-2.2');
+      container.append(a);
+    }
     for (const section of sections) {
-      const heading = section.querySelector('h2').textContent;
+      const h2 = section.querySelector('h2');
+      const heading = h2.textContent;
       entries.push({ id: section.id, label: heading });
-      section.querySelectorAll('h3, .api, code[id]').forEach((item, i) => {
+      if (lookup) {
+        const tag = document.createElement('span');
+        tag.className = 'section-tag';
+        tag.textContent = '§ ' + String(sections.indexOf(section) + 1).padStart(2, '0');
+        tag.setAttribute('aria-hidden', 'true');
+        h2.prepend(tag);
+        addPermalink(h2, section.id, heading);
+      }
+      // Maintain the original numbered anchors on generated subheadings.
+      const parts = [...section.querySelectorAll('h3, .api, code[id]')];
+      if (lookup) parts.push(...section.querySelectorAll('tr[id], [data-symbol]'));
+      parts.forEach((item, i) => {
         if (!item.id) item.id = section.id + '-heading-' + i;
+        const rowFunctions = item.matches('tr') ? item.querySelectorAll('td:first-child code') : [];
         const signatures = item.querySelectorAll('.sig');
-        for (const node of signatures.length ? signatures : [item]) {
-          entries.push({ id: item.id, label: node.textContent.trim(), heading });
+        for (const node of rowFunctions.length ? rowFunctions : signatures.length ? signatures : [item]) {
+          const label = node.dataset.symbol || node.textContent.trim();
+          entries.push({ id: item.id, label, heading, api: node.matches('code, [data-symbol]'), scope: section.id });
+        }
+        if (lookup && signatures.length) {
+          addPermalink(signatures[0].parentElement, item.id, signatures[0].textContent);
+        } else if (lookup && item.matches('h3, [data-symbol]')) {
+          addPermalink(item, item.id, item.dataset.symbol || item.textContent);
+        } else if (lookup && rowFunctions.length) {
+          addPermalink(rowFunctions[0].parentElement, item.id, rowFunctions[0].textContent);
         }
       });
     }
@@ -232,11 +270,31 @@ document.addEventListener('DOMContentLoaded', () => {
       results.replaceChildren();
       toc.parentElement.scrollTop = 0;
       if (!query) return;
-      for (const { id, label, heading } of entries) {
+      let matches = entries;
+      if (lookup) {
+        const normalizedQuery = entryKey(query);
+        const tokens = normalizedQuery.split(/\s+/);
+        matches = entries.map(entry => {
+          const { id, label, heading, scope } = entry;
+          const key = entryKey([id, label, heading].filter(Boolean).join(' '));
+          const symbol = label.match(/\b(\w+)\(/)?.[1];
+          const path = compact((scope || '') + (symbol || id));
+          const qualified = tokens.length === 1 && /[.:]/.test(normalizedQuery) && /[a-z_]/.test(normalizedQuery)
+            && path.includes(compact(normalizedQuery).replace(/^(std|gfx)/, ''));
+          const exact = symbol === normalizedQuery || entryKey(label) === normalizedQuery;
+          return { ...entry, score: qualified || exact ? 2 : key.includes(normalizedQuery) ? 1 : 0,
+            matched: qualified || tokens.every(token => key.includes(token)) };
+        }).filter(entry => entry.matched).sort((a, b) => b.score - a.score);
+        matchCount.textContent = ja ? '検索結果 ' + matches.length + ' 件'
+          : matches.length + (matches.length === 1 ? ' result' : ' results');
+
+      }
+      for (const { id, label, heading, api } of matches) {
         const key = id.toLowerCase().replace('-', '.');
-        if (!label.toLowerCase().includes(query) && !key.includes(query)) continue;
+        if (!lookup && !label.toLowerCase().includes(query) && !key.includes(query)) continue;
         const a = document.createElement('a');
         a.href = '#' + id;
+        if (lookup && api) a.className = 'result-api';
         a.textContent = label;
         if (heading) {
           const context = document.createElement('small');
@@ -248,8 +306,44 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!results.childElementCount) results.textContent = ja ? '該当する項目はありません' : 'No results';
     });
     input.addEventListener('keydown', e => {
-      if (!e.isComposing && e.key === 'Enter') results.querySelector('a')?.click();
+      if (!e.isComposing && e.key === 'Enter') {
+        const hit = results.querySelector('a');
+        if (!results.hidden && hit) {
+          e.preventDefault();
+          hit.click();
+        }
+      }
     });
+    if (lookup) {
+      toc.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        if (input.value) {
+          input.value = '';
+          input.dispatchEvent(new Event('input'));
+          input.focus();
+        } else if (narrow.matches) {
+          toc.open = false;
+          summary.focus();
+        }
+      });
+      // Moving focus to the entry also places keyboard users at the same point.
+      function focusDestination(event) {
+        const link = event.target.closest('a[href^="#"]');
+        if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const target = document.getElementById(link.hash.slice(1));
+        if (!target) return;
+        const heading = target.querySelector('h2') || target;
+        // Wait for the narrow disclosure to close before changing focus.
+        requestAnimationFrame(() => {
+          if (location.hash !== link.hash) return;
+          heading.tabIndex = -1;
+          heading.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'start' });
+        });
+      }
+      toc.addEventListener('click', focusDestination);
+      lookup.querySelector('.prose').addEventListener('click', focusDestination);
+    }
 
     // Follow the current chapter in both scroll directions.
     let active;
@@ -356,9 +450,25 @@ document.addEventListener('DOMContentLoaded', () => {
         window.addEventListener('pageshow', () => turnPage(true), { once: true });
       }
     } else {
-      const follow = () => markSection(sections.findLastIndex(section =>
-        section.getBoundingClientRect().top <= 180));
+      function follow() {
+        const index = sections.findLastIndex(section => section.getBoundingClientRect().top <= 180);
+        markSection(index);
+      }
       window.addEventListener('scroll', follow, { passive: true });
+      if (lookup) {
+        function carryHash() {
+          const peer = document.querySelector('.lang-switch');
+          if (lookup.classList.contains('library')) {
+            peer.hash = location.hash;
+          } else {
+            // Japanese and English subheadings differ. Switch to the same top-level topic.
+            const target = document.getElementById(location.hash.slice(1));
+            peer.hash = target?.closest('section')?.id || '';
+          }
+        }
+        window.addEventListener('hashchange', carryHash);
+        carryHash();
+      }
       follow();
     }
   }

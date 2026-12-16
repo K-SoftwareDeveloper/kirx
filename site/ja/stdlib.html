@@ -27,6 +27,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <script src="../site.js"></script>
 <link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../lookup.css">
 </head>
 <body>
 <a class="skip" href="#main">本文へ移動</a>
@@ -63,10 +64,11 @@
 </header>
 
 <main id="main">
-<div class="wrap doc">
+<div class="wrap doc lookup library">
 <nav class="toc" aria-label="目次">
 <details open>
 <summary>目次</summary>
+<div class="lookup-note" aria-hidden="true"><small>KIRX</small><strong>標準ライブラリ</strong></div>
 <div class="outline">
 <b>概要</b>
 <ol>
@@ -110,6 +112,15 @@
 <header class="doc-title">
 <h1><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16M7 4v16m4-15v15m4-15 5 15"/></svg>標準ライブラリ</h1>
 <p class="lead">関数やメソッドの引数、戻り値、エラーの条件を実行例と一緒に確認できます。文法は<a href="reference.html">リファレンス</a>にまとめています。</p>
+<nav class="quick-index" aria-label="よく使う API">
+<b>よく使う API</b>
+<div>
+<a href="#string"><strong>string</strong><span>文字列の加工と変換</span></a>
+<a href="#list"><strong>List&lt;T&gt;</strong><span>リストの操作と変換</span></a>
+<a href="#json"><strong>std.json</strong><span>JSON の読み取りと生成</span></a>
+<a href="#io"><strong>std.io</strong><span>ファイルやストリームの入出力</span></a>
+</div>
+</nav>
 </header>
 <section id="overview">
 <h2>API 一覧</h2>
@@ -1185,13 +1196,13 @@ void main() {
 <section id="fs">
 <h2>パスとディレクトリ std.fs</h2>
 <p><code>std.fs</code> はパスやディレクトリの操作に使います。ファイルの中身の読み書きには <code>std.io</code> を使います。パスは NUL を含まない UTF-8 です。新たに挿入する区切りは Linux と macOS では <code>/</code>、Windows では <code>\</code> です。</p>
-<div class="table"><table><thead><tr><th>関数</th><th>戻り値</th><th>動作</th></tr></thead><tbody>
-<tr><td><code>join(base, part)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>OS の規則でパスを結合します。<code>part</code> が絶対パスなら <code>base</code> を置き換えます。</td></tr>
-<tr><td><code>parent(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>親部分を返します。親部分を含まない相対パスでは空文字列、ルートの場合はルートを返します。</td></tr>
-<tr><td><code>filename(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>最後の名前を返します。ルートや末尾が区切り文字のパスでは空文字列を返します。</td></tr>
-<tr><td><code>kind(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td><code>file</code>（ファイル）、<code>directory</code>（ディレクトリ）、<code>symlink</code>（シンボリックリンク）、<code>other</code>（その他）、<code>missing</code>（存在しない）のいずれかを返します。</td></tr>
-<tr><td><code>create_directories(path)</code></td><td><code>Result&lt;bool, string&gt;</code></td><td>不足する親ディレクトリも作ります。作成した場合は <code>true</code>、既にディレクトリがあれば <code>false</code> を返します。</td></tr>
-<tr><td><code>list_dir(path)</code></td><td><code>Result&lt;List&lt;string&gt;, string&gt;</code></td><td>直下の項目の名前を UTF-8 のバイト順に並べます。隠し項目を含み、空のディレクトリでは空のリストを返します。</td></tr>
+<div class="table"><table class="api-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">関数</th><th role="columnheader" scope="col">戻り値</th><th role="columnheader" scope="col">動作</th></tr></thead><tbody role="rowgroup">
+<tr role="row" id="fs-join"><td role="cell"><code>join(base, part)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;string, string&gt;</code></td><td role="cell">OS の規則でパスを結合します。<code>part</code> が絶対パスなら <code>base</code> を置き換えます。</td></tr>
+<tr role="row" id="fs-parent"><td role="cell"><code>parent(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;string, string&gt;</code></td><td role="cell">親部分を返します。親部分を含まない相対パスでは空文字列、ルートの場合はルートを返します。</td></tr>
+<tr role="row" id="fs-filename"><td role="cell"><code>filename(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;string, string&gt;</code></td><td role="cell">最後の名前を返します。ルートや末尾が区切り文字のパスでは空文字列を返します。</td></tr>
+<tr role="row" id="fs-kind"><td role="cell"><code>kind(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;string, string&gt;</code></td><td role="cell"><code>file</code>（ファイル）、<code>directory</code>（ディレクトリ）、<code>symlink</code>（シンボリックリンク）、<code>other</code>（その他）、<code>missing</code>（存在しない）のいずれかを返します。</td></tr>
+<tr role="row" id="fs-create_directories"><td role="cell"><code>create_directories(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;bool, string&gt;</code></td><td role="cell">不足する親ディレクトリも作ります。作成した場合は <code>true</code>、既にディレクトリがあれば <code>false</code> を返します。</td></tr>
+<tr role="row" id="fs-list_dir"><td role="cell"><code>list_dir(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;List&lt;string&gt;, string&gt;</code></td><td role="cell">直下の項目の名前を UTF-8 のバイト順に並べます。隠し項目を含み、空のディレクトリでは空のリストを返します。</td></tr>
 </tbody></table></div>
 <p><code>join</code>、<code>parent</code>、<code>filename</code> はファイルシステムにアクセスせず、<code>..</code> も解決しません。<code>kind</code> は末尾のリンク自体を調べるため、リンク切れも <code>symlink</code> を返します。リンク自体を調べるときはパスの末尾に区切り文字を付けません。ディレクトリの作成と列挙はディレクトリを指すリンクをたどります。列挙は再帰しません。不正なパス、アクセス拒否、UTF-8 で返せない名前などでは <code>Err</code> を返します。</p>
 <pre><code class="ks">import std.fs;
@@ -1211,16 +1222,16 @@ void main() {
 <section id="json">
 <h2>JSON std.json</h2>
 <p><code>std.json</code> は <code>json.Value</code> の解析、取り出し、生成、文字列化に使います。値は変更不可で、コピーは内部データを共有します。</p>
-<div class="table"><table><thead><tr><th>関数</th><th>戻り値</th><th>動作</th></tr></thead><tbody>
-<tr><td><code>parse(text)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>JSON 値をひとつ読み込みます。失敗時は理由と先頭からのバイト位置（1 始まり）を返します。</td></tr>
-<tr><td><code>stringify(value)</code></td><td><code>string</code></td><td>インデントのない UTF-8 の JSON を返します。オブジェクトのキーは UTF-8 のバイト順です。</td></tr>
-<tr><td><code>kind(value)</code></td><td><code>string</code></td><td><code>null</code>、<code>boolean</code>、<code>integer</code>、<code>number</code>（浮動小数）、<code>string</code>、<code>array</code>、<code>object</code> のいずれかを返します。</td></tr>
-<tr><td><code>null_value()</code>, <code>boolean(value)</code>, <code>integer(value)</code>, <code>unsigned_integer(value)</code>, <code>object()</code></td><td><code>json.Value</code></td><td>順に JSON の null、真偽値、符号付き64ビット整数、符号なし64ビット整数、空のオブジェクトを作ります。</td></tr>
-<tr><td><code>number(value)</code>, <code>text(value)</code>, <code>array(values)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>有限の <code>f64</code>、UTF-8 文字列、値の配列を作ります。</td></tr>
-<tr><td><code>as_bool(value)</code>, <code>as_i64(value)</code>, <code>as_u64(value)</code>, <code>as_f64(value)</code>, <code>as_string(value)</code>, <code>as_array(value)</code></td><td>指定した型の Optional</td><td>値を指定した型で取り出します。型が違うか整数が範囲外なら <code>null</code> を返します。<code>as_f64</code> は整数も取り出せますが、丸めが生じることがあります。</td></tr>
-<tr><td><code>keys(value)</code></td><td><code>List&lt;string&gt;?</code></td><td>オブジェクトのキーを UTF-8 のバイト順に返します。ほかの値なら <code>null</code> を返します。</td></tr>
-<tr><td><code>get(value, key)</code></td><td><code>json.Value?</code></td><td>キーの値を返します。キーがないかオブジェクトでなければ空の Optional を、キーの値が JSON の null なら、その値を含む Optional を返します。</td></tr>
-<tr><td><code>set(value, key, replacement)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>キーを追加または置換した新しいオブジェクトを返します。</td></tr>
+<div class="table"><table class="api-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">関数</th><th role="columnheader" scope="col">戻り値</th><th role="columnheader" scope="col">動作</th></tr></thead><tbody role="rowgroup">
+<tr role="row" id="json-parse"><td role="cell"><code>parse(text)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;json.Value, string&gt;</code></td><td role="cell">JSON 値をひとつ読み込みます。失敗時は理由と先頭からのバイト位置（1 始まり）を返します。</td></tr>
+<tr role="row" id="json-stringify"><td role="cell"><code>stringify(value)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>string</code></td><td role="cell">インデントのない UTF-8 の JSON を返します。オブジェクトのキーは UTF-8 のバイト順です。</td></tr>
+<tr role="row" id="json-kind"><td role="cell"><code>kind(value)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>string</code></td><td role="cell"><code>null</code>、<code>boolean</code>、<code>integer</code>、<code>number</code>（浮動小数）、<code>string</code>、<code>array</code>、<code>object</code> のいずれかを返します。</td></tr>
+<tr role="row" id="json-null_value"><td role="cell"><code>null_value()</code>, <code>boolean(value)</code>, <code>integer(value)</code>, <code>unsigned_integer(value)</code>, <code>object()</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>json.Value</code></td><td role="cell">順に JSON の null、真偽値、符号付き64ビット整数、符号なし64ビット整数、空のオブジェクトを作ります。</td></tr>
+<tr role="row" id="json-number"><td role="cell"><code>number(value)</code>, <code>text(value)</code>, <code>array(values)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;json.Value, string&gt;</code></td><td role="cell">有限の <code>f64</code>、UTF-8 文字列、値の配列を作ります。</td></tr>
+<tr role="row" id="json-as_bool"><td role="cell"><code>as_bool(value)</code>, <code>as_i64(value)</code>, <code>as_u64(value)</code>, <code>as_f64(value)</code>, <code>as_string(value)</code>, <code>as_array(value)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span>指定した型の Optional</td><td role="cell">値を指定した型で取り出します。型が違うか整数が範囲外なら <code>null</code> を返します。<code>as_f64</code> は整数も取り出せますが、丸めが生じることがあります。</td></tr>
+<tr role="row" id="json-keys"><td role="cell"><code>keys(value)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>List&lt;string&gt;?</code></td><td role="cell">オブジェクトのキーを UTF-8 のバイト順に返します。ほかの値なら <code>null</code> を返します。</td></tr>
+<tr role="row" id="json-get"><td role="cell"><code>get(value, key)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>json.Value?</code></td><td role="cell">キーの値を返します。キーがないかオブジェクトでなければ空の Optional を、キーの値が JSON の null なら、その値を含む Optional を返します。</td></tr>
+<tr role="row" id="json-set"><td role="cell"><code>set(value, key, replacement)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">戻り値</span><code>Result&lt;json.Value, string&gt;</code></td><td role="cell">キーを追加または置換した新しいオブジェクトを返します。</td></tr>
 </tbody></table></div>
 <p>整数は −2⁶³〜2⁶⁴−1 の範囲で正確に保持します。小数点または指数のある数は有限の <code>f64</code> に丸めます。範囲外の数値、復号後に同じになる重複キー、不正な UTF-8、対にならないサロゲート、先頭の BOM、末尾カンマはエラーです。解析と値の作成・更新で、配列とオブジェクトのネストは128段までです。</p>
 <p>例を試すには <code>{"enabled":false,"quality":2}</code> を <code>settings.json</code> に保存します。実行すると更新した JSON を <code>settings.updated.json</code> に書き出します。</p>
@@ -1241,7 +1252,7 @@ void main() {
 </section>
 <section id="process">
 <h2>子プロセス std.process</h2>
-<p><code>process.run(executable, args, cwd)</code> で実行ファイルを同期実行します。実行ファイルのパスは文字列、引数は <code>List&lt;string&gt;</code>、作業ディレクトリは文字列か <code>null</code> を渡します。<code>null</code> なら親の作業ディレクトリを使います。相対パスは呼び出し元の作業ディレクトリを基準にし、<code>PATH</code> を検索せずにファイルを直接起動します。</p>
+<p id="process-run" data-symbol="process.run"><code>process.run(executable, args, cwd)</code> で実行ファイルを同期実行します。実行ファイルのパスは文字列、引数は <code>List&lt;string&gt;</code>、作業ディレクトリは文字列か <code>null</code> を渡します。<code>null</code> なら親の作業ディレクトリを使います。相対パスは呼び出し元の作業ディレクトリを基準にし、<code>PATH</code> を検索せずにファイルを直接起動します。</p>
 <p>戻り値は <code>Result&lt;(i64, List&lt;u8&gt;, List&lt;u8&gt;), string&gt;</code> です。タプルの順は終了コード、標準出力、標準エラーです。出力はバイト列のままメモリに保持します。環境変数は親から引き継ぎ、標準入力は EOF になります。非ゼロ終了でも <code>Ok</code> が返り、起動・読み取り・終了待ちの失敗では <code>Err</code> が返ります。POSIX のシグナル終了は <code>128 + シグナル番号</code>、Windows の終了コードは符号なし32ビット値を <code>i64</code> で返します。</p>
 <p>空白や引用符を含む引数も、UTF-8 の文字列として引数リストのひとつの要素に入れます。Windows では <code>.exe</code> を指定します。引数のエスケープは <a href="https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments">Windows C ランタイムの規則</a>に従います。</p>
 <p>起動される側のコードを <code>child.kirx</code> に保存します。</p>

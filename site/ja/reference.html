@@ -27,6 +27,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <script src="../site.js"></script>
 <link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../lookup.css">
 </head>
 <body>
 <a class="skip" href="#main">本文へ移動</a>
@@ -63,10 +64,11 @@
 </header>
 
 <main id="main">
-<div class="wrap doc">
+<div class="wrap doc lookup reference">
 <nav class="toc" aria-label="目次">
 <details open>
 <summary>目次</summary>
+<div class="lookup-note" aria-hidden="true"><small>KIRX</small><strong>言語リファレンス</strong></div>
 <div class="outline">
 <b>基本構文</b>
 <ol>
@@ -115,6 +117,15 @@
 <header class="doc-title">
 <h1><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>言語リファレンス</h1>
 <p class="lead">プログラミング言語 KIRX（キルクス） のすべての構文と動作ルールを、実際に動かせるコード例とともに体系的に解説します。基礎から順を追って試したい方は<a href="guide.html">入門ガイド</a>、標準で用意されている関数やメソッドの一覧は<a href="stdlib.html">標準ライブラリ</a>をご覧ください。</p>
+<nav class="quick-index" aria-label="よく使う文法">
+<b>よく使う文法</b>
+<div>
+<a href="#types"><strong>型</strong><span>基本型・型推論・複合型</span></a>
+<a href="#operators"><strong>演算子</strong><span>式の書き方と優先順位</span></a>
+<a href="#functions"><strong>関数</strong><span>引数・戻り値・オーバーロード</span></a>
+<a href="#cpp"><strong>C++ 連携</strong><span>既存のライブラリを呼び出す</span></a>
+</div>
+</nav>
 </header>
 <section id="lexical">
 <h2>字句（書き方の決まり）</h2>

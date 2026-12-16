@@ -27,6 +27,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <script src="site.js"></script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lookup.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -63,10 +64,11 @@
 </header>
 
 <main id="main">
-<div class="wrap doc">
+<div class="wrap doc lookup library">
 <nav class="toc" aria-label="Contents">
 <details open>
 <summary>Contents</summary>
+<div class="lookup-note" aria-hidden="true"><small>KIRX</small><strong>Standard Library</strong></div>
 <div class="outline">
 <b>Overview</b>
 <ol>
@@ -110,6 +112,15 @@
 <header class="doc-title">
 <h1><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16M7 4v16m4-15v15m4-15 5 15"/></svg>Standard library</h1>
 <p class="lead">Function signatures, parameters, return values and runnable examples. For syntax, see the <a href="reference.html">language reference</a>.</p>
+<nav class="quick-index" aria-label="Common APIs">
+<b>Common APIs</b>
+<div>
+<a href="#string"><strong>string</strong><span>Work with and parse text</span></a>
+<a href="#list"><strong>List&lt;T&gt;</strong><span>Store and transform sequences</span></a>
+<a href="#json"><strong>std.json</strong><span>Parse, inspect and write JSON</span></a>
+<a href="#io"><strong>std.io</strong><span>Read and write files and streams</span></a>
+</div>
+</nav>
 </header>
 <section id="overview">
 <h2>API index</h2>
@@ -1185,13 +1196,13 @@ void main() {
 <section id="fs">
 <h2>Paths and directories · std.fs</h2>
 <p>Import <code>std.fs</code> to work with paths and directories. Use <code>std.io</code> to read and write file contents. Paths use UTF-8 and cannot contain NUL. Inserted separators are <code>/</code> on Linux and macOS and <code>\</code> on Windows.</p>
-<div class="table"><table><thead><tr><th>Function</th><th>Return type</th><th>Behavior</th></tr></thead><tbody>
-<tr><td><code>join(base, part)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>Joins paths using the host OS path rules. An absolute <code>part</code> replaces <code>base</code>.</td></tr>
-<tr><td><code>parent(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>Returns the parent component. A relative name with no parent gives an empty string. A root gives itself.</td></tr>
-<tr><td><code>filename(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>Returns the final name. A root or a path ending with a separator gives an empty string.</td></tr>
-<tr><td><code>kind(path)</code></td><td><code>Result&lt;string, string&gt;</code></td><td>Returns <code>file</code>, <code>directory</code>, <code>symlink</code>, <code>other</code>, or <code>missing</code>.</td></tr>
-<tr><td><code>create_directories(path)</code></td><td><code>Result&lt;bool, string&gt;</code></td><td>Creates missing directories, including parents. Returns <code>true</code> if it created directories and <code>false</code> if the directory already existed.</td></tr>
-<tr><td><code>list_dir(path)</code></td><td><code>Result&lt;List&lt;string&gt;, string&gt;</code></td><td>Returns names of immediate entries in UTF-8 byte order, including hidden entries. An empty directory gives an empty list.</td></tr>
+<div class="table"><table class="api-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Function</th><th role="columnheader" scope="col">Return type</th><th role="columnheader" scope="col">Behavior</th></tr></thead><tbody role="rowgroup">
+<tr role="row" id="fs-join"><td role="cell"><code>join(base, part)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;string, string&gt;</code></td><td role="cell">Joins paths using the host OS path rules. An absolute <code>part</code> replaces <code>base</code>.</td></tr>
+<tr role="row" id="fs-parent"><td role="cell"><code>parent(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;string, string&gt;</code></td><td role="cell">Returns the parent component. A relative name with no parent gives an empty string. A root gives itself.</td></tr>
+<tr role="row" id="fs-filename"><td role="cell"><code>filename(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;string, string&gt;</code></td><td role="cell">Returns the final name. A root or a path ending with a separator gives an empty string.</td></tr>
+<tr role="row" id="fs-kind"><td role="cell"><code>kind(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;string, string&gt;</code></td><td role="cell">Returns <code>file</code>, <code>directory</code>, <code>symlink</code>, <code>other</code>, or <code>missing</code>.</td></tr>
+<tr role="row" id="fs-create_directories"><td role="cell"><code>create_directories(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;bool, string&gt;</code></td><td role="cell">Creates missing directories, including parents. Returns <code>true</code> if it created directories and <code>false</code> if the directory already existed.</td></tr>
+<tr role="row" id="fs-list_dir"><td role="cell"><code>list_dir(path)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;List&lt;string&gt;, string&gt;</code></td><td role="cell">Returns names of immediate entries in UTF-8 byte order, including hidden entries. An empty directory gives an empty list.</td></tr>
 </tbody></table></div>
 <p><code>join</code>, <code>parent</code>, and <code>filename</code> operate on path text without accessing the filesystem or resolving <code>..</code>. <code>kind</code> reports a final symlink as <code>symlink</code> even when its target is missing. Omit the trailing separator when checking the link itself. Creation and listing follow links to directories. Listing does not recurse. Invalid paths, permission failures and names that cannot be returned as UTF-8 produce an <code>Err</code>.</p>
 <pre><code class="ks">import std.fs;
@@ -1211,16 +1222,16 @@ void main() {
 <section id="json">
 <h2>JSON · std.json</h2>
 <p>Import <code>std.json</code> to parse, inspect, build and serialize a <code>json.Value</code>. Values are immutable and copies share their underlying data.</p>
-<div class="table"><table><thead><tr><th>Function</th><th>Return type</th><th>Behavior</th></tr></thead><tbody>
-<tr><td><code>parse(text)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>Reads one JSON value. An error includes the reason and a 1-based UTF-8 byte position.</td></tr>
-<tr><td><code>stringify(value)</code></td><td><code>string</code></td><td>Writes compact UTF-8 JSON. Object keys are in UTF-8 byte order.</td></tr>
-<tr><td><code>kind(value)</code></td><td><code>string</code></td><td>Returns <code>null</code>, <code>boolean</code>, <code>integer</code>, <code>number</code> (floating point), <code>string</code>, <code>array</code>, or <code>object</code>.</td></tr>
-<tr><td><code>null_value()</code>, <code>boolean(value)</code>, <code>integer(value)</code>, <code>unsigned_integer(value)</code>, <code>object()</code></td><td><code>json.Value</code></td><td>Constructs a null, boolean, signed 64-bit integer, unsigned 64-bit integer, or empty object.</td></tr>
-<tr><td><code>number(value)</code>, <code>text(value)</code>, <code>array(values)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>Constructs a finite <code>f64</code>, a UTF-8 string or an array of values.</td></tr>
-<tr><td><code>as_bool(value)</code>, <code>as_i64(value)</code>, <code>as_u64(value)</code>, <code>as_f64(value)</code>, <code>as_string(value)</code>, <code>as_array(value)</code></td><td>Optional of the requested type</td><td>Reads a value as the requested type or returns <code>null</code>. Integer accessors require an integer within range. <code>as_f64</code> also accepts integers, with possible rounding.</td></tr>
-<tr><td><code>keys(value)</code></td><td><code>List&lt;string&gt;?</code></td><td>Returns object keys in UTF-8 byte order, or <code>null</code> for other values.</td></tr>
-<tr><td><code>get(value, key)</code></td><td><code>json.Value?</code></td><td>Returns the member. An absent key or non-object yields an empty optional. A present JSON null is a value inside the optional.</td></tr>
-<tr><td><code>set(value, key, replacement)</code></td><td><code>Result&lt;json.Value, string&gt;</code></td><td>Returns a new object with the key added or replaced.</td></tr>
+<div class="table"><table class="api-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Function</th><th role="columnheader" scope="col">Return type</th><th role="columnheader" scope="col">Behavior</th></tr></thead><tbody role="rowgroup">
+<tr role="row" id="json-parse"><td role="cell"><code>parse(text)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;json.Value, string&gt;</code></td><td role="cell">Reads one JSON value. An error includes the reason and a 1-based UTF-8 byte position.</td></tr>
+<tr role="row" id="json-stringify"><td role="cell"><code>stringify(value)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>string</code></td><td role="cell">Writes compact UTF-8 JSON. Object keys are in UTF-8 byte order.</td></tr>
+<tr role="row" id="json-kind"><td role="cell"><code>kind(value)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>string</code></td><td role="cell">Returns <code>null</code>, <code>boolean</code>, <code>integer</code>, <code>number</code> (floating point), <code>string</code>, <code>array</code>, or <code>object</code>.</td></tr>
+<tr role="row" id="json-null_value"><td role="cell"><code>null_value()</code>, <code>boolean(value)</code>, <code>integer(value)</code>, <code>unsigned_integer(value)</code>, <code>object()</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>json.Value</code></td><td role="cell">Constructs a null, boolean, signed 64-bit integer, unsigned 64-bit integer, or empty object.</td></tr>
+<tr role="row" id="json-number"><td role="cell"><code>number(value)</code>, <code>text(value)</code>, <code>array(values)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;json.Value, string&gt;</code></td><td role="cell">Constructs a finite <code>f64</code>, a UTF-8 string or an array of values.</td></tr>
+<tr role="row" id="json-as_bool"><td role="cell"><code>as_bool(value)</code>, <code>as_i64(value)</code>, <code>as_u64(value)</code>, <code>as_f64(value)</code>, <code>as_string(value)</code>, <code>as_array(value)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span>Optional of the requested type</td><td role="cell">Reads a value as the requested type or returns <code>null</code>. Integer accessors require an integer within range. <code>as_f64</code> also accepts integers, with possible rounding.</td></tr>
+<tr role="row" id="json-keys"><td role="cell"><code>keys(value)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>List&lt;string&gt;?</code></td><td role="cell">Returns object keys in UTF-8 byte order, or <code>null</code> for other values.</td></tr>
+<tr role="row" id="json-get"><td role="cell"><code>get(value, key)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>json.Value?</code></td><td role="cell">Returns the member. An absent key or non-object yields an empty optional. A present JSON null is a value inside the optional.</td></tr>
+<tr role="row" id="json-set"><td role="cell"><code>set(value, key, replacement)</code></td><td role="cell"><span class="mobile-label" aria-hidden="true">Return type</span><code>Result&lt;json.Value, string&gt;</code></td><td role="cell">Returns a new object with the key added or replaced.</td></tr>
 </tbody></table></div>
 <p>Integers from −2⁶³ through 2⁶⁴−1 retain their exact value. Decimal or exponent notation is rounded to finite <code>f64</code>. Parsing rejects out-of-range numbers, duplicate decoded keys, invalid UTF-8, unpaired Unicode surrogates, a leading BOM and trailing commas. Arrays and objects can nest up to 128 levels when parsed or built.</p>
 <p>To try this example, create <code>settings.json</code> with <code>{"enabled":false,"quality":2}</code>. The program writes the updated JSON to <code>settings.updated.json</code>.</p>
@@ -1241,7 +1252,7 @@ void main() {
 </section>
 <section id="process">
 <h2>Child processes · std.process</h2>
-<p>Run an executable synchronously with <code>process.run(executable, args, cwd)</code>. Pass the path as a string, arguments as a <code>List&lt;string&gt;</code>, and <code>cwd</code> as a directory or <code>null</code> to inherit the current directory. Relative paths are resolved from the caller’s working directory. The library launches the file directly without searching <code>PATH</code>.</p>
+<p id="process-run" data-symbol="process.run">Run an executable synchronously with <code>process.run(executable, args, cwd)</code>. Pass the path as a string, arguments as a <code>List&lt;string&gt;</code>, and <code>cwd</code> as a directory or <code>null</code> to inherit the current directory. Relative paths are resolved from the caller’s working directory. The library launches the file directly without searching <code>PATH</code>.</p>
 <p>The return type is <code>Result&lt;(i64, List&lt;u8&gt;, List&lt;u8&gt;), string&gt;</code>. The tuple holds the exit code, stdout and stderr in that order. Both streams are buffered in memory as raw bytes. The child inherits the environment and receives EOF on stdin. A nonzero exit is an <code>Ok</code>, while a launch, read or wait failure is an <code>Err</code>. A POSIX signal exit is <code>128 + signal</code>. Windows exit codes retain all 32 bits.</p>
 <p>Pass each argument as its own UTF-8 string, including spaces or quotes. On Windows, supply a <code>.exe</code> file. Argument escaping follows the <a href="https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments">Windows C runtime rules</a>.</p>
 <p>Save the child as <code>child.kirx</code>.</p>

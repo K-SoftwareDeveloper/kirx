@@ -27,6 +27,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <script src="site.js"></script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lookup.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -63,10 +64,11 @@
 </header>
 
 <main id="main">
-<div class="wrap doc">
+<div class="wrap doc lookup reference">
 <nav class="toc" aria-label="Contents">
 <details open>
 <summary>Contents</summary>
+<div class="lookup-note" aria-hidden="true"><small>KIRX</small><strong>Language Reference</strong></div>
 <div class="outline">
 <b>Fundamentals</b>
 <ol>
@@ -115,6 +117,15 @@
 <header class="doc-title">
 <h1><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Language reference</h1>
 <p class="lead">A systematic reference to KIRX syntax and semantics, paired with complete runnable examples. If you are new to KIRX, start with the <a href="guide.html">getting started guide</a>; for individual functions and methods, see the <a href="stdlib.html">standard library</a>.</p>
+<nav class="quick-index" aria-label="Syntax at a glance">
+<b>Syntax at a glance</b>
+<div>
+<a href="#types"><strong>Types</strong><span>Primitives, inference and compound types</span></a>
+<a href="#operators"><strong>Operators</strong><span>Precedence and expressions</span></a>
+<a href="#functions"><strong>Functions</strong><span>Parameters, return types and overloads</span></a>
+<a href="#cpp"><strong>C++ interop</strong><span>Bring existing libraries into KIRX</span></a>
+</div>
+</nav>
 </header>
 <section id="lexical">
 <h2>Lexical structure</h2>
