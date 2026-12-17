@@ -1236,7 +1236,8 @@ extern "C" int kirx_native_json_as_array(const Json* v, ListStorage** out) {
         return 0;
     }
     for (auto& item : *items) {
-        put_payload(out, json_handle(item));
+        const auto* value = json_handle(item);
+        std::memcpy(kirx_list_push(out, sizeof(value), 0), &value, sizeof(value));
     }
     return 1;
 }
