@@ -59,6 +59,7 @@ struct Emitter {
     };
 
     std::vector<Job> jobs;
+    std::set<const Function*> queued;
     const Struct* owner = nullptr;
     std::string self;
 
@@ -82,8 +83,7 @@ struct Emitter {
     std::string ir_type(Type type, bool layout = false) {
         type = resolve(type);
         if (type.is_struct() && extern_records.contains(type.as_struct())) {
-            return ffi_unsupported("extern cpp record values are not supported: " +
-                                   std::string(extern_records.at(type.as_struct())->cpp_name()));
+            return native_layout(*extern_records.at(type.as_struct()));
         }
         if (type.is_sync() || type.kind() == TypeKind::ThreadHandle ||
             type.kind() == TypeKind::ThreadScope) {
@@ -941,7 +941,7 @@ struct Emitter {
             return {};
         }
         runtime = true;
-        auto slot = address(object, true);
+        auto slot = address(object, call.builtin() != Builtin::ListAsMutPtr);
         if (slot.empty()) {
             return {};
         }
@@ -1002,6 +1002,12 @@ struct Emitter {
             case Builtin::SetLen:
             case Builtin::ListLen:
                 return list_length(instruction("load ptr, ptr " + slot));
+            case Builtin::ListAsPtr:
+            case Builtin::ListAsMutPtr:
+                declarations.insert("declare ptr @kirx_list_data(ptr, i64, i32)\n");
+                return instruction(std::format("call ptr @kirx_list_data(ptr {}, {}, i32 {})", slot,
+                                               size_of(item),
+                                               call.builtin() == Builtin::ListAsMutPtr ? 1 : 0));
             case Builtin::ListContains: {
                 auto needle = expression(*call.args()[1]);
                 if (needle.empty()) {
@@ -1105,8 +1111,10 @@ struct Emitter {
             if (base.empty() || type.empty()) {
                 return {};
             }
-            auto addr = instruction(
-                std::format("getelementptr {}, ptr {}, i32 0, i32 {}", type, base, index));
+            auto addr = field && native_union(field->field().owner())
+                            ? base
+                            : instruction(std::format("getelementptr {}, ptr {}, i32 0, i32 {}",
+                                                      type, base, index));
             // An aggregate copy may have shared this field without loading it individually.
             if (collection(e.type())) {
                 share(instruction("load ptr, ptr " + addr));
@@ -1132,6 +1140,30 @@ struct Emitter {
 
     std::string aggregate(const Expr& e, const std::string& type) {
         std::string result = "zeroinitializer";
+        const Struct* external =
+            e.type().is_struct() && extern_records.contains(e.type().as_struct())
+                ? extern_records.at(e.type().as_struct())
+                : nullptr;
+        if (external && native_union(*external)) {
+            if (e.kind() != ExprKind::StructLiteral) {
+                return {};
+            }
+            const auto values = cast<StructLiteralExpr>(&e)->values();
+            if (values.size() > 1) {
+                return ffi_unsupported("extern union literal can initialize only one member");
+            }
+            if (values.empty()) {
+                return result;
+            }
+            auto v = expression(*values.front().value);
+            if (v.empty()) {
+                return {};
+            }
+            auto slot = scratch(type);
+            write_value(type, slot, "zeroinitializer");
+            write_value(ir_type(values.front().value->type()), slot, v);
+            return instruction("load " + type + ", ptr " + slot);
+        }
         bool derived = e.type().is_class() && records.at(e.type().as_struct())->base();
         if (derived) {
             auto* base = records.at(e.type().as_struct())->base();
@@ -1161,7 +1193,8 @@ struct Emitter {
                 }
             }
         } else {
-            auto fields = records.at(e.type().as_struct())->fields();
+            auto fields =
+                (external ? external : records.at(e.type().as_struct()))->fields();
             std::vector<bool> initialized(fields.size());
             for (auto entry : (e.kind() == ExprKind::New ? cast<NewExpr>(&e)->values()
                                                          : cast<StructLiteralExpr>(&e)->values())) {
@@ -1186,7 +1219,8 @@ struct Emitter {
                 }
             }
         }
-        if (e.type().is_struct() && has_destructor(*records.at(e.type().as_struct()))) {
+        if (e.type().is_struct() && !external &&
+            has_destructor(*records.at(e.type().as_struct()))) {
             result = instruction(std::format("insertvalue {} {}, i1 true, {}", type, result,
                                              records.at(e.type().as_struct())->fields().size()));
         }
@@ -1232,7 +1266,11 @@ struct Emitter {
             if (value.empty() || ir_type(arg->type()).empty()) {
                 return {};
             }
-            list_push(slot, arg->type(), value);
+            runtime = true;
+            declarations.insert("declare ptr @kirx_payload_push(ptr, i64)\n");
+            auto dest = instruction(std::format("call ptr @kirx_payload_push(ptr {}, {})", slot,
+                                                size_of(arg->type())));
+            write_value(ir_type(arg->type()), dest, value);
         }
         auto data = instruction("load ptr, ptr " + slot);
         return instruction("insertvalue { i32, ptr } " + result + ", ptr " + data + ", 1");
@@ -1422,6 +1460,9 @@ struct Emitter {
 
     bool managed(Type t) const {
         t = resolve(t);
+        if (t.is_struct() && extern_records.contains(t.as_struct())) {
+            return false;
+        }
         if (t.is_array() || t.is_list() || t.is_map() || t.is_optional()) {
             return managed(t.element());
         }
@@ -1922,8 +1963,7 @@ struct Emitter {
                 return pointee ? "" : "::kirx::rt::String";
             case Struct: {
                 auto it = extern_records.find(t.as_struct());
-                return pointee && it != extern_records.end() ? std::string(it->second->cpp_name())
-                                                             : "";
+                return it != extern_records.end() ? std::string(it->second->cpp_name()) : "";
             }
             case Pointer: {
                 auto e = cpp_boundary_type(t.element(), true);
@@ -1955,6 +1995,150 @@ struct Emitter {
                std::ranges::all_of(type.params(), scalar);
     }
 
+    // Bindgen currently describes C unions using extern struct syntax. Only
+    // these two public Vulkan unions are modeled until the syntax carries an
+    // explicit union marker. The bridge verifies the actual C++ header.
+    static bool native_union(const Struct& record) {
+        return record.cpp_name() == "::VkClearValue" || record.cpp_name() == "::VkClearColorValue";
+    }
+
+    struct ExternLayout {
+        const Struct* record;
+        std::string llvm;
+        std::vector<std::string> fields;
+    };
+
+    std::vector<ExternLayout> extern_layouts;
+    std::vector<const Struct*> checking_extern;
+
+    bool native_field(Type t) const {
+        if (t.is_array()) {
+            return native_field(t.element());
+        }
+        if (t.is_struct()) {
+            return extern_records.contains(t.as_struct());
+        }
+        return t.is_numeric() || t.is_char() || t.is_pointer() || t.is_c_function();
+    }
+
+    std::string native_layout(const Struct& record) {
+        for (const auto& prior : extern_layouts) {
+            if (prior.record == &record) {
+                return prior.llvm;
+            }
+        }
+        if (record.fields().empty() || !record.methods().empty() ||
+            !record.static_fields().empty() ||
+            std::ranges::find(checking_extern, &record) != checking_extern.end()) {
+            return ffi_unsupported("extern cpp record values are not supported: " +
+                                   std::string(record.cpp_name()));
+        }
+        checking_extern.push_back(&record);
+        std::vector<std::string> fields;
+        std::string layout = "{ ";
+        for (const auto* field : record.fields()) {
+            auto type = native_field(field->type()) ? ir_type(field->type()) : "";
+            if (type.empty()) {
+                checking_extern.pop_back();
+                return ffi_unsupported(
+                    "unsupported extern cpp field layout: " + std::string(record.cpp_name()) + "." +
+                    std::string(field->name()));
+            }
+            if (!fields.empty()) {
+                layout += ", ";
+            }
+            layout += type;
+            fields.push_back(std::move(type));
+        }
+        checking_extern.pop_back();
+        // Vulkan's color/depth unions both occupy four 32-bit words.
+        layout = native_union(record) ? "[4 x i32]" : layout + " }";
+        extern_layouts.push_back({&record, layout, std::move(fields)});
+        runtime = true;
+        return layout;
+    }
+
+    std::string field_abi_type(Type t) const {
+        if (t.is_array()) {
+            return std::format("std::type_identity_t<{}[{}]>", field_abi_type(t.element()),
+                               t.array_size());
+        }
+        if (t.is_struct()) {
+            return std::string(extern_records.at(t.as_struct())->cpp_name());
+        }
+        // Field storage for both C object pointers and C function pointers is
+        // an LLVM ptr. The verifier still checks the native pointer size.
+        if (t.is_pointer() || t.is_c_function()) {
+            return "void*";
+        }
+        return cpp_boundary_type(t);
+    }
+
+    void finish_ffi_layouts() {
+        if (extern_layouts.empty()) {
+            return;
+        }
+        std::string checks = "define internal void @kirx.check.native.layouts() {\n";
+        for (std::size_t i = 0; i < extern_layouts.size(); ++i) {
+            const auto& item = extern_layouts[i];
+            const auto& record = *item.record;
+            auto symbol = std::format("kirx_ffi_layout_{}", i);
+            std::string signature = "i64, i64, ptr, i32";
+            std::string params = "std::uint64_t size, std::uint64_t alignment, const char* path, "
+                                 "std::uint32_t line";
+            std::string args =
+                std::format("i64 ptrtoint (ptr getelementptr ({}, ptr null, i32 1) to i64), "
+                            "i64 ptrtoint (ptr getelementptr ({{ i8, {} }}, ptr null, i32 0, i32 "
+                            "1) to i64), {}",
+                            item.llvm, item.llvm, location(record.span()));
+            std::string assertions;
+            std::string mismatch = "size != sizeof(T) || alignment != alignof(T)";
+            for (std::size_t j = 0; j < record.fields().size(); ++j) {
+                const auto& field = *record.fields()[j];
+                auto field_name = std::string(field.name());
+                auto number = std::to_string(j);
+                signature += ", i64, i64";
+                params += ", std::uint64_t offset" + number + ", std::uint64_t size" + number;
+                auto offset = native_union(record)
+                                  ? std::string("i64 0")
+                                  : std::format("i64 ptrtoint (ptr getelementptr ({}, ptr null, "
+                                                "i32 0, i32 {}) to i64)",
+                                                item.llvm, j);
+                args +=
+                    ", " + offset +
+                    std::format(", i64 ptrtoint (ptr getelementptr ({}, ptr null, i32 1) to i64)",
+                                item.fields[j]);
+                assertions += std::format(
+                    "    static_assert(kirx_ffi_compatible<{}, decltype(T::{})>(), "
+                    "\"incompatible native field {}.{}\");\n",
+                    field_abi_type(field.type()), field_name, record.cpp_name(), field_name);
+                mismatch +=
+                    std::format(" || offset{} != offsetof(T, {}) || size{} != sizeof(T::{})", j,
+                                field_name, j, field_name);
+            }
+            declarations.insert("declare void @" + symbol + "(" + signature + ")\n");
+            checks += "  call void @" + symbol + "(" + args + ")\n";
+            cpp_bridge_defs += std::format(
+                "extern \"C\" void {}({}) noexcept {{\n"
+                "    using T = {};\n"
+                "    static_assert(std::is_trivial_v<T> && std::is_standard_layout_v<T> && "
+                "std::is_aggregate_v<T>, \"nontrivial external record\");\n"
+                "    static_assert({}std::is_union_v<T>, \"unsupported external union layout\");\n"
+                "{}"
+                "    if ({}) {{\n"
+                "        ::kirx::rt::panic_at(\"incompatible LLVM layout for {}\", path, line);\n"
+                "    }}\n}}\n\n",
+                symbol, params, record.cpp_name(), native_union(record) ? "" : "!", assertions,
+                mismatch, record.cpp_name());
+        }
+        globals += checks + "  ret void\n}\n";
+        // Layout checks precede all user statements (including FFI or callbacks).
+        // Main is first in the reachability queue. The layout list is not
+        // finalized until all reachable functions and visitors are lowered.
+        text.insert(main_entry, "  call void @kirx.check.native.layouts()\n");
+    }
+
+    std::size_t main_entry = 0;
     std::string cpp_bridge_defs;
     std::unordered_map<const sema::Struct*, const Struct*> extern_records;
     std::set<std::string> ffi_symbols;
@@ -1965,7 +2149,7 @@ struct Emitter {
         }
         auto result = fn.return_type();
         auto ret = cpp_boundary_type(result);
-        if (ret.empty()) {
+        if (ret.empty() || (result.is_struct() && ir_type(result).empty())) {
             return ffi_unsupported("unsupported extern cpp return type: " +
                                    std::string(fn.cpp_name()));
         }
@@ -1978,7 +2162,8 @@ struct Emitter {
             const auto& param = *fn.params()[i];
             auto kind = param.type();
             auto cpp = cpp_boundary_type(kind);
-            if (cpp.empty() || (param.is_ref() && kind.is_string()) ||
+            if (cpp.empty() || (kind.is_struct() && ir_type(kind).empty()) ||
+                (param.is_ref() && kind.is_string()) ||
                 ((param.is_ref() || param.is_const_ref()) && kind.is_bool())) {
                 // LLVM's i1 storage does not guarantee C++ bool object representation.
                 return ffi_unsupported(
@@ -2152,7 +2337,11 @@ struct Emitter {
         if (!c_callback_type(e.type()) || fn.is_extern()) {
             return {};
         }
-        auto symbol = "@" + names.at(&fn) + ".callback";
+        auto target = reachable(fn);
+        if (target.empty()) {
+            return {};
+        }
+        auto symbol = "@" + target + ".callback";
         if (ffi_symbols.insert(symbol).second) {
             // Sign/zero extension matches Clang's ABI for small integers and bool.
             auto extension = [](Type t) -> std::string_view {
@@ -2223,14 +2412,40 @@ struct Emitter {
                "template <class T> void kirx_ffi_store(void* data, T value) {\n"
                "    std::memcpy(data, &value, sizeof(value));\n"
                "}\n"
+               "template <class Bound, class Native> consteval bool kirx_ffi_compatible() {\n"
+               "    using A = std::remove_cv_t<Bound>;\n"
+               "    using B = std::remove_cv_t<Native>;\n"
+               "    if constexpr (std::is_same_v<A, B>) return true;\n"
+               "    else if constexpr (std::is_array_v<A> && std::is_array_v<B>)\n"
+               "        return std::extent_v<A> == std::extent_v<B> &&\n"
+               "               kirx_ffi_compatible<std::remove_extent_t<A>, std::remove_extent_t<B>>();\n"
+               "    else if constexpr (std::is_pointer_v<A> && std::is_pointer_v<B>)\n"
+               "        return sizeof(A) == sizeof(B) && alignof(A) == alignof(B);\n"
+               "    else if constexpr (std::is_integral_v<A> && !std::is_same_v<A, bool> &&\n"
+               "                       ((std::is_integral_v<B> && !std::is_same_v<B, bool>) ||\n"
+               "                        std::is_enum_v<B>))\n"
+               "        return sizeof(A) == sizeof(B) && alignof(A) == alignof(B);\n"
+               "    else return false;\n"
+               "}\n"
                "} // namespace\n\n";
         return cpp + cpp_bridge_defs;
+    }
+
+    std::string reachable(const Function& fn) {
+        auto it = names.find(&fn);
+        if (it == names.end() || fn.is_extern()) {
+            return {};
+        }
+        if (queued.insert(&fn).second) {
+            jobs.push_back({it->second, &fn, nullptr, {}, fn.owner()});
+        }
+        return it->second;
     }
 
     std::string specialize(const Function& fn, std::span<const Type> args,
                            Type receiver = TypeKind::Error) {
         if (args.empty() && !(fn.owner() && fn.owner()->is_generic())) {
-            return names.contains(&fn) ? names.at(&fn) : "";
+            return reachable(fn);
         }
         if (args.size() != fn.type_params().size()) {
             return {};
@@ -2688,7 +2903,8 @@ struct Emitter {
             if (fn.is_extern()) {
                 return ffi_function_value(ref);
             }
-            return "{ ptr @" + names.at(&fn) + ", ptr null }";
+            auto target = reachable(fn);
+            return target.empty() ? "" : "{ ptr @" + target + ", ptr null }";
         }
         if (e.kind() == ExprKind::StringConst) {
             return string_literal(cast<StringConstExpr>(&e)->value());
@@ -2709,6 +2925,20 @@ struct Emitter {
             }
             if (call.builtin() == Builtin::Native) {
                 return native_call(call);
+            }
+            if (call.builtin() == Builtin::PointerReadCString) {
+                auto ptr = expression(*call.args().front());
+                if (ptr.empty()) {
+                    return {};
+                }
+                auto safe = instruction("select i1 " + instruction("icmp eq ptr " + ptr +
+                                        ", null") + ", ptr " + literal("") + ", ptr " + ptr);
+                runtime = true;
+                ++string_operations;
+                declarations.insert("declare i64 @strlen(ptr)\n");
+                declarations.insert("declare ptr @kirx_text(ptr, i64)\n");
+                auto length = instruction("call i64 @strlen(ptr " + safe + ")");
+                return instruction("call ptr @kirx_text(ptr " + safe + ", i64 " + length + ")");
             }
             if (call.builtin() == Builtin::WeakLock) {
                 auto value = expression(*call.args()[0]);
@@ -3457,6 +3687,9 @@ struct Emitter {
         }
         text += coroutine ? ", ptr %point, ptr %output) presplitcoroutine {\n" : ") {\n";
         const auto entry = text.size();
+        if (main) {
+            main_entry = entry;
+        }
         if (coroutine) {
             begin_coroutine();
         }
@@ -3487,7 +3720,8 @@ struct Emitter {
         }
         if (fn && fn->is_constructor() && fn->has_super()) {
             if (auto* base = fn->super_constructor()) {
-                if (!names.contains(base) || base->params().size() != fn->super_args().size()) {
+                auto target = reachable(*base);
+                if (target.empty() || base->params().size() != fn->super_args().size()) {
                     return false;
                 }
                 std::string args;
@@ -3501,7 +3735,7 @@ struct Emitter {
                     }
                     args += ", " + (ref ? "ptr" : ir_type(arg->type())) + " " + v;
                 }
-                text += "  call void @" + names.at(base) + "(ptr %self" + args + ")\n";
+                text += "  call void @" + target + "(ptr %self" + args + ")\n";
             } else {
                 for (auto init : fn->super_values()) {
                     auto value = own(*init.value);
@@ -3582,17 +3816,17 @@ std::optional<LlvmProgram> generate_llvm(const kir::Module& module,
                                   ? "main"
                                   : std::format("kirx.{}", out.names.size()));
     }
-    for (const auto* fn : functions) {
-        if (!fn->type_params().empty() || fn->is_extern()) {
-            continue;
-        }
-        if (!out.function({out.names.at(fn), fn, nullptr, {}, fn->owner()})) {
-            return std::nullopt;
-        }
-    }
-    if (!out.finish_jobs()) {
+    // A bundled module may expose hundreds of unrelated native declarations.
+    // Only the entry, functions it references, and dynamic dispatch targets
+    // become part of this standalone executable.
+    const auto entry = std::ranges::find_if(functions, [&](const auto* fn) {
+        auto it = out.names.find(fn);
+        return it != out.names.end() && it->second == "main";
+    });
+    if (entry == functions.end() || out.reachable(**entry).empty() || !out.finish_jobs()) {
         return std::nullopt;
     }
+    out.finish_ffi_layouts();
     std::string ir = "declare i32 @printf(ptr, ...)\ndeclare i32 @putchar(i32)\n";
     for (const auto& declaration : out.declarations) {
         ir += declaration;

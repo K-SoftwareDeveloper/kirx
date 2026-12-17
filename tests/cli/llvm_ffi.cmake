@@ -125,6 +125,53 @@ void main() {
 ]=])
 run_kirx("${WORK}" 0 "9\n10\n" run callbacks.kirx --release --llvm)
 
+# Passing a list to C must expose actual, contiguous element storage. Writes to
+# an exclusive mutable view must not leak into a copy sharing the old buffer.
+file(WRITE "${WORK}/list_data.hpp" [=[
+#pragma once
+#include <cstdint>
+inline int sum_three(const std::uint8_t* xs) { return xs[0] + xs[1] + xs[2]; }
+inline void set_middle(std::uint8_t* xs) { xs[1] = 42; }
+inline void set_word(std::uint32_t* xs) { xs[1] = 100000u; }
+]=])
+file(WRITE "${WORK}/list_data.kirx" [=[
+import cpp "list_data.hpp";
+
+extern cpp {
+    i32 sum_three(*const u8 xs);
+    void set_middle(*u8 xs);
+    void set_word(*u32 xs);
+}
+
+void main() {
+    List<u8> xs = [1u8, 2u8, 3u8];
+    List<u8> old = xs;
+    List<u8> empty = [];
+    unsafe {
+        println(empty.as_ptr() == null);
+        println(empty.as_mut_ptr() == null);
+        println(sum_three(xs.as_ptr()));
+        set_middle(xs.as_mut_ptr());
+        println(sum_three(xs.as_ptr()));
+        println(sum_three(old.as_ptr()));
+    }
+    println(xs[1]);
+    println(old[1]);
+    println(xs.pop());
+    xs.push(7u8);
+    println(xs[2]);
+    List<u32> words = [11u32, 7u32, 31u32];
+    List<u32> saved = words;
+    unsafe { set_word(words.as_mut_ptr()); }
+    List<u32> ordered = words.filter((u32 x) => x > 10u32).sort();
+    println(ordered[2]);
+    println(saved[1]);
+}
+]=])
+set(list_expected "true\ntrue\n6\n46\n6\n42\n2\n3\n7\n100000\n7\n")
+run_kirx("${WORK}" 0 "${list_expected}" run list_data.kirx --release)
+run_kirx("${WORK}" 0 "${list_expected}" run list_data.kirx --release --llvm)
+
 file(WRITE "${WORK}/panic.hpp" [=[
 #pragma once
 #include <stdexcept>
@@ -143,6 +190,40 @@ foreach(mode std other)
         message(FATAL_ERROR "Missing std::exception.what(): ${stderr}")
     endif()
 endforeach()
+
+# Rely on the actual C++ ABI rather than the Kirx declaration alone.
+file(WRITE "${WORK}/point.hpp" [=[
+#pragma once
+#include <cstdint>
+struct Point { std::int32_t x; std::int32_t y; };
+inline Point get_point() { return Point{17, 25}; }
+inline std::int32_t weighted(Point p) { return p.x + 2 * p.y; }
+]=])
+file(WRITE "${WORK}/point.kirx" [=[
+import cpp "point.hpp";
+
+extern cpp {
+    struct Point { i32 x; i32 y; }
+    Point get_point();
+    i32 weighted(Point p);
+}
+
+void main() {
+    Point p = get_point();
+    p.x++;
+    println(p.x);
+    println(weighted(p));
+}
+]=])
+run_kirx("${WORK}" 0 "18\n68\n" run point.kirx --release)
+run_kirx("${WORK}" 0 "18\n68\n" run point.kirx --release --llvm)
+file(READ "${WORK}/point.hpp" point_cpp)
+string(REPLACE "std::int32_t x; std::int32_t y;" "std::int32_t y; std::int32_t x;" point_mismatch "${point_cpp}")
+file(WRITE "${WORK}/point.hpp" "${point_mismatch}")
+run_kirx("${WORK}" 101 "" run point.kirx --release --llvm)
+if(NOT stderr MATCHES "incompatible LLVM layout for ::Point")
+    message(FATAL_ERROR "Expected ABI mismatch diagnostic: ${stderr}")
+endif()
 
 # C++ objects cannot be laid out or copied as if they were Kirx structs.
 file(WRITE "${WORK}/unsupported.kirx" [=[

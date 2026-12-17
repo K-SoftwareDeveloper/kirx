@@ -6,11 +6,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <thread>
 #include <type_traits>
 #include <unordered_set>
@@ -196,13 +199,92 @@ extern "C" const Text* kirx_fmt_f64(double a, const char* pattern) {
 }
 
 namespace {
-// Each slot is aligned for the scalar and aggregate types emitted by this backend.
-// Handles remain stable even when a push grows the outer vector.
+// Scratch slots for standalone scalar and aggregate values.
 using Slot = std::vector<std::uint64_t>;
 
+// A fixed-width byte array with a stride matching LLVM's allocation size for T.
+// malloc provides suitable alignment for both the emitted types and native APIs.
+// Do not round the stride up: u8/u32 lists must be contiguous C arrays.
+struct PackedItems {
+    struct Free {
+        void operator()(std::byte* p) const { std::free(p); }
+    };
+
+    std::unique_ptr<std::byte[], Free> data;
+    std::size_t count = 0;
+    std::size_t stride = 0;
+    std::size_t capacity = 0; // in bytes
+
+    [[nodiscard]] std::byte* at(std::size_t i) { return data.get() + i * stride; }
+
+    [[nodiscard]] const std::byte* at(std::size_t i) const { return data.get() + i * stride; }
+
+    void grow(std::size_t n, std::uint64_t size) {
+        constexpr auto limit = std::numeric_limits<std::size_t>::max();
+        if (size > limit) {
+            std::abort();
+        }
+        const auto width = std::max<std::size_t>(1, static_cast<std::size_t>(size));
+        if ((count != 0 && width != stride) || n > limit / width) {
+            std::abort();
+        }
+        stride = width;
+        const auto bytes = n * stride;
+        if (bytes > capacity) {
+            capacity = std::max(bytes, capacity + std::min(capacity, limit - capacity));
+            std::unique_ptr<std::byte[], Free> buffer{
+                static_cast<std::byte*>(std::malloc(capacity))};
+            if (!buffer) {
+                std::abort();
+            }
+            if (count != 0) {
+                std::memcpy(buffer.get(), data.get(), count * stride);
+            }
+            data = std::move(buffer);
+        }
+    }
+
+    void assign(const PackedItems& other) {
+        grow(other.count, other.stride);
+        count = other.count;
+        if (count != 0) {
+            std::memcpy(data.get(), other.data.get(), count * stride);
+        }
+    }
+
+    void init(std::size_t n, std::uint64_t size) {
+        grow(n, size);
+        count = n;
+        if (n != 0) {
+            std::memset(data.get(), 0, n * stride);
+        }
+    }
+
+    std::byte* insert(std::size_t pos, std::uint64_t size) {
+        grow(count + 1, size);
+        auto* place = at(pos);
+        if (pos < count) {
+            std::memmove(place + stride, place, (count - pos) * stride);
+        }
+        ++count;
+        std::memset(place, 0, stride);
+        return place;
+    }
+
+    void erase(std::size_t pos) {
+        --count;
+        if (pos < count) {
+            std::memmove(at(pos), at(pos + 1), (count - pos) * stride);
+        }
+    }
+};
+
 struct ListStorage {
-    std::vector<Slot> items;
-    std::vector<Slot> keys; // Maps keep keys and values at matching sorted positions.
+    PackedItems items;
+    PackedItems keys; // Maps keep keys and values at matching sorted positions.
+    // Immutable enum payloads share the handle ABI, but their fields can have
+    // different types and sizes. Keep each field in its own aligned slot.
+    std::vector<Slot> payload;
     std::atomic<bool> shared{false};
     bool nested = false;
 };
@@ -216,6 +298,16 @@ ListStorage* read_list(const void* slot) {
     return value;
 }
 
+void share_nested(ListStorage& list) {
+    if (list.nested) {
+        for (std::size_t i = 0; i < list.items.count; ++i) {
+            if (auto* child = read_list(list.items.at(i))) {
+                child->shared = true;
+            }
+        }
+    }
+}
+
 ListStorage* writable(void* slot) {
     auto* previous = read_list(slot);
     if (previous && !previous->shared) {
@@ -224,18 +316,10 @@ ListStorage* writable(void* slot) {
     std::lock_guard guard(arena_lock);
     auto& result = lists.emplace_back(std::make_unique<ListStorage>());
     if (previous) {
-        result->items = previous->items;
-        result->keys = previous->keys;
+        result->items.assign(previous->items);
+        result->keys.assign(previous->keys);
         result->nested = previous->nested;
-        if (result->nested) {
-            for (auto& item : result->items) {
-                ListStorage* child = nullptr;
-                std::memcpy(&child, item.data(), sizeof(child));
-                if (child) {
-                    child->shared = true;
-                }
-            }
-        }
+        share_nested(*result);
     }
     auto* handle = result.get();
     std::memcpy(slot, &handle, sizeof(handle));
@@ -250,16 +334,27 @@ extern "C" void kirx_list_share(ListStorage* list) {
 }
 
 extern "C" int kirx_list_len(const ListStorage* list) {
-    return list ? static_cast<int>(list->items.size()) : 0;
+    return list ? static_cast<int>(list->items.count) : 0;
+}
+
+extern "C" void* kirx_list_data(void* slot, std::uint64_t elem_size, int write) {
+    auto* list = read_list(slot);
+    if (!list || list->items.count == 0) {
+        return nullptr;
+    }
+    if (list->items.stride != std::max<std::uint64_t>(1, elem_size)) {
+        std::abort();
+    }
+    return (write ? writable(slot) : list)->items.at(0);
 }
 
 extern "C" void* kirx_list_push(void* slot, std::uint64_t size, int nested) {
     auto* list = writable(slot);
     list->nested = nested != 0;
-    if (list->items.size() >= static_cast<std::size_t>(INT32_MAX)) {
+    if (list->items.count >= static_cast<std::size_t>(INT32_MAX)) {
         kirx::rt::panic(KIRX_MSG("長さが int に収まらない", "length does not fit in int"));
     }
-    return list->items.emplace_back(std::max<std::uint64_t>(1, (size + 7) / 8)).data();
+    return list->items.insert(list->items.count, size);
 }
 
 extern "C" void* kirx_list_at(void* slot, std::uint64_t index, int sign, int write,
@@ -267,26 +362,33 @@ extern "C" void* kirx_list_at(void* slot, std::uint64_t index, int sign, int wri
     if (sign && index > INT64_MAX) {
         kirx::rt::panic_at(KIRX_MSG("リストの添字が負の数", "list index is negative"), path, line);
     }
-    if (auto* current = read_list(slot); !current || index >= current->items.size()) {
+    if (auto* current = read_list(slot); !current || index >= current->items.count) {
         kirx::rt::panic_at(KIRX_MSG("リストの添字が範囲外", "list index out of range"), path, line);
     }
     auto* list = write ? writable(slot) : read_list(slot);
-    return list->items[index].data();
+    return list->items.at(static_cast<std::size_t>(index));
 }
 
 extern "C" void kirx_list_pop(void* slot, void* out, std::uint64_t size, const char* path,
                               int line) {
-    if (auto* current = read_list(slot); !current || current->items.empty()) {
+    if (auto* current = read_list(slot); !current || current->items.count == 0) {
         kirx::rt::panic_at(KIRX_MSG("空のリストから pop しようとした", "pop from an empty list"),
                            path, line);
     }
     auto& items = writable(slot)->items;
-    std::memcpy(out, items.back().data(), size);
-    items.pop_back();
+    std::memcpy(out, items.at(--items.count), size);
+}
+
+extern "C" void* kirx_payload_push(void* slot, std::uint64_t size) {
+    auto* data = writable(slot);
+    const auto words = size / sizeof(std::uint64_t) + (size % sizeof(std::uint64_t) != 0 ? 1 : 0);
+    return data->payload.emplace_back(std::max<std::uint64_t>(1, words)).data();
 }
 
 extern "C" const void* kirx_list_item(const ListStorage* list, int index) {
-    return list->items[index].data();
+    const auto i = static_cast<std::size_t>(index);
+    return list->payload.empty() ? static_cast<const void*>(list->items.at(i))
+                                 : static_cast<const void*>(list->payload[i].data());
 }
 
 extern "C" ListStorage* kirx_split(const Text* input, const Text* sep, const char* path, int line) {
@@ -362,21 +464,31 @@ int key_order(const void* a, const void* b, int tag) {
             std::abort();
     }
 }
+
+std::size_t key_position(const PackedItems& items, const void* key, int tag) {
+    std::size_t first = 0;
+    std::size_t last = items.count;
+    while (first < last) {
+        const auto mid = first + (last - first) / 2;
+        if (key_order(items.at(mid), key, tag) < 0) {
+            first = mid + 1;
+        } else {
+            last = mid;
+        }
+    }
+    return first;
+}
+
+std::size_t key_size(int tag) {
+    return tag == 0 ? sizeof(const Text*) : static_cast<std::size_t>(std::abs(tag));
+}
 } // namespace
 
 extern "C" int kirx_set_operation(void* slot, const void* key, int tag, int operation) {
     auto* current = read_list(slot);
-    std::ptrdiff_t index = 0;
-    bool found = false;
-    if (current) {
-        auto& items = current->items;
-        auto it = std::lower_bound(items.begin(), items.end(), key,
-                                   [tag](const Slot& item, const void* target) {
-                                       return key_order(item.data(), target, tag) < 0;
-                                   });
-        index = it - items.begin();
-        found = it != items.end() && key_order(it->data(), key, tag) == 0;
-    }
+    const auto index = current ? key_position(current->items, key, tag) : 0;
+    const bool found = current && index != current->items.count &&
+                       key_order(current->items.at(index), key, tag) == 0;
     // 0 queries membership, +1 inserts, -1 removes.
     if (operation == 0) {
         return found;
@@ -388,15 +500,13 @@ extern "C" int kirx_set_operation(void* slot, const void* key, int tag, int oper
     }
     auto& items = writable(slot)->items;
     if (insert) {
-        if (items.size() >= static_cast<std::size_t>(INT32_MAX)) {
+        if (items.count >= static_cast<std::size_t>(INT32_MAX)) {
             kirx::rt::panic(KIRX_MSG("長さが int に収まらない", "length does not fit in int"));
         }
-        Slot value(1);
-        std::memcpy(value.data(), key,
-                    tag == 0 ? sizeof(const Text*) : static_cast<std::size_t>(std::abs(tag)));
-        items.insert(items.begin() + index, std::move(value));
+        const auto bytes = key_size(tag);
+        std::memcpy(items.insert(index, bytes), key, bytes);
     } else {
-        items.erase(items.begin() + index);
+        items.erase(index);
     }
     return 1;
 }
@@ -408,17 +518,9 @@ extern "C" void* kirx_map_access(void* slot, const void* key, int tag, int opera
     enum { Lookup, Read, Write, Upsert, Remove };
 
     auto* current = read_list(slot);
-    std::ptrdiff_t pos = 0;
-    bool found = false;
-    if (current) {
-        const auto& keys = current->keys;
-        auto it = std::lower_bound(keys.begin(), keys.end(), key,
-                                   [tag](const Slot& entry, const void* target) {
-                                       return key_order(entry.data(), target, tag) < 0;
-                                   });
-        pos = it - keys.begin();
-        found = it != keys.end() && key_order(it->data(), key, tag) == 0;
-    }
+    const auto pos = current ? key_position(current->keys, key, tag) : 0;
+    const bool found =
+        current && pos != current->keys.count && key_order(current->keys.at(pos), key, tag) == 0;
     if (!found && operation != Upsert) {
         if (operation == Lookup || operation == Remove) {
             return nullptr;
@@ -426,30 +528,28 @@ extern "C" void* kirx_map_access(void* slot, const void* key, int tag, int opera
         kirx::rt::panic_at(KIRX_MSG("辞書にキーがない", "key not found in map"), path, line);
     }
     if (operation == Lookup || operation == Read) {
-        return current->items[pos].data();
+        return current->items.at(pos);
     }
     auto* map = writable(slot);
     if (operation == Remove) {
         if (drop) {
-            drop(map->items[pos].data());
+            drop(map->items.at(pos));
         }
-        map->keys.erase(map->keys.begin() + pos);
-        map->items.erase(map->items.begin() + pos);
+        map->keys.erase(pos);
+        map->items.erase(pos);
         return map;
     }
     if (!found) {
-        if (map->items.size() >= static_cast<std::size_t>(INT32_MAX)) {
+        if (map->items.count >= static_cast<std::size_t>(INT32_MAX)) {
             kirx::rt::panic_at(KIRX_MSG("長さが int に収まらない", "length does not fit in int"),
                                path, line);
         }
-        Slot stored(1);
-        std::memcpy(stored.data(), key,
-                    tag == 0 ? sizeof(const Text*) : static_cast<std::size_t>(std::abs(tag)));
-        map->keys.insert(map->keys.begin() + pos, std::move(stored));
-        map->items.emplace(map->items.begin() + pos, std::max<std::uint64_t>(1, (size + 7) / 8));
+        const auto bytes = key_size(tag);
+        std::memcpy(map->keys.insert(pos, bytes), key, bytes);
+        map->items.insert(pos, size);
         map->nested = nested != 0;
     }
-    return map->items[pos].data();
+    return map->items.at(pos);
 }
 
 extern "C" ListStorage* kirx_map_snapshot(const ListStorage* map, int keys) {
@@ -458,13 +558,9 @@ extern "C" ListStorage* kirx_map_snapshot(const ListStorage* map, int keys) {
     }
     ListStorage* result = nullptr;
     writable(&result);
-    result->items = keys ? map->keys : map->items;
+    result->items.assign(keys ? map->keys : map->items);
     result->nested = !keys && map->nested;
-    if (result->nested) {
-        for (const auto& item : result->items) {
-            kirx_list_share(read_list(item.data()));
-        }
-    }
+    share_nested(*result);
     return result;
 }
 
@@ -550,8 +646,8 @@ extern "C" void* kirx_weak_lock(void* payload) {
 // Copy-on-write can split the backing allocation without changing ownership.
 extern "C" void kirx_visit(ListStorage* list, Drop visit) {
     if (list) {
-        for (auto& item : list->items) {
-            visit(item.data());
+        for (std::size_t i = 0; i < list->items.count; ++i) {
+            visit(list->items.at(i));
         }
     }
 }
@@ -562,27 +658,28 @@ extern "C" void* kirx_transform(ListStorage* input, void* fn, void* env, Transfo
                                 std::uint64_t size, int mode, int parallel) {
     enum { Map, Filter, Each, Reduce, FindTrue, FindFalse };
 
-    if (!input || input->items.empty()) {
+    if (!input || input->items.count == 0) {
         return nullptr;
     }
     if (mode == FindTrue || mode == FindFalse) {
-        for (auto& item : input->items) {
+        for (std::size_t i = 0; i < input->items.count; ++i) {
+            auto* item = input->items.at(i);
             std::uint8_t flag = 0;
-            apply(fn, env, item.data(), &flag);
+            apply(fn, env, item, &flag);
             if ((flag != 0) == (mode == FindTrue)) {
-                return item.data();
+                return item;
             }
         }
         return nullptr;
     }
-    auto n = input->items.size();
+    const auto n = input->items.count;
     ListStorage* result = nullptr;
     std::vector<std::uint8_t> keep_flags;
     if (mode == Filter) {
         keep_flags.resize(n);
     }
     if (mode == Map) {
-        writable(&result)->items.resize(n, Slot(std::max<std::uint64_t>(1, (size + 7) / 8)));
+        writable(&result)->items.init(n, size);
     }
     auto run = [&](std::size_t begin, std::size_t end, void* accumulator) {
         for (auto i = begin; i < end; ++i) {
@@ -591,9 +688,9 @@ extern "C" void* kirx_transform(ListStorage* input, void* fn, void* env, Transfo
                 dest = &keep_flags[i];
             }
             if (mode == Map) {
-                dest = result->items[i].data();
+                dest = result->items.at(i);
             }
-            apply(fn, env, input->items[i].data(), dest);
+            apply(fn, env, input->items.at(i), dest);
         }
     };
     if (parallel && !worker && n >= 256) {
@@ -626,12 +723,16 @@ extern "C" void* kirx_transform(ListStorage* input, void* fn, void* env, Transfo
         run(0, n, acc);
     }
     if (mode == Filter) {
-        auto& items = writable(&result)->items;
+        auto* dest = writable(&result);
+        const auto width = input->items.stride;
         for (std::size_t i = 0; i < n; ++i) {
             if (keep_flags[i]) {
-                items.push_back(input->items[i]);
+                auto& items = dest->items;
+                std::memcpy(items.insert(items.count, width), input->items.at(i), width);
             }
         }
+        dest->nested = input->nested;
+        share_nested(*dest);
     }
     return result;
 }
@@ -639,11 +740,23 @@ extern "C" void* kirx_transform(ListStorage* input, void* fn, void* env, Transfo
 using Compare = int (*)(void*, void*, const void*, const void*);
 
 extern "C" ListStorage* kirx_sorted(ListStorage* input, void* fn, void* env, Compare less) {
-    ListStorage* copy = input;
-    auto& items = writable(&copy)->items;
-    std::stable_sort(items.begin(), items.end(), [&](const Slot& a, const Slot& b) {
-        return less(fn, env, a.data(), b.data()) != 0;
+    if (!input || input->items.count == 0) {
+        return nullptr;
+    }
+    const auto& items = input->items;
+    std::vector<std::size_t> order(items.count);
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return less(fn, env, items.at(a), items.at(b)) != 0;
     });
+    ListStorage* copy = nullptr;
+    auto* dest = writable(&copy);
+    dest->items.init(items.count, items.stride);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        std::memcpy(dest->items.at(i), items.at(order[i]), items.stride);
+    }
+    dest->nested = input->nested;
+    share_nested(*dest);
     return copy;
 }
 
@@ -666,14 +779,15 @@ template <class T>
 static kirx::rt::List<T> import_list(const ListStorage* list) {
     kirx::rt::List<T> out;
     if (list) {
-        for (auto& slot : list->items) {
+        for (std::size_t i = 0; i < list->items.count; ++i) {
+            const auto* slot = list->items.at(i);
             if constexpr (std::is_same_v<T, Text>) {
                 const Text* ptr = nullptr;
-                std::memcpy(&ptr, slot.data(), sizeof(ptr));
+                std::memcpy(&ptr, slot, sizeof(ptr));
                 out.push(string_value(ptr));
             } else {
                 T item{};
-                std::memcpy(&item, slot.data(), sizeof(item));
+                std::memcpy(&item, slot, sizeof(item));
                 out.push(item);
             }
         }
@@ -897,7 +1011,7 @@ namespace {
 template <class T>
 void put_payload(ListStorage** out, T value) {
     static_assert(std::is_trivially_copyable_v<T>);
-    std::memcpy(kirx_list_push(out, sizeof(T), 0), &value, sizeof(T));
+    std::memcpy(kirx_payload_push(out, sizeof(T)), &value, sizeof(T));
 }
 
 template <class T>

@@ -137,6 +137,10 @@ if(CMAKE_TOOLCHAIN_FILE MATCHES "/scripts/buildsystems/vcpkg\\.cmake$")
     endforeach()
 endif()
 
+option(KIRX_TEST_LLVM_VULKAN
+       "Run the offscreen Vulkan samples on both LLVM and C++ (requires a working Vulkan ICD)"
+       OFF)
+
 # 同梱の gfx ライブラリ（GLFW・Vulkan。lib/gfx）を使うプロジェクト（tests/projects-gfx/<名前>/）と、
 # そのサンプル（examples/gfx/<名前>/。窓を開くので、ビルドだけ確かめる）。
 # vcpkg（volk）と、システムの GLFW（pkg-config の glfw3）があるときだけ登録する。実行には Vulkan の
@@ -189,6 +193,34 @@ if(CMAKE_TOOLCHAIN_FILE MATCHES "/scripts/buildsystems/vcpkg\\.cmake$")
             )
         endforeach()
     endif()
+endif()
+
+if(KIRX_TEST_LLVM_VULKAN)
+    find_program(KIRX_TEST_IR_CLANG NAMES clang)
+    if(NOT KIRX_TEST_GLFW3_FOUND OR NOT KIRX_TEST_IR_CLANG OR NOT vcpkg_root)
+        message(FATAL_ERROR
+            "KIRX_TEST_LLVM_VULKAN requires the vcpkg toolchain, pkg-config glfw3, and clang.")
+    endif()
+    foreach(sample triangle_raw offscreen)
+        if(sample STREQUAL "triangle_raw")
+            set(project_dir "${PROJECT_SOURCE_DIR}/examples/gfx/triangle_raw")
+        else()
+            set(project_dir "${PROJECT_SOURCE_DIR}/tests/projects-gfx/offscreen")
+        endif()
+        add_test(NAME llvm-vulkan/${sample}
+            COMMAND ${CMAKE_COMMAND}
+                -DKIRX=$<TARGET_FILE:kirx>
+                -DPROJECT=${project_dir}
+                -DSAMPLE=${sample}
+                -DWORK=${CMAKE_CURRENT_BINARY_DIR}/llvm-vulkan-${sample}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/llvm_vulkan.cmake
+        )
+        set_tests_properties(llvm-vulkan/${sample} PROPERTIES
+            LABELS "vcpkg;gfx;llvm"
+            TIMEOUT 900
+            ENVIRONMENT "VCPKG_ROOT=${vcpkg_root};KIRX_LLVM_CLANG=${KIRX_TEST_IR_CLANG}"
+        )
+    endforeach()
 endif()
 
 # 仕組み自体のテスト（偽のコンパイラを使う）

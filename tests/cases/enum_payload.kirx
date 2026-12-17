@@ -6,6 +6,11 @@ enum Shape {
     Empty,
 }
 
+// 異なるサイズ・アラインメントのフィールドも、それぞれの型を維持する。
+enum Packet {
+    Data(u8 code, u64 id, string label),
+}
+
 // 自分自身を含むケース
 enum Expr {
     Num(int),
@@ -59,4 +64,9 @@ void main() {
     Tree t = Tree.Node(Pair{Tree.Leaf(1), Tree.Node(Pair{Tree.Leaf(2), Tree.Leaf(3)})});
     Tree u = t;
     println("ok"); // expect: ok
+
+    Packet p = Packet.Data(7u8, 4000000000u64, "packed");
+    println(match (p) {
+        Data(code, id, label) => "{code} {id} {label}",
+    }); // expect: 7 4000000000 packed
 }
