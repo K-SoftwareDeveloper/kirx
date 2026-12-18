@@ -12,6 +12,7 @@
 #include <xxhash.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
@@ -67,6 +68,25 @@ diag::Diagnostic cannot_write(const std::filesystem::path& path, std::string_vie
     return diag::Diagnostic::error(diag::Code::CannotWriteFile,
                                    i18n::format("{} を書き込めない", path.string()))
         .note(std::string{reason});
+}
+
+// The Windows linker and the staged executable can have the same timestamp
+// even when a very short incremental build changed the binary.
+bool identical_files(const std::filesystem::path& left, const std::filesystem::path& right) {
+    std::ifstream a{left, std::ios::binary};
+    std::ifstream b{right, std::ios::binary};
+    if (!a || !b) {
+        return false;
+    }
+    std::array<char, 16384> x, y;
+    while (a && b) {
+        a.read(x.data(), x.size());
+        b.read(y.data(), y.size());
+        if (a.gcount() != b.gcount() || !std::equal(x.begin(), x.begin() + a.gcount(), y.begin())) {
+            return false;
+        }
+    }
+    return a.eof() && b.eof() && !a.bad() && !b.bad();
 }
 
 std::optional<std::string> read_file(const std::filesystem::path& path) {
@@ -760,8 +780,11 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
     }
     if (link_dir != out_dir) {
         const std::filesystem::path linked = link_dir / project_output(build).filename();
+        if (identical_files(linked, project_output(build))) {
+            return true;
+        }
         std::filesystem::copy_file(linked, project_output(build),
-                                   std::filesystem::copy_options::update_existing, ec);
+                                   std::filesystem::copy_options::overwrite_existing, ec);
         if (ec) {
             return std::unexpected{cannot_write(project_output(build), ec.message())};
         }

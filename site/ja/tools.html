@@ -128,6 +128,11 @@ kirx run hello.kirx -- a b        # -- の後ろはプログラムに渡す</cod
 <h3>できるもの</h3>
 <div class="table"><table><thead><tr><th>場合</th><th>実行ファイル</th></tr></thead><tbody><tr><td>ファイル 1 つ</td><td><code>./hello</code>（Windows は <code>hello.exe</code>）</td></tr><tr><td>プロジェクト</td><td><code>target/debug/&lt;name&gt;</code></td></tr><tr><td>プロジェクト <code>--release</code></td><td><code>target/release/&lt;name&gt;</code></td></tr></tbody></table></div>
 <ul><li>プロジェクトのビルドは、生成した C++ を <code>target/gen/</code> に置き、CMake と Ninja でビルドします。変わったモジュールだけをコンパイルし直します。</li><li><code>kirx build</code> は、成功すると実行ファイルのパスを 1 行表示します。<code>kirx run</code> は何も表示せずに実行し、終了コードはプログラムのものになります。</li><li>C++ コンパイラは環境変数 <code>CXX</code> で選べます（なければ <code>clang++</code> → <code>g++</code> → <code>c++</code>）。</li></ul>
+<h3 id="llvm">LLVM バックエンドを試す（実験的）</h3>
+<p>v0.3.6 から、単一ファイルに加えてプロジェクトでも LLVM を選べます。Clang と C++23 対応のコンパイラを用意し、プロジェクトのルートで次のいずれかを実行します。</p>
+<pre><code class="sh">kirx build --release --llvm
+kirx run --release --llvm</code></pre>
+<p>プロジェクトの実行ファイルは <code>target/llvm/release/</code> に出力されます。既定の C++23 版と比較するには、同じコマンドから <code>--llvm</code> を外してください。LLVM 版では一部の C++ 連携などが未対応です。</p>
 </section>
 
 <section id="test">
