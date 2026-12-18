@@ -82,12 +82,14 @@
 </nav>
 <article class="prose" aria-live="polite">
 <section id="v0.3.6">
-<div class="version-meta"><strong>v0.3.6</strong><time datetime="2026-12-17">2026-12-17</time></div>
+<div class="version-meta"><strong>v0.3.6</strong><time datetime="2026-12-18">2026-12-18</time></div>
 <h2>LLVMでプロジェクトをビルド・実行</h2>
 <ul>
 <li>実験的なLLVMバックエンドで、プロジェクトのビルドと実行に対応しました。試すには <code>kirx run --release --llvm</code>。Clangが必要で、既定は引き続きC++23です。</li>
 <li>対応するC++の自由関数・定数とC互換構造体を扱えます。Linux実機ではVulkanのオフスクリーン描画がC++版と一致しました。</li>
 <li>公式サイトと入門ガイド、リファレンス、標準ライブラリの閲覧画面を刷新しました。</li>
+<li>LLVM版でクラスのデストラクタと非同期処理の中断・再開に対応しました。</li>
+<li>Windowsで増分ビルド後に古い実行ファイルが残る問題を修正しました。</li>
 </ul>
 <a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.3.6">GitHub でソースを見る ↗</a>
 </section>

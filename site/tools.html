@@ -128,6 +128,11 @@ kirx run hello.kirx -- a b        # everything after -- goes to the program</cod
 <h3>Outputs</h3>
 <div class="table"><table><thead><tr><th>Case</th><th>Executable</th></tr></thead><tbody><tr><td>Single file</td><td><code>./hello</code> (<code>hello.exe</code> on Windows)</td></tr><tr><td>Project</td><td><code>target/debug/&lt;name&gt;</code></td></tr><tr><td>Project <code>--release</code></td><td><code>target/release/&lt;name&gt;</code></td></tr></tbody></table></div>
 <ul><li>Project builds put generated C++ in <code>target/gen/</code> and build with CMake and Ninja, recompiling only changed modules.</li><li><code>kirx build</code> prints the executable path on success. <code>kirx run</code> runs silently, and its exit code is the program’s.</li><li>Pick the C++ compiler with <code>CXX</code> (default search: <code>clang++</code>, <code>g++</code>, <code>c++</code>).</li></ul>
+<h3 id="llvm">Try the experimental LLVM backend</h3>
+<p>Starting with v0.3.6, LLVM can build projects as well as individual files. Install Clang and a C++23 compiler, then run either command from the project root.</p>
+<pre><code class="sh">kirx build --release --llvm
+kirx run --release --llvm</code></pre>
+<p>Project executables go in <code>target/llvm/release/</code>. Omit <code>--llvm</code> to compare against the default C++23 backend. Some C++ interop features are still unsupported on LLVM.</p>
 </section>
 
 <section id="test">

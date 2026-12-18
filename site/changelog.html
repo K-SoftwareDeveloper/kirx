@@ -82,12 +82,14 @@
 </nav>
 <article class="prose" aria-live="polite">
 <section id="v0.3.6">
-<div class="version-meta"><strong>v0.3.6</strong><time datetime="2026-12-17">2026-12-17</time></div>
+<div class="version-meta"><strong>v0.3.6</strong><time datetime="2026-12-18">2026-12-18</time></div>
 <h2>Build and run projects with LLVM</h2>
 <ul>
 <li>The experimental LLVM backend now builds and runs projects. Try <code>kirx run --release --llvm</code>. Clang is required; C++23 remains the default.</li>
 <li>Supported C++ free functions and constants and C-compatible structs can be used from LLVM. On Linux hardware, offscreen Vulkan output matched the C++ backend.</li>
 <li>The home page, getting-started guide, language reference, and standard library pages have been redesigned.</li>
+<li>The LLVM backend now supports class destructors and suspending and resuming async tasks.</li>
+<li>Fixed stale executables after incremental project builds on Windows.</li>
 </ul>
 <a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.3.6">Source on GitHub ↗</a>
 </section>
