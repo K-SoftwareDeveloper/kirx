@@ -257,3 +257,9 @@ file(WRITE "${app}/src/calculate.cpp" "#include \"calculate.hpp\"\nint calculate
 run_kirx("${app}" 0 "42\n" run --release --llvm)
 file(WRITE "${app}/src/calculate.hpp" "#pragma once\n#define FACTOR 3\nint calculate(int);\n")
 run_kirx("${app}" 0 "63\n" run --release --llvm)
+
+# A stale staging copy may be newer than Ninja's unchanged output on Windows.
+if(CMAKE_HOST_WIN32)
+    file(WRITE "${app}/target/llvm/release/ffiapp.exe" "stale")
+    run_kirx("${app}" 0 "63\n" run --release --llvm)
+endif()
