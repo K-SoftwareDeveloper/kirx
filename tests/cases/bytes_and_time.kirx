@@ -12,6 +12,13 @@ void main() {
     println(broken.utf8() == null);         // expect: true
     println("ab".c_bytes().len);            // expect: 3
 
+    List<u8> empty = "".c_bytes();
+    println(empty.len);                     // expect: 1
+    println(empty[0] == 0);                 // expect: true
+    List<u8> terminated = "é".c_bytes();
+    println(terminated.len);                // expect: 3
+    println(terminated[2] == 0);            // expect: true
+
     f64 start = time.monotonic();
     time.sleep(0.01);
     println(time.monotonic() - start >= 0.01); // expect: true

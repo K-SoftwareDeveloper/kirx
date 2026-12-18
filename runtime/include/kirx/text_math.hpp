@@ -252,6 +252,10 @@ str_slice(const String& s, std::int32_t start, std::int32_t end,
 // 終わりに 0 を付けた UTF-8 のバイトの並び（C の文字列として渡す）。
 [[nodiscard]] inline List<std::uint8_t> str_c_bytes(const String& s) {
     const std::string_view text = s.view();
+    if (text.size() >= std::vector<std::uint8_t>{}.max_size()) {
+        panic(KIRX_MSG("文字列が長すぎて終端の 0 を追加できない",
+                       "string is too long to append a null terminator"));
+    }
     std::vector<std::uint8_t> out(text.size() + 1, 0);
     std::memcpy(out.data(), text.data(), text.size());
     return List<std::uint8_t>{std::move(out)};
