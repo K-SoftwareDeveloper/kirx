@@ -28,6 +28,7 @@
 #include "kirx/string.hpp"  // IWYU pragma: export
 #include "kirx/thread.hpp"  // IWYU pragma: export
 #include "kirx/unique.hpp"  // IWYU pragma: export
+#include "kirx/view.hpp" // IWYU pragma: export
 
 #include <expected>   // IWYU pragma: export
 #include <functional> // IWYU pragma: export

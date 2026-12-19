@@ -30,6 +30,7 @@ set(KIRX_RT_HEADERS
     kirx/string.hpp
     kirx/text_math.hpp
     kirx/unique.hpp
+    kirx/view.hpp
 )
 
 add_library(kirx_rt INTERFACE)

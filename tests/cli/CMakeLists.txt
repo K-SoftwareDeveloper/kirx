@@ -299,3 +299,9 @@ add_test(NAME cli/arena-escape
         -P ${CMAKE_CURRENT_SOURCE_DIR}/arena_escape.cmake
 )
 set_tests_properties(cli/arena-escape PROPERTIES LABELS cli TIMEOUT 90)
+
+add_test(NAME cli/views
+    COMMAND ${CMAKE_COMMAND} -DKIRX=$<TARGET_FILE:kirx>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/views.cmake
+)
+set_tests_properties(cli/views PROPERTIES LABELS cli TIMEOUT 120)

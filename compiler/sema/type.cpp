@@ -150,6 +150,8 @@ std::string_view Type::name() const {
             return node_ != nullptr ? std::string_view{node_->name} : "<struct>";
         case TypeKind::Class:
             return node_ != nullptr ? std::string_view{node_->name} : "<class>";
+        case TypeKind::Slice:
+        case TypeKind::SpanView:
         case TypeKind::List:
             return node_ != nullptr ? std::string_view{node_->name} : "<list>";
         case TypeKind::Optional:

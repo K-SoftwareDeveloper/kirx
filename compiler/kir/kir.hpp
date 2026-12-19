@@ -528,6 +528,8 @@ enum class Builtin : std::uint8_t {
     // `xs.pop()`: リストを書き換え、最後の要素を返す。
     ListPop,
     // `xs.clear()`: リストを書き換える。
+    WithSlice,
+    WithSpan,
     ListReserve,
     ListSetAllocator,
     ListClear,

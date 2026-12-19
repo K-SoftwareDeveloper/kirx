@@ -602,6 +602,8 @@ enum class BuiltinMember : std::uint8_t {
     // `xs.pop()`: 最後の要素を取り除いて返す（書き換える）。空なら panic。
     ListPop,
     // `xs.clear()`: 空にする（書き換える）。
+    WithSlice,
+    WithSpan,
     ListReserve,
     ListSetAllocator,
     ListClear,
@@ -848,6 +850,10 @@ public:
 
     // 要素の型が element のリストの型。同じ要素の型なら同じ Type（同じ TypeNode）を返す。
     [[nodiscard]] Type list_type(Type element) const;
+
+    [[nodiscard]] Type view_type(Type element, bool writable) const {
+        return compound_type(writable ? TypeKind::SpanView : TypeKind::Slice, element);
+    }
 
     // 中の型が inner の `T?` の型。
     [[nodiscard]] Type optional_type(Type inner) const;

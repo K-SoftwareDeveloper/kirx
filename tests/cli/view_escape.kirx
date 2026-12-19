@@ -1,0 +1,12 @@
+class Saved {
+    public Span<int>? view;
+};
+void main() {
+    Saved out = Saved();
+    {
+        List<int> xs = [1];
+        xs.with_span(0, 1, (s) { out.view = s; });
+    }
+    auto stale = out.view.unwrap();
+    println(stale[0]);
+}
