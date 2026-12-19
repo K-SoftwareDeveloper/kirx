@@ -28,6 +28,7 @@ kirx の機能を種類ごとにまとめたものです。はじめての人は
 | 固定長の配列 | `f32[3]`。値は `[1.0, 2.0, 3.0]`、`v[i]`・`len` |
 | null を許す型 | `T?` |
 | コレクション | `List<T>`、`Map<K, V>`、`Set<T>` |
+| 部分参照 | `Slice<T>`（読み取り専用）、`Span<T>`（書き込み可能） |
 | 結果 | `Result<T, E>` |
 | 関数 | `fn(int, string) -> bool`、`fn()` |
 
@@ -297,6 +298,7 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `println(x)` / `print(x)`: 整数・小数・`bool`・`char`・`string` を書く（`print` は改行なし）。
 - 文字列: `len` `split` `contains` `chars` `trim` `starts_with` `ends_with` `find` `replace` `to_upper` `to_lower` `repeat` `slice` `lines` `is_empty` `parse_int` `parse_float`、`List<string>` の `join`。
 - 文字: `is_digit` `is_alpha` `is_whitespace` `to_upper` `to_lower` `to_string`。
+- 固定長配列とリストの [部分参照](spec.md#slice-と-span) は `xs.with_slice(開始位置, 要素数, (s) { ... })` または `xs.with_span(開始位置, 要素数, (s) { ... })`。範囲が不正なら `false`。コールバックの中で `s.len` と `s[i]` を使える。
 - `List<T>`: `len` `push` `pop` `clear` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。`reserve(n)` は長さを変えずに n 要素分の容量を予約する。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
 - `Map<K, V>`: `m[k]`（なければ panic）、`m[k] = v`、`get`（`V?`）`contains` `remove` `clear` `keys` `values` `len`。リテラルは `["a": 1]`、空は `[]`。
 - `Set<T>`: `insert` `contains` `remove` `clear` `items` `len`。リテラルは `[1, 2]`。

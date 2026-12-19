@@ -140,6 +140,10 @@ std::string cpp_type(Type type) {
             return "::kirx::rt::String";
         case TypeKind::Json:
             return "::kirx::rt::Json";
+        case TypeKind::Slice:
+        case TypeKind::SpanView:
+            return std::format("::kirx::rt::RangeView<{}, {}>", cpp_type(type.element()),
+                               type.kind() == TypeKind::SpanView);
         case TypeKind::List:
             return std::format("::kirx::rt::List<{}>", cpp_type(type.element()));
         case TypeKind::Optional:
@@ -2420,9 +2424,9 @@ private:
                 std::format("[[maybe_unused]] {} {}", cpp_type(p->type()), local_name(*p)));
         }
         const Type ret = e.type().return_type();
-        const std::string head =
-            std::format("[{}]({}) -> {} {{\n", join(captures), join(params),
-                        async ? std::format("{}AsyncTask<{}>", kRuntime, cpp_type(ret)) : cpp_type(ret));
+        const std::string head = std::format(
+            "[{}]({}) -> {} {{\n", join(captures), join(params),
+            async ? std::format("{}AsyncTask<{}>", kRuntime, cpp_type(ret)) : cpp_type(ret));
         const bool saved_coroutine = std::exchange(coroutine_, async);
 
         // 本体を別の文字列に書き出す
@@ -2839,6 +2843,9 @@ private:
                 case kir::Builtin::ListZip:
                 case kir::Builtin::ListForEach:
                     return 2;
+                case kir::Builtin::WithSlice:
+                case kir::Builtin::WithSpan:
+                    return 4;
                 case kir::Builtin::ListReduce:
                     return 3;
                 case kir::Builtin::ResultExpect:
@@ -2945,6 +2952,14 @@ private:
                 return member_call("push");
             case kir::Builtin::ListPop:
                 return member_call("pop");
+            case kir::Builtin::WithSlice:
+            case kir::Builtin::WithSpan:
+                return std::format("[&] {{ const auto start = {}; const auto count = {}; return "
+                                   "{}{}({}, start, count, {}); }}()",
+                                   expr(*args[1]), expr(*args[2]), kRuntime,
+                                   e.builtin() == kir::Builtin::WithSpan ? "with_span"
+                                                                         : "with_slice",
+                                   object(*args.front()), expr(*args[3]));
             case kir::Builtin::ListReserve:
                 return member_call("reserve");
             case kir::Builtin::ListSetAllocator:

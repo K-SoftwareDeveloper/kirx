@@ -55,6 +55,8 @@ enum class TypeKind : std::uint8_t {
     Json,
     // リスト `List<T>`（COW）。要素の型は TypeNode::element。
     List,
+    Slice,
+    SpanView,
     // 値がないこともある型 `T?`（`std::optional<T>`）。中の型は TypeNode::element。
     Optional,
     // 辞書 `Map<K, V>`（COW）。キーの型は TypeNode::key、値の型は TypeNode::element。
@@ -135,6 +137,10 @@ public:
     [[nodiscard]] constexpr bool is_class() const { return kind_ == TypeKind::Class; }
 
     [[nodiscard]] constexpr bool is_string() const { return kind_ == TypeKind::String; }
+
+    [[nodiscard]] constexpr bool is_view() const {
+        return kind_ == TypeKind::Slice || kind_ == TypeKind::SpanView;
+    }
 
     [[nodiscard]] constexpr bool is_list() const { return kind_ == TypeKind::List; }
 
@@ -289,10 +295,11 @@ inline bool Type::is_const_pointer() const {
 }
 
 inline Type Type::element() const {
-    return (kind_ == TypeKind::List || kind_ == TypeKind::Optional || kind_ == TypeKind::Map ||
-            kind_ == TypeKind::Set || kind_ == TypeKind::Result || kind_ == TypeKind::Pointer ||
-            kind_ == TypeKind::Mutex || kind_ == TypeKind::Atomic || kind_ == TypeKind::Channel ||
-            kind_ == TypeKind::ThreadHandle || kind_ == TypeKind::Array) &&
+    return (is_view() || kind_ == TypeKind::List || kind_ == TypeKind::Optional ||
+            kind_ == TypeKind::Map || kind_ == TypeKind::Set || kind_ == TypeKind::Result ||
+            kind_ == TypeKind::Pointer || kind_ == TypeKind::Mutex || kind_ == TypeKind::Atomic ||
+            kind_ == TypeKind::Channel || kind_ == TypeKind::ThreadHandle ||
+            kind_ == TypeKind::Array) &&
                    node_ != nullptr
                ? node_->element
                : Type{TypeKind::Error};

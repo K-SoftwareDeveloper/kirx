@@ -2,6 +2,7 @@
 // で確かめる。
 #include "kirx/list.hpp"
 #include "kirx/stdlib.hpp"
+#include "kirx/view.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -292,4 +293,61 @@ TEST_CASE("List.reserve preallocates pool slots without mutating COW aliases", "
     CHECK(values.as_ptr() == before);
     CHECK(values.size() == 64);
     CHECK(items(alias) == std::vector{1, 2});
+}
+
+TEST_CASE("Views do not copy elements and Span defers COW until a write", "[runtime][views]") {
+    namespace rt = kirx::rt;
+
+    struct Item {
+        int* copies = nullptr;
+        Item() = default;
+
+        Item(const Item& src) : copies(src.copies) {
+            if (copies) {
+                ++*copies;
+            }
+        }
+
+        Item(Item&&) = default;
+        Item& operator=(const Item&) = default;
+        Item& operator=(Item&&) = default;
+    };
+
+    int copies = 0;
+    rt::Array<Item, 3> array;
+    array.at_mut(1).copies = &copies;
+    rt::with_slice(array, 1, 2, [&](auto s) { CHECK(&s.get(0) == &array.get(1)); });
+    rt::with_span(array, 1, 2, [&](auto s) { CHECK(&s.at_mut(0) == &array.get(1)); });
+    List<Item> xs;
+    xs.push(Item{});
+    xs.at_mut(0).copies = &copies;
+    const auto alias = xs;
+    rt::with_slice(xs, 0, 1, [&](auto s) { CHECK(&s.get(0) == &xs.get(0)); });
+    rt::with_span(xs, 0, 1, [&](auto s) {
+        CHECK(&s.get(0) == &alias.get(0));
+        CHECK(copies == 0);
+        s.at_mut(0).copies = nullptr;
+        CHECK(copies == 1);
+        CHECK(xs.get(0).copies == nullptr);
+        CHECK(alias.get(0).copies == &copies);
+    });
+}
+
+TEST_CASE("Views survive list reallocation without retaining stale element pointers",
+          "[runtime][views]") {
+    namespace rt = kirx::rt;
+    List<int> xs{10, 20, 30};
+    rt::with_slice(xs, 1, 2, [&](auto snapshot) {
+        rt::with_span(xs, 1, 2, [&](auto span) {
+            xs.reserve(1024);
+            span.at_mut(1) = 40;
+            CHECK(xs.get(2) == 40);
+            CHECK(snapshot.get(1) == 30);
+        });
+        xs.clear();
+        CHECK(snapshot.get(0) == 20);
+    });
+    const auto invalid = [](auto) { FAIL("invalid range invoked callback"); };
+    CHECK_FALSE(rt::with_span(xs, 0, -1, invalid));
+    CHECK_FALSE(rt::with_slice(xs, 1, 0, invalid));
 }
