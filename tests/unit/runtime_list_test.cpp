@@ -1,11 +1,14 @@
 // ランタイムのリスト kirx::rt::List のテスト。範囲外の panic は runtime_panic_test.cpp
 // で確かめる。
 #include "kirx/list.hpp"
+#include "kirx/stdlib.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -111,4 +114,99 @@ TEST_CASE("コピーできない要素のリスト", "[runtime][list]") {
     CHECK(list.get(0).value == 4);
     const List<Owned> empty{kirx::rt::from_values};
     CHECK(empty.empty());
+}
+
+namespace {
+
+struct TrackingResource final : kirx::rt::MemoryResource {
+    std::unordered_map<void*, std::pair<std::size_t, std::size_t>> live;
+    bool fail = false;
+    bool matched = true;
+
+    void* allocate(std::size_t bytes, std::size_t alignment) noexcept override {
+        if (fail) {
+            return nullptr;
+        }
+        void* p = kirx::rt::Allocator{}.allocate(bytes, alignment);
+        if (p) {
+            live.emplace(p, std::pair{bytes, alignment});
+        }
+        return p;
+    }
+
+    void deallocate(void* ptr, std::size_t bytes, std::size_t alignment) noexcept override {
+        auto it = live.find(ptr);
+        if (it == live.end() || it->second != std::pair{bytes, alignment}) {
+            matched = false;
+            return;
+        }
+        live.erase(it);
+        kirx::rt::Allocator{}.deallocate(ptr, bytes, alignment);
+    }
+};
+
+} // namespace
+
+TEST_CASE("Allocator: failed growth preserves the original allocation", "[runtime][allocator]") {
+    auto resource = std::make_shared<TrackingResource>();
+    kirx::rt::Allocator owner{resource};
+    CHECK(owner.allocate(0, 32) == nullptr);
+    CHECK(owner.allocate(8, 3) == nullptr);
+    auto* ptr = static_cast<unsigned char*>(owner.allocate(8, 32));
+    REQUIRE(ptr != nullptr);
+    *ptr = 73;
+    resource->fail = true;
+    CHECK(owner.reallocate(ptr, 8, 16, 32) == nullptr);
+    REQUIRE(resource->live.contains(ptr));
+    resource->fail = false;
+    auto* next = static_cast<unsigned char*>(owner.reallocate(ptr, 8, 16, 32));
+    REQUIRE(next != nullptr);
+    CHECK(*next == 73);
+    CHECK(owner.reallocate(next, 16, 0, 32) == nullptr);
+    CHECK(resource->live.empty());
+    CHECK(resource->matched);
+}
+
+TEST_CASE("List and upload buffers retain their allocator across COW", "[runtime][allocator]") {
+    using kirx::rt::Allocators;
+    auto first = std::make_shared<TrackingResource>();
+    auto second = std::make_shared<TrackingResource>();
+    CHECK_FALSE(Allocators::register_resource(0, first));
+    REQUIRE(Allocators::register_resource(17, first));
+    CHECK_FALSE(Allocators::register_resource(17, second));
+    {
+        List<int> values;
+        REQUIRE(values.set_allocator(17, 64));
+        for (int i = 0; i < 100; ++i) {
+            values.push(i);
+        }
+        CHECK(reinterpret_cast<std::uintptr_t>(values.as_ptr()) % 64 == 0);
+        auto upload = kirx::rt::memory_upload_buffer(1024, 256, 17);
+        REQUIRE(upload.has_value());
+        CHECK(reinterpret_cast<std::uintptr_t>(upload->as_ptr()) % 256 == 0);
+        CHECK(upload->get(1023) == 0);
+        Allocators::unregister_resource(17);
+        REQUIRE(Allocators::register_resource(17, second));
+        auto copy = values;
+        copy.at_mut(2) = 99;
+        CHECK(values.get(2) == 2);
+        CHECK(reinterpret_cast<std::uintptr_t>(copy.as_ptr()) % 64 == 0);
+        auto other = *upload;
+        other.at_mut(0) = 1;
+        CHECK(reinterpret_cast<std::uintptr_t>(other.as_ptr()) % 256 == 0);
+        CHECK(first->live.size() == 4);
+        CHECK(second->live.empty());
+        values.clear();
+        values.push(1);
+        CHECK(first->live.size() == 4);
+        values.clear();
+        REQUIRE(values.set_allocator(17, 32));
+        values.push(1);
+        CHECK(second->live.size() == 1);
+        Allocators::unregister_resource(17);
+    }
+    CHECK(first->matched);
+    CHECK(second->matched);
+    CHECK(first->live.empty());
+    CHECK(second->live.empty());
 }
