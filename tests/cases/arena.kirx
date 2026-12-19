@@ -1,0 +1,36 @@
+import std.memory;
+
+class Item {
+    public ~Item() {
+        println("drop");
+    }
+};
+
+void frame(int arena) {
+    auto data = memory.aligned_buffer(256, 64, arena).unwrap();
+    data[0] = 7;
+    println(memory.arena_used(arena).unwrap());
+    println(memory.reset_arena(arena));
+    println(data[0] == 7);
+}
+
+void main() {
+    bool ok = memory.with_arena(256, (arena) {
+        frame(arena); // expect: 256
+        // expect: false
+        // expect: true
+        println(memory.reset_arena(arena)); // expect: true
+        frame(arena); // expect: 256
+        // expect: false
+        // expect: true
+        println(memory.reset_arena(arena)); // expect: true
+
+        List<Item> items = [];
+        println(items.set_allocator(arena, 64)); // expect: true
+        items.push(Item());
+        items.clear(); // expect: drop
+        println(memory.reset_arena(arena)); // expect: true
+        println(memory.arena_used(arena).unwrap()); // expect: 0
+    });
+    println(ok); // expect: true
+}

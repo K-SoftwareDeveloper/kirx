@@ -293,3 +293,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     )
     set_tests_properties(cli/llvm-ffi PROPERTIES LABELS cli TIMEOUT 240)
 endif()
+
+add_test(NAME cli/arena-escape
+    COMMAND ${CMAKE_COMMAND} -DKIRX=$<TARGET_FILE:kirx>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/arena_escape.cmake
+)
+set_tests_properties(cli/arena-escape PROPERTIES LABELS cli TIMEOUT 90)

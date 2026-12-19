@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -209,4 +210,70 @@ TEST_CASE("List and aligned buffers retain their allocator across COW", "[runtim
     CHECK(second->matched);
     CHECK(first->live.empty());
     CHECK(second->live.empty());
+}
+
+TEST_CASE("Arena blocks reset while COW storage survives and reuses aligned addresses",
+          "[runtime][arena]") {
+    namespace rt = kirx::rt;
+    std::int32_t expired = 0;
+    const bool ok = rt::memory_with_arena(512, [&](std::int32_t id) {
+        expired = id;
+        auto a = rt::memory_aligned_buffer(1, 1, id).value();
+        auto b = rt::memory_aligned_buffer(256, 256, id).value();
+        const auto address = reinterpret_cast<std::uintptr_t>(b.as_ptr());
+        CHECK(address % 256 == 0);
+        CHECK(rt::memory_arena_used(id) == 512);
+        auto alias = b;
+        a.clear();
+        b.clear();
+        CHECK_FALSE(rt::memory_reset_arena(id));
+        CHECK(alias.get(0) == 0);
+        alias.clear();
+        CHECK(rt::memory_reset_arena(id));
+        CHECK(rt::memory_arena_used(id) == 0);
+        auto next = rt::memory_aligned_buffer(512, 256, id).value();
+        CHECK(reinterpret_cast<std::uintptr_t>(next.as_ptr()) + 256 == address);
+    });
+    REQUIRE(ok);
+    CHECK_FALSE(rt::memory_reset_arena(expired));
+    CHECK_FALSE(rt::memory_arena_used(expired).has_value());
+    CHECK_FALSE(rt::memory_aligned_buffer(1, 1, expired).has_value());
+    const bool renewed = rt::memory_with_arena(16, [&](std::int32_t id) {
+        CHECK(id != expired);
+        CHECK_FALSE(rt::memory_reset_arena(expired));
+        bool visible = false;
+        std::thread worker([&] {
+            visible = rt::memory_reset_arena(id) || rt::memory_arena_used(id).has_value() ||
+                      rt::memory_aligned_buffer(1, 1, id).has_value();
+        });
+        worker.join();
+        CHECK_FALSE(visible);
+    });
+    CHECK(renewed);
+}
+
+TEST_CASE("Arena validates capacity and nests without affecting the outer frame",
+          "[runtime][arena]") {
+    namespace rt = kirx::rt;
+    CHECK_FALSE(rt::memory_with_arena(0, [](int) { FAIL("invalid capacity"); }));
+    CHECK_FALSE(rt::memory_with_arena(-1, [](int) { FAIL("invalid capacity"); }));
+    CHECK_FALSE(rt::memory_reset_arena(0));
+    const bool ok = rt::memory_with_arena(16, [](std::int32_t outer) {
+        auto arena = rt::detail::ArenaScope::find(outer);
+        auto* p = arena->allocate(8, 8);
+        REQUIRE(p != nullptr);
+        CHECK(arena->allocate(9, 1) == nullptr);
+        CHECK(arena->allocate(1, 3) == nullptr);
+        CHECK(arena->allocate(1, 16) == nullptr);
+        CHECK(arena->used() == 8);
+        const bool inner_ok = rt::memory_with_arena(16, [&](std::int32_t inner) {
+            CHECK(inner != outer);
+            CHECK(rt::memory_reset_arena(inner));
+            CHECK_FALSE(rt::memory_reset_arena(outer));
+        });
+        REQUIRE(inner_ok);
+        arena->deallocate(p, 8, 8);
+        CHECK(rt::memory_reset_arena(outer));
+    });
+    CHECK(ok);
 }

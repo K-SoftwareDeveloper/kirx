@@ -7,6 +7,7 @@
 #pragma once
 
 #include "kirx/allocator.hpp"
+#include "kirx/arena.hpp"
 #include "kirx/generic.hpp"
 #include "kirx/int.hpp"
 #include "kirx/lang.hpp"
@@ -149,7 +150,7 @@ public:
         }
         detail::ListAllocator<T> allocator;
         if (id != 0) {
-            allocator.owner.resource = Allocators::find(id);
+            allocator.owner.resource = id < 0 ? detail::ArenaScope::find(id) : Allocators::find(id);
             if (!allocator.owner.resource) {
                 return false;
             }

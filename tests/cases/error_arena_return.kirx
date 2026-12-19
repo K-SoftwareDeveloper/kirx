@@ -1,0 +1,8 @@
+import std.memory;
+
+void main() {
+    bool ok = memory.with_arena(128, (arena) {
+        return memory.aligned_buffer(32, 16, arena).unwrap(); // expect-error: E0312
+    });
+    println(ok);
+}

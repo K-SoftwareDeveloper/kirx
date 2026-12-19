@@ -961,7 +961,7 @@ void main() {
 | `std.io` | `print`, `println`, ファイル入出力 |
 | `std.fs` | パスの操作、ファイル種別、ディレクトリ作成・列挙 |
 | `std.json` | JSON の解析、生成、文字列化 |
-| `std.memory` | アラインメント指定付きのバイト列 |
+| `std.memory` | アラインメント指定付きのバイト列とフレーム用 Arena |
 | `std.process` | 子プロセスの同期実行と出力の取得 |
 | `std.math` | 数学関数 |
 | `std.test` | テストフレームワーク |
@@ -1100,9 +1100,44 @@ void main() {
 }
 ```
 
-- `list.set_allocator(id, alignment) -> bool` は空のリストの要素領域に適用する。ID 0 は標準ヒープ、正の ID は登録済みのアロケータ。アラインメントはバイト単位の正の 2 の累乗で、要素の自然アラインメント以上に切り上げる。不正値、未登録 ID、要素が残っている場合は変更せず `false` を返す。
+- `list.set_allocator(id, alignment) -> bool` は空のリストの要素領域に適用する。ID 0 は標準ヒープ、正の ID は登録済みのアロケータ、負の ID はスコープ内の Arena。アラインメントはバイト単位の正の 2 の累乗で、要素の自然アラインメント以上に切り上げる。不正値、未登録 ID、要素が残っている場合は変更せず `false` を返す。
 - COW による複製、伸長、`clear()` 後の再利用でも選択した確保元を保つ。リストの管理情報と `map` 等で新規生成するリストには既定のアロケータを使う。要素領域の確保に失敗すると panic する。
 - `memory.aligned_buffer(bytes, alignment, id) -> List<u8>?` は指定した境界に先頭を揃え、ゼロ初期化したバイト列を返す。負の長さや不正な指定は `null`。0 バイトは空のリスト。GPU メモリの確保・転送・同期は描画 API の責務。転送元のアドレスを使用中はリストを変更・破棄しない。
+
+#### フレーム用 Arena
+
+ゲームループの外側で一度だけ領域を確保し、フレーム内で使った一時データを破棄してから先頭に巻き戻す。次の例は同じ 4 KiB を 60 回使う。
+
+```cpp
+import std.memory;
+
+void draw_frame(int arena) {
+    auto pixels = memory.aligned_buffer(4096, 256, arena).unwrap();
+    pixels[0] = 42;
+}
+
+void main() {
+    bool ok = memory.with_arena(4096, (arena) {
+        for (int i = 0; i < 60; i++) {
+            draw_frame(arena);
+            if (!memory.reset_arena(arena)) {
+                println("frame data still in use");
+                return;
+            }
+        }
+    });
+    if (!ok) {
+        println("could not create arena");
+    }
+}
+```
+
+- `memory.with_arena(bytes, body) -> bool` は固定容量の領域を作り、`fn(int) -> void` を同期的に一度呼ぶ。容量が正でない、領域を確保できない、または ID を使い切った場合はコールバックを呼ばずに `false` を返す。通常終了は `true`。受け取る負の ID は同じスレッドのコールバック実行中だけ有効で、再利用しない。入れ子も可能。
+- `list.set_allocator(arena, alignment)` と `memory.aligned_buffer(bytes, alignment, arena)` で要素領域を指定する。先頭は 256 バイト境界。確保ごとに必要な境界まで進める。リストの伸長や COW による複製も容量を消費し、上限を超えると通常の List 確保失敗と同じく panic する。ヒープへの自動切り替えはない。リストの管理情報は引き続きヒープに置く。
+- `memory.arena_used(arena) -> int?` はパディングと返却済み領域を含む使用バイト数。スコープ外の ID には `null` を返す。
+- `memory.reset_arena(arena) -> bool` は使用中の領域がなければ先頭に戻して `true` を返す。無効な ID や生存中の領域があれば `false` を返し、既存のデータはそのまま残す。COW で共有している場合は最後の共有先まで解放する必要がある。
+- 要素は通常の List と同様、最後の所有者が領域を解放するときに先頭から破棄する。クラスのデストラクタは最後の参照が消えた時点で実行する。リセット自体はデストラクタを呼ばない。コールバック終了時に領域全体を解放する。
+- コールバックから値を返すとコンパイルエラーになる。外側のフィールド等に Arena を使うリストを残すと、コールバック終了時の実行時検査で panic する。`clear()` で空にしても確保元は残るので、外側にあるリストは `[]` を代入するか、空にしてから `set_allocator(0, 1)` で既定に戻す。生ポインタを扱う `unsafe` や外部 API では、解放前に利用を終える責任は呼び出し側にある。
 
 #### C++ 側からの登録
 
