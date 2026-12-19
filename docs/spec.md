@@ -303,7 +303,7 @@ h.write("x");          // エラー: h はすでに g に移っている
 - const ref 引数に渡しても所有権は移らない。同じ文の中で何度渡してもよい（`two(peek(h), peek(h))`）。
 - const ref 引数・ref 引数のある関数は、関数型の値として使えない（今のところ）。
 - コピーできない値（`unique struct` と、その `List`）をフィールドに持てるのは `unique struct` と `class` だけ。ふつうの `struct` に持たせるとエラー（E0357）。enum のケースにはまだ持たせられない。
-- `List<T>`（T がコピーできない）では、要素をコピーする操作は使えない（E0357）。使えるのは `len` / `push` / `pop` / `clear` と、添字での読み書き（`xs[i].f`・`xs[i] = v`）。`xs[i]` から値を取り出すことはできない（`pop()` を使う）。`for (... in xs)` もまだ使えない（添字で回す）。リスト自体もコピーできず、代入や受け渡しで所有権が移る。
+- `List<T>`（T がコピーできない）では、要素をコピーする操作は使えない（E0357）。使えるのは `len` / `set_allocator` / `push` / `pop` / `clear` と、添字での読み書き（`xs[i].f`・`xs[i] = v`）。`xs[i]` から値を取り出すことはできない（`pop()` を使う）。`for (... in xs)` もまだ使えない（添字で回す）。リスト自体もコピーできず、代入や受け渡しで所有権が移る。
 - ラムダにキャプチャすると、ラムダを作ったところで所有権がラムダに移る（それ以降、元の変数は使えない）。ラムダの中では読み取り専用で、ラムダを呼ぶたびに使うので、そこからさらに所有権を移すことはできない（E0357）。ラムダをコピーすると、コピーどうしで同じ値を共有し、最後のコピーが壊れるときにデストラクタを呼ぶ。`[ref x]` でキャプチャした場合は移さない。ラムダの中のラムダが、外側のラムダの外の値をキャプチャすることはまだできない。
 - 今のところ、`unique struct` の型は（List の要素のほかは）型引数・`T?`・タプルの要素にできない。
 
@@ -961,6 +961,7 @@ void main() {
 | `std.io` | `print`, `println`, ファイル入出力 |
 | `std.fs` | パスの操作、ファイル種別、ディレクトリ作成・列挙 |
 | `std.json` | JSON の解析、生成、文字列化 |
+| `std.memory` | アラインメント指定付きの転送用バッファ |
 | `std.process` | 子プロセスの同期実行と出力の取得 |
 | `std.math` | 数学関数 |
 | `std.test` | テストフレームワーク |
@@ -1081,6 +1082,35 @@ void test_add() {
 - 引数はリストの要素ごとにひとつ渡すため、呼び出し側で空白や引用符をエスケープしてコマンド文字列を作る必要はない。実行ファイルのパス、引数、作業ディレクトリは NUL を含まない UTF-8。Windows では `.exe` を指定し、引数を C ランタイムの規則で復元できるようエンコードする。[Windows の引数規則](https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments)
 - 子は親の環境変数を引き継ぎ、標準入力は EOF になる。タプルの順は終了コード、標準出力、標準エラー。出力は二つのストリームから回収し、改行や文字コードを変換せずにメモリへ保持する。
 - 非ゼロ終了も `Ok`。起動、出力の取得、終了待ちの失敗は `Err`。POSIX でシグナル終了したときは `128 + シグナル番号`、Windows では OS の符号なし32ビット終了コードを `i64` で返す。
+
+### 12.10 std.memory
+
+既定の C++23 バックエンドで使用できる。実験的な LLVM バックエンドには未実装。
+
+```cpp
+import std.memory;
+
+void main() {
+    List<int> indices = [];
+    if (indices.set_allocator(0, 64)) {
+        indices.push(3);
+    }
+    auto staging = memory.upload_buffer(4096, 256, 0).unwrap();
+    staging[0] = 42;
+}
+```
+
+- `list.set_allocator(id, alignment) -> bool` は空のリストの要素領域に適用する。ID 0 は標準ヒープ、正の ID は登録済みのアロケータ。アラインメントはバイト単位の正の 2 の累乗で、要素の自然アラインメント以上に切り上げる。不正値、未登録 ID、要素が残っている場合は変更せず `false` を返す。
+- COW による複製、伸長、`clear()` 後の再利用でも選択した確保元を保つ。リストの管理情報と `map` 等で新規生成するリストには既定のアロケータを使う。要素領域の確保に失敗すると panic する。
+- `memory.upload_buffer(bytes, alignment, id) -> List<u8>?` はゼロ初期化した CPU 側の転送用領域を返す。負の長さや不正な指定は `null`。0 バイトは空のリスト。GPU メモリの確保・転送・同期は描画 API の責務。転送元のアドレスを使用中はリストを変更・破棄しない。
+
+#### C++ 側からの登録
+
+`<kirx/allocator.hpp>` の `kirx::rt::MemoryResource` を実装し、`kirx::rt::Allocators::register_resource(id, shared_ptr)` で登録する。ID の重複は拒否する。`unregister_resource(id)` 後も、既存のリストは元の実装を最後の解放まで保持する。複数スレッドから使う場合は実装側で同期する。[登録例](../tests/cases/allocator_demo.hpp) と [KIRX からの使用例](../tests/cases/allocator.kirx) を参照。
+
+- `Allocator{resource}` が呼び出す `allocate(bytes, alignment)` は要求を満たす独立した領域、失敗時は nullptr を返す。0 バイトと不正なアラインメントは実装を呼ばず nullptr を返す。例外は禁止。
+- `deallocate(ptr, bytes, alignment)` は確保元に同じサイズと境界を渡す。nullptr は無操作。
+- `reallocate(ptr, old_bytes, bytes, alignment)` は生バイト専用。元と同じ確保元・境界で新規確保し、短い方の長さだけコピーして旧領域を解放する。失敗時は nullptr を返し旧領域を維持する。新サイズ 0 は解放して nullptr を返す。オブジェクトを含む List は C++ の要素の移動・破棄規則に従う。
 
 ---
 

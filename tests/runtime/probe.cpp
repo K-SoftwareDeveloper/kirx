@@ -31,6 +31,18 @@ T opaque(T value) {
 }
 
 int run(std::string_view scenario) {
+    if (scenario == "allocator-failure") {
+        struct Exhausted final : rt::MemoryResource {
+            void* allocate(std::size_t, std::size_t) noexcept override { return nullptr; }
+            void deallocate(void*, std::size_t, std::size_t) noexcept override {}
+        };
+        rt::Allocators::register_resource(1, std::make_shared<Exhausted>());
+        rt::List<int> values;
+        values.set_allocator(1, 64);
+        rt::Allocators::unregister_resource(1);
+        values.push(1);
+        return 1;
+    }
     if (scenario == "println") {
         rt::println(std::string_view{"hello"});
         rt::println(std::string_view{"a\0b", 3});

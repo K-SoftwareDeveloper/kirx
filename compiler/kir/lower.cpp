@@ -1133,6 +1133,8 @@ private:
                 return Builtin::ListPush;
             case sema::BuiltinMember::ListPop:
                 return Builtin::ListPop;
+            case sema::BuiltinMember::ListSetAllocator:
+                return Builtin::ListSetAllocator;
             case sema::BuiltinMember::ListClear:
                 return Builtin::ListClear;
             case sema::BuiltinMember::ListContains:

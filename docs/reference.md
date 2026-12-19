@@ -297,13 +297,14 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `println(x)` / `print(x)`: 整数・小数・`bool`・`char`・`string` を書く（`print` は改行なし）。
 - 文字列: `len` `split` `contains` `chars` `trim` `starts_with` `ends_with` `find` `replace` `to_upper` `to_lower` `repeat` `slice` `lines` `is_empty` `parse_int` `parse_float`、`List<string>` の `join`。
 - 文字: `is_digit` `is_alpha` `is_whitespace` `to_upper` `to_lower` `to_string`。
-- `List<T>`: `len` `push` `pop` `clear` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。
+- `List<T>`: `len` `push` `pop` `clear` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
 - `Map<K, V>`: `m[k]`（なければ panic）、`m[k] = v`、`get`（`V?`）`contains` `remove` `clear` `keys` `values` `len`。リテラルは `["a": 1]`、空は `[]`。
 - `Set<T>`: `insert` `contains` `remove` `clear` `items` `len`。リテラルは `[1, 2]`。
 - `std.math`: `sqrt` `pow` `exp` `log` `log10` `sin` `cos` `tan` `atan2` `floor` `ceil` `round` `abs` `min` `max` `pi`。
 - `std.io`: `read_file` `write_file` `append_file` `read_bytes` `write_bytes`（`Result<…, string>`）、`file_exists` `read_line` `eprintln`。
 - `std.fs`: `join` `parent` `filename` `kind` `create_directories` `list_dir`（[パスとディレクトリの仕様](spec.md#127-stdfs)）。
 - `std.json`: `json.Value` の解析、文字列化、生成、型別の取り出し、オブジェクトの更新（[JSON の仕様](spec.md#128-stdjson)）。
+- `std.memory.upload_buffer(bytes, alignment, id)` は GPU 転送前の CPU 側バイト列を作る（[アロケータの仕様](spec.md#1210-stdmemory)）。
 - `std.process.run(executable, args, cwd)`: 子プロセスを同期実行し、終了コードと標準出力・標準エラーのバイト列を返す（[子プロセスの仕様](spec.md#129-stdprocess)）。
 - バイト列: `s.bytes()` / `s.c_bytes()`（`List<u8>`。`c_bytes` は最後に 0）、`List<u8>` の `utf8()`（`string?`）。
 - `std.time`: `monotonic`（秒、`f64`）`millis`（`i64`）`sleep(秒)`。

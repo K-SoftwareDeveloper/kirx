@@ -636,7 +636,7 @@ template <typename U, typename T, typename F>
                 f(items[i])); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         }
     });
-    std::vector<U> out;
+    ListVector<U> out;
     out.reserve(n);
     for (std::optional<U>& slot : slots) {
         out.push_back(std::move(*slot));
@@ -656,7 +656,7 @@ template <typename T, typename F>
             keep[i] = f(items[i]) ? 1 : 0;
         }
     });
-    std::vector<T> out;
+    ListVector<T> out;
     for (std::size_t i = 0; i < n; ++i) {
         if (keep[i] != 0) {
             out.push_back(items[i]); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)

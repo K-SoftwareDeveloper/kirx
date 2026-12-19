@@ -2851,6 +2851,7 @@ private:
                 case kir::Builtin::SetInsert:
                 case kir::Builtin::SetRemove:
                     return 2;
+                case kir::Builtin::ListSetAllocator:
                 case kir::Builtin::MapSet:
                     return 3;
                 case kir::Builtin::StringSplit:
@@ -2943,6 +2944,8 @@ private:
                 return member_call("push");
             case kir::Builtin::ListPop:
                 return member_call("pop");
+            case kir::Builtin::ListSetAllocator:
+                return member_call("set_allocator");
             case kir::Builtin::ListClear:
                 return member_call("clear");
             case kir::Builtin::ListContains:

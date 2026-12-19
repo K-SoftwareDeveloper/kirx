@@ -152,6 +152,8 @@ std::string_view builtin_name(Builtin builtin) {
             return "list.push";
         case Builtin::ListPop:
             return "list.pop";
+        case Builtin::ListSetAllocator:
+            return "list.set_allocator";
         case Builtin::ListClear:
             return "list.clear";
         case Builtin::ListContains:
@@ -300,10 +302,11 @@ std::string_view builtin_name(Builtin builtin) {
 
 bool builtin_mutates(Builtin builtin) {
     return builtin == Builtin::ListPush || builtin == Builtin::ListPop ||
-           builtin == Builtin::ListClear || builtin == Builtin::MapRemove ||
-           builtin == Builtin::MapClear || builtin == Builtin::MapSet ||
-           builtin == Builtin::SetInsert || builtin == Builtin::SetRemove ||
-           builtin == Builtin::SetClear || builtin == Builtin::ListAsMutPtr;
+           builtin == Builtin::ListSetAllocator || builtin == Builtin::ListClear ||
+           builtin == Builtin::MapRemove || builtin == Builtin::MapClear ||
+           builtin == Builtin::MapSet || builtin == Builtin::SetInsert ||
+           builtin == Builtin::SetRemove || builtin == Builtin::SetClear ||
+           builtin == Builtin::ListAsMutPtr;
 }
 
 CallExpr::CallExpr(source::Span span, const Function& callee, std::span<Expr*> args,

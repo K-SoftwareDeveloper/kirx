@@ -6,6 +6,7 @@
 // - 今は std::vector を包むだけ（性能は後で改善する。docs/tech-stack.md）。
 #pragma once
 
+#include "kirx/allocator.hpp"
 #include "kirx/generic.hpp"
 #include "kirx/int.hpp"
 #include "kirx/lang.hpp"
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -28,20 +30,26 @@
 
 namespace kirx::rt {
 
+template <typename T>
+using ListVector = std::vector<T, detail::ListAllocator<T>>;
+
 namespace detail {
 
 // List の要素のバッファ。要素を前から順に破棄する（std::vector の要素を破棄する順番は標準
 // ライブラリで違う。libstdc++ は前から、libc++ は後ろから）。kirx では、リストの要素は前から
 // 破棄する（デストラクタの出力の順番がどの OS でも同じになるように）。
 template <typename T>
-struct ListItems : std::vector<T> {
-    using std::vector<T>::vector;
-
+struct ListItems : ListVector<T> {
+    using Base = ListVector<T>;
+    using Base::Base;
     ListItems() = default;
 
-    explicit ListItems(const std::vector<T>& items) : std::vector<T>(items) {}
+    explicit ListItems(ListVector<T>&& items) noexcept : ListVector<T>(std::move(items)) {}
 
-    explicit ListItems(std::vector<T>&& items) noexcept : std::vector<T>(std::move(items)) {}
+    template <typename A>
+    explicit ListItems(std::vector<T, A>&& items)
+        : ListVector<T>(std::make_move_iterator(items.begin()),
+                        std::make_move_iterator(items.end())) {}
 
     ListItems(const ListItems&) = default;
     ListItems(ListItems&&) noexcept = default;
@@ -85,7 +93,8 @@ public:
         }
     }
 
-    explicit List(std::vector<T> items)
+    template <typename A>
+    explicit List(std::vector<T, A> items)
         : data_(items.empty() ? nullptr
                               : std::make_shared<detail::ListItems<T>>(std::move(items))) {}
 
@@ -95,7 +104,7 @@ public:
 
     // i 番目の要素を読む。範囲外なら panic。
     template <Integer I>
-    [[nodiscard]] typename std::vector<T>::const_reference
+    [[nodiscard]] typename ListVector<T>::const_reference
     get(I index, std::source_location loc = std::source_location::current()) const {
         const std::size_t i = checked_index(index, loc);
         // vector<bool> reads by value and writes through a proxy.
@@ -107,7 +116,7 @@ public:
     // i 番目の要素を書き換えるための参照。範囲外なら panic。ほかと共有していれば先に複製する。
     // 返した参照は、このリストを次に書き換えるまで有効。
     template <Integer I>
-    [[nodiscard]] typename std::vector<T>::reference
+    [[nodiscard]] typename ListVector<T>::reference
     at_mut(I index, std::source_location loc = std::source_location::current()) {
         const std::size_t i = checked_index(index, loc);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
@@ -126,29 +135,66 @@ public:
         if (empty()) {
             panic(KIRX_MSG("空のリストから pop しようとした", "pop from an empty list"), loc);
         }
-        std::vector<T>& items = mutable_data();
+        auto& items = mutable_data();
         T value = std::move(items.back());
         items.pop_back();
         return value;
     }
 
-    void clear() noexcept { data_.reset(); }
+    // 空のリストだけが設定を変更できる。失敗時は変更しない。
+    bool set_allocator(std::int32_t id, std::int32_t alignment) {
+        if (!empty() || alignment <= 0 ||
+            !std::has_single_bit(static_cast<std::uint32_t>(alignment))) {
+            return false;
+        }
+        detail::ListAllocator<T> allocator;
+        if (id != 0) {
+            allocator.owner.resource = Allocators::find(id);
+            if (!allocator.owner.resource) {
+                return false;
+            }
+        }
+        allocator.alignment = static_cast<std::size_t>(alignment);
+        data_ = std::make_shared<detail::ListItems<T>>(allocator);
+        return true;
+    }
+
+    void clear() noexcept {
+        if (data_) {
+            auto allocator = data_->get_allocator();
+            if (allocator.owner.resource || allocator.alignment != 1) {
+                data_ = std::make_shared<detail::ListItems<T>>(allocator);
+                return;
+            }
+            data_.reset();
+        }
+    }
 
     [[nodiscard]] bool contains(const T& value) const {
         return data_ && std::ranges::any_of(*data_, [&](const T& item) { return eq(item, value); });
     }
 
     // 範囲 for で要素を読む（読む間に書き換えても、読んでいるバッファは変わらない）。
-    [[nodiscard]] const T* begin() const noexcept { return data_ ? data_->data() : nullptr; }
+    [[nodiscard]] const T* begin() const noexcept { return !empty() ? data_->data() : nullptr; }
 
     [[nodiscard]] const T* end() const noexcept {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        return data_ ? data_->data() + data_->size() : nullptr;
+        return !empty() ? data_->data() + data_->size() : nullptr;
     }
 
     // other と要素のバッファを共有しているなら true（テスト用）。
     [[nodiscard]] bool shares_buffer_with(const List& other) const noexcept {
         return data_ != nullptr && data_ == other.data_;
+    }
+
+    static std::optional<List> aligned_buffer(std::int32_t count, std::int32_t alignment,
+                                              std::int32_t id) {
+        List result;
+        if (count < 0 || !result.set_allocator(id, alignment)) {
+            return std::nullopt;
+        }
+        result.data_->resize(static_cast<std::size_t>(count));
+        return result;
     }
 
 private:
@@ -166,7 +212,7 @@ private:
     }
 
     // 書き換えるためのバッファ。ほかと共有していれば複製する。
-    std::vector<T>& mutable_data() {
+    detail::ListItems<T>& mutable_data() {
         if (!data_) {
             data_ = std::make_shared<detail::ListItems<T>>();
         } else if (data_.use_count() > 1) {
@@ -178,7 +224,7 @@ private:
         return *data_;
     }
 
-    std::shared_ptr<std::vector<T>> data_;
+    std::shared_ptr<detail::ListItems<T>> data_;
 };
 
 // リストの要素の数（`xs.len`）。i32 に収まらなければ panic。
@@ -198,7 +244,7 @@ template <typename T>
 // `xs.map(f)`: 各要素に f を適用した新しいリスト。
 template <typename U, typename T, typename F>
 [[nodiscard]] List<U> list_map(const List<T>& xs, F&& f) {
-    std::vector<U> out;
+    ListVector<U> out;
     out.reserve(xs.size());
     for (const T& x : xs) {
         out.push_back(f(x));
@@ -209,7 +255,7 @@ template <typename U, typename T, typename F>
 // `xs.filter(f)`: f が true を返す要素だけの新しいリスト。
 template <typename T, typename F>
 [[nodiscard]] List<T> list_filter(const List<T>& xs, F&& f) {
-    std::vector<T> out;
+    ListVector<T> out;
     for (const T& x : xs) {
         if (f(x)) {
             out.push_back(x);
@@ -231,7 +277,7 @@ template <typename U, typename T, typename F>
 // `xs.sort()`: 小さい順（`<`）に並べた新しいリスト。等しい要素の順は変えない。
 template <typename T>
 [[nodiscard]] List<T> list_sort(const List<T>& xs) {
-    std::vector<T> out(xs.begin(), xs.end());
+    ListVector<T> out(xs.begin(), xs.end());
     std::ranges::stable_sort(out, [](const T& a, const T& b) { return lt(a, b); });
     return List<T>{std::move(out)};
 }
@@ -239,7 +285,7 @@ template <typename T>
 // `xs.sort(less)`: less(a, b) が true なら a を b より前に並べた新しいリスト（安定）。
 template <typename T, typename F>
 [[nodiscard]] List<T> list_sort_by(const List<T>& xs, F&& less) {
-    std::vector<T> out(xs.begin(), xs.end());
+    ListVector<T> out(xs.begin(), xs.end());
     std::ranges::stable_sort(out, [&](const T& a, const T& b) { return less(a, b); });
     return List<T>{std::move(out)};
 }
@@ -279,7 +325,7 @@ void list_for_each(const List<T>& xs, F&& f) {
 template <typename T, typename U>
 [[nodiscard]] List<std::tuple<T, U>> list_zip(const List<T>& xs, const List<U>& ys) {
     const std::size_t n = std::min(xs.size(), ys.size());
-    std::vector<std::tuple<T, U>> out;
+    ListVector<std::tuple<T, U>> out;
     out.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
         out.emplace_back(xs.get(i), ys.get(i));
@@ -292,7 +338,7 @@ template <typename T>
 [[nodiscard]] List<std::tuple<std::int32_t, T>>
 list_enumerate(const List<T>& xs, std::source_location loc = std::source_location::current()) {
     const std::int32_t n = len(xs, loc);
-    std::vector<std::tuple<std::int32_t, T>> out;
+    ListVector<std::tuple<std::int32_t, T>> out;
     out.reserve(xs.size());
     for (std::int32_t i = 0; i < n; ++i) {
         out.emplace_back(i, xs.get(i));

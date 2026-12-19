@@ -160,3 +160,9 @@ TEST_CASE("runtime unwrap panics on Err and null", "[runtime]") {
     check_panics("optional-unwrap", "null の値に unwrap() を呼んだ");
     check_panics("optional-expect", "値がない");
 }
+
+TEST_CASE("List reports an exhausted custom allocator", "[runtime][allocator]") {
+    const ProbeResult r = run_probe("allocator-failure");
+    CHECK(r.exit_code == 101);
+    CHECK(contains(r.err, "panic: リストのメモリ確保に失敗した"));
+}

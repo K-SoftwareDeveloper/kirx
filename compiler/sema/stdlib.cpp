@@ -31,6 +31,7 @@ constexpr NativeFunction function(std::string_view module, std::string_view name
 }
 
 constexpr std::array kFunctions{
+    function("memory", "upload_buffer", "List<u8>?(int, int, int)", "memory_upload_buffer"),
     // ---- std.string: 文字列 -------------------------------------------------------------
     // 前後の空白（スペース・タブ・改行）を取り除く
     method("string", "trim", "string()", "str_trim"),
@@ -175,7 +176,8 @@ std::span<const NativeFunction> native_functions() {
 
 bool is_native_module(std::string_view name) {
     return name == "math" || name == "io" || name == "fs" || name == "string" || name == "test" ||
-           name == "thread" || name == "time" || name == "json" || name == "process";
+           name == "thread" || name == "time" || name == "json" || name == "process" ||
+           name == "memory";
 }
 
 } // namespace kirx::sema
