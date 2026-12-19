@@ -1554,6 +1554,10 @@ private:
         if (text.starts_with("List<") && text.ends_with('>')) {
             return result_.list_type(native_type(text.substr(5, text.size() - 6)));
         }
+        if (text.starts_with("Callback<") && text.ends_with('>')) {
+            return result_.function_type(native_types(text.substr(9, text.size() - 10)),
+                                         TypeKind::Void);
+        }
         if (text.starts_with("Tuple<") && text.ends_with('>')) {
             return result_.tuple_type(native_types(text.substr(6, text.size() - 7)));
         }

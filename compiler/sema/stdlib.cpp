@@ -32,6 +32,9 @@ constexpr NativeFunction function(std::string_view module, std::string_view name
 
 constexpr std::array kFunctions{
     function("memory", "aligned_buffer", "List<u8>?(int, int, int)", "memory_aligned_buffer"),
+    function("memory", "with_arena", "bool(int, Callback<int>)", "memory_with_arena"),
+    function("memory", "reset_arena", "bool(int)", "memory_reset_arena"),
+    function("memory", "arena_used", "int?(int)", "memory_arena_used"),
     // ---- std.string: 文字列 -------------------------------------------------------------
     // 前後の空白（スペース・タブ・改行）を取り除く
     method("string", "trim", "string()", "str_trim"),

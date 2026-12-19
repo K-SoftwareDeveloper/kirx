@@ -6,6 +6,7 @@
 # ヘッダを追加したらここに書き足す
 set(KIRX_RT_HEADERS
     kirx/allocator.hpp
+    kirx/arena.hpp
     kirx/box.hpp
     kirx/convert.hpp
     kirx/defer.hpp
