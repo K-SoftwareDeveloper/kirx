@@ -39,7 +39,7 @@
 namespace kirx::rt {
 
 [[nodiscard]] inline std::optional<List<std::uint8_t>>
-memory_upload_buffer(std::int32_t bytes, std::int32_t alignment, std::int32_t allocator_id) {
+memory_aligned_buffer(std::int32_t bytes, std::int32_t alignment, std::int32_t allocator_id) {
     return List<std::uint8_t>::aligned_buffer(bytes, alignment, allocator_id);
 }
 

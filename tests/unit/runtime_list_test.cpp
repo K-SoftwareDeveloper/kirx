@@ -167,7 +167,7 @@ TEST_CASE("Allocator: failed growth preserves the original allocation", "[runtim
     CHECK(resource->matched);
 }
 
-TEST_CASE("List and upload buffers retain their allocator across COW", "[runtime][allocator]") {
+TEST_CASE("List and aligned buffers retain their allocator across COW", "[runtime][allocator]") {
     using kirx::rt::Allocators;
     auto first = std::make_shared<TrackingResource>();
     auto second = std::make_shared<TrackingResource>();
@@ -181,17 +181,17 @@ TEST_CASE("List and upload buffers retain their allocator across COW", "[runtime
             values.push(i);
         }
         CHECK(reinterpret_cast<std::uintptr_t>(values.as_ptr()) % 64 == 0);
-        auto upload = kirx::rt::memory_upload_buffer(1024, 256, 17);
-        REQUIRE(upload.has_value());
-        CHECK(reinterpret_cast<std::uintptr_t>(upload->as_ptr()) % 256 == 0);
-        CHECK(upload->get(1023) == 0);
+        auto aligned = kirx::rt::memory_aligned_buffer(1024, 256, 17);
+        REQUIRE(aligned.has_value());
+        CHECK(reinterpret_cast<std::uintptr_t>(aligned->as_ptr()) % 256 == 0);
+        CHECK(aligned->get(1023) == 0);
         Allocators::unregister_resource(17);
         REQUIRE(Allocators::register_resource(17, second));
         auto copy = values;
         copy.at_mut(2) = 99;
         CHECK(values.get(2) == 2);
         CHECK(reinterpret_cast<std::uintptr_t>(copy.as_ptr()) % 64 == 0);
-        auto other = *upload;
+        auto other = *aligned;
         other.at_mut(0) = 1;
         CHECK(reinterpret_cast<std::uintptr_t>(other.as_ptr()) % 256 == 0);
         CHECK(first->live.size() == 4);

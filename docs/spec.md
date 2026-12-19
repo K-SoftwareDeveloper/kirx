@@ -961,7 +961,7 @@ void main() {
 | `std.io` | `print`, `println`, ファイル入出力 |
 | `std.fs` | パスの操作、ファイル種別、ディレクトリ作成・列挙 |
 | `std.json` | JSON の解析、生成、文字列化 |
-| `std.memory` | アラインメント指定付きの転送用バッファ |
+| `std.memory` | アラインメント指定付きのバイト列 |
 | `std.process` | 子プロセスの同期実行と出力の取得 |
 | `std.math` | 数学関数 |
 | `std.test` | テストフレームワーク |
@@ -1095,14 +1095,14 @@ void main() {
     if (indices.set_allocator(0, 64)) {
         indices.push(3);
     }
-    auto staging = memory.upload_buffer(4096, 256, 0).unwrap();
-    staging[0] = 42;
+    auto buffer = memory.aligned_buffer(4096, 256, 0).unwrap();
+    buffer[0] = 42;
 }
 ```
 
 - `list.set_allocator(id, alignment) -> bool` は空のリストの要素領域に適用する。ID 0 は標準ヒープ、正の ID は登録済みのアロケータ。アラインメントはバイト単位の正の 2 の累乗で、要素の自然アラインメント以上に切り上げる。不正値、未登録 ID、要素が残っている場合は変更せず `false` を返す。
 - COW による複製、伸長、`clear()` 後の再利用でも選択した確保元を保つ。リストの管理情報と `map` 等で新規生成するリストには既定のアロケータを使う。要素領域の確保に失敗すると panic する。
-- `memory.upload_buffer(bytes, alignment, id) -> List<u8>?` はゼロ初期化した CPU 側の転送用領域を返す。負の長さや不正な指定は `null`。0 バイトは空のリスト。GPU メモリの確保・転送・同期は描画 API の責務。転送元のアドレスを使用中はリストを変更・破棄しない。
+- `memory.aligned_buffer(bytes, alignment, id) -> List<u8>?` は指定した境界に先頭を揃え、ゼロ初期化したバイト列を返す。負の長さや不正な指定は `null`。0 バイトは空のリスト。GPU メモリの確保・転送・同期は描画 API の責務。転送元のアドレスを使用中はリストを変更・破棄しない。
 
 #### C++ 側からの登録
 
