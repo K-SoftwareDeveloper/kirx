@@ -167,6 +167,19 @@ jobs:
           restore-keys: |
             vcpkg-${{ runner.os }}-apple-clang-
 
+      - name: Install kirx from source on macOS
+        env:
+          KIRX_HOME: ${{ runner.temp }}/kirx-home
+        run: |
+          unset VCPKG_ROOT
+          prefix="$RUNNER_TEMP/kirx-prefix"
+          sh install.sh --source "$PWD" --prefix "$prefix" --minimal --no-modify-path --yes --force
+          baseline=$(jq -r '."builtin-baseline"' vcpkg.json)
+          test "$(git -C "$KIRX_HOME/tools/vcpkg-$baseline" rev-parse HEAD)" = "$baseline"
+          echo 'void main() { println("installed"); }' > "$RUNNER_TEMP/hello.kirx"
+          cd "$RUNNER_TEMP"
+          test "$("$prefix/bin/kirx" run hello.kirx)" = installed
+
       - name: Configure
         run: cmake --preset debug -DKIRX_WARNINGS_AS_ERRORS=ON
 
@@ -182,6 +195,8 @@ jobs:
         with:
           name: vcpkg-logs-macos
           path: |
+            ${{ runner.temp }}/kirx-home/tools/vcpkg-*/buildtrees/*/*.log
+            ${{ runner.temp }}/kirx-home/build-macos-*/vcpkg-manifest-install.log
             ${{ env.VCPKG_ROOT }}/buildtrees/*/*.log
             build/debug/vcpkg-manifest-install.log
           if-no-files-found: ignore

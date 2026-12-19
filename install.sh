@@ -12,7 +12,7 @@
 #   ~/.kirx/src       kirx のソース（git の clone）
 #   ~/.kirx/build     kirx のビルド
 #   ~/.kirx/vcpkg     vcpkg（環境変数 VCPKG_ROOT があればそちらを使う）
-#   ~/.kirx/tools     パッケージマネージャーの CMake が古いときに入れる CMake
+#   ~/.kirx/tools     補助ツール（Linux の CMake、macOS の kirx 本体ビルド専用 vcpkg）
 #   ~/.kirx/env       PATH などを設定するシェルのスクリプト（必要なときだけ ~/.bashrc などから読む）
 # ~/.kirx は環境変数 KIRX_HOME で変えられる。
 #
@@ -373,7 +373,9 @@ report_tools() {
         say "also missing: $missing"
         ok=1
     fi
-    if ! vcpkg_ready "$(vcpkg_root)"; then
+    if [ "$os" = macos ] && [ -z "${VCPKG_ROOT:-}" ]; then
+        say "vcpkg: selected from the kirx manifest at build time"
+    elif ! vcpkg_ready "$(vcpkg_root)"; then
         say "vcpkg: not installed yet (will be installed in $(vcpkg_root))"
     fi
     return "$ok"
@@ -479,6 +481,22 @@ vcpkg_root() {
     fi
 }
 
+# macOS では CI と同じ vcpkg を使う。プロジェクト用の clone は切り替えない。
+prepare_macos_vcpkg() {
+    baseline=$(sed -n 's/.*"builtin-baseline"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1/p' "$source_dir/vcpkg.json")
+    [ "${#baseline}" -eq 40 ] || die "invalid builtin-baseline in $source_dir/vcpkg.json"
+    VCPKG_ROOT=$KIRX_HOME/tools/vcpkg-$baseline
+    export VCPKG_ROOT
+    if [ ! -f "$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" ]; then
+        say "fetching vcpkg at $baseline"
+        git init --quiet "$VCPKG_ROOT"
+        git -C "$VCPKG_ROOT" fetch --quiet --depth 1 "$VCPKG_URL" "$baseline"
+        git -C "$VCPKG_ROOT" checkout --quiet --detach "$baseline"
+    fi
+    [ "$(git -C "$VCPKG_ROOT" rev-parse HEAD)" = "$baseline" ] ||
+        die "unexpected vcpkg revision in $VCPKG_ROOT"
+}
+
 ensure_vcpkg() {
     root=$(vcpkg_root)
     if [ ! -f "$root/scripts/buildsystems/vcpkg.cmake" ]; then
@@ -488,7 +506,7 @@ ensure_vcpkg() {
         say "fetching vcpkg ($root)"
         mkdir -p "$(dirname "$root")"
         git clone --quiet "$VCPKG_URL" "$root"
-    elif [ "$mode" = update ] && [ -d "$root/.git" ]; then
+    elif [ "$mode" = update ] && [ "$os" != macos ] && [ -d "$root/.git" ]; then
         say "updating vcpkg ($root)"
         before=$(git -C "$root" rev-parse HEAD)
         if git -C "$root" pull --ff-only --quiet; then
@@ -577,7 +595,9 @@ else
 fi
 
 ensure_tools
-ensure_vcpkg
+if [ "$os" != macos ]; then
+    ensure_vcpkg
+fi
 
 cxx=$(find_cxx)
 cmake=$(find_cmake)
@@ -644,17 +664,33 @@ fi
 
 if [ "$build_kirx" -eq 1 ]; then
     build_dir=$KIRX_HOME/build
+    if [ "$os" = macos ]; then
+        if [ -z "${VCPKG_ROOT:-}" ]; then
+            prepare_macos_vcpkg
+            # 以前の CMake キャッシュに残った別の toolchain を使わない。
+            build_dir=$KIRX_HOME/build-macos-$baseline
+        fi
+        ensure_vcpkg
+    fi
     # 前のビルドが別のソース（clone したディレクトリなど）のものなら作り直す
     if [ -f "$build_dir/CMakeCache.txt" ] &&
         ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$source_dir" "$build_dir/CMakeCache.txt"; then
         rm -rf "$build_dir"
     fi
     say "building kirx $target ($cxx; this takes a few minutes)"
-    CXX=$cxx CC=$(c_compiler_for "$cxx") "$cmake" -S "$source_dir" -B "$build_dir" -G Ninja \
+    manifest_log=$build_dir/vcpkg-manifest-install.log
+    rm -f "$manifest_log"
+    if ! CXX=$cxx CC=$(c_compiler_for "$cxx") "$cmake" -S "$source_dir" -B "$build_dir" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE="$(vcpkg_root)/scripts/buildsystems/vcpkg.cmake" \
         -DCMAKE_CXX_COMPILER="$cxx" \
-        -DKIRX_BUILD_TESTS=OFF >/dev/null
+        -DKIRX_BUILD_TESTS=OFF; then
+        if [ -s "$manifest_log" ]; then
+            warn "Last 60 lines of $manifest_log:"
+            tail -n 60 "$manifest_log" >&2
+        fi
+        die "CMake configuration failed"
+    fi
     "$cmake" --build "$build_dir"
     say "installing kirx ($prefix)"
     "$cmake" --install "$build_dir" --prefix "$prefix" >/dev/null
