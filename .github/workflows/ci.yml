@@ -96,6 +96,10 @@ jobs:
         if: matrix.preset == 'tsan'
         run: sudo sysctl vm.mmap_rnd_bits=28
 
+      - name: Test clean install and kirx update
+        if: matrix.compiler.name == 'clang-19' && matrix.preset == 'debug'
+        run: sh tests/cli/install_upgrade.sh
+
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -DKIRX_WARNINGS_AS_ERRORS=ON
 
@@ -167,18 +171,8 @@ jobs:
           restore-keys: |
             vcpkg-${{ runner.os }}-apple-clang-
 
-      - name: Install kirx from source on macOS
-        env:
-          KIRX_HOME: ${{ runner.temp }}/kirx-home
-        run: |
-          unset VCPKG_ROOT
-          prefix="$RUNNER_TEMP/kirx-prefix"
-          sh install.sh --source "$PWD" --prefix "$prefix" --minimal --no-modify-path --yes --force
-          baseline=$(jq -r '."builtin-baseline"' vcpkg.json)
-          test "$(git -C "$KIRX_HOME/tools/vcpkg-$baseline" rev-parse HEAD)" = "$baseline"
-          echo 'void main() { println("installed"); }' > "$RUNNER_TEMP/hello.kirx"
-          cd "$RUNNER_TEMP"
-          test "$("$prefix/bin/kirx" run hello.kirx)" = installed
+      - name: Test clean install and kirx update
+        run: sh tests/cli/install_upgrade.sh
 
       - name: Configure
         run: cmake --preset debug -DKIRX_WARNINGS_AS_ERRORS=ON
@@ -229,7 +223,7 @@ jobs:
           # 後のステップで、Windows の PATH の git ではなく MSYS2 のものを使う
           path-type: minimal
           install: >-
-            git
+            git zip unzip diffutils
             mingw-w64-ucrt-x86_64-clang
             mingw-w64-ucrt-x86_64-lld
             mingw-w64-ucrt-x86_64-gcc
@@ -276,6 +270,9 @@ jobs:
           key: vcpkg-${{ runner.os }}-mingw-clang-${{ hashFiles('vcpkg.json', 'triplets/*.cmake') }}
           restore-keys: |
             vcpkg-${{ runner.os }}-mingw-clang-
+
+      - name: Test clean install and kirx update
+        run: sh tests/cli/install_upgrade.sh
 
       - name: Configure
         run: cmake --preset debug -DKIRX_WARNINGS_AS_ERRORS=ON
