@@ -1,0 +1,84 @@
+/// 固定容量のオブジェクトプール。ハンドルは返却した時点で無効になる。
+import std.thread;
+
+struct Identity {
+    static Atomic<i64> next = Atomic<i64>(1);
+};
+
+public struct Handle {
+    i64 owner;
+    int index;
+    i64 generation;
+};
+
+struct Slot<T> {
+    T? value;
+    int next;
+    i64 generation;
+};
+
+public class Pool<T> {
+    i64 owner = Identity.next.fetch_add(1);
+    List<Slot<T>> slots = [];
+    int head = -1;
+    int count = 0;
+
+    public Pool(int capacity, int allocator = 0, int alignment = 1) {
+        if (capacity > 0 && slots.set_allocator(allocator, alignment)) {
+            slots.reserve(capacity);
+            for (int i = 0; i < capacity; i++) {
+                slots.push(Slot<T>{null, head, 0});
+                head = i;
+            }
+        }
+    }
+
+    public int capacity() const => slots.len;
+    public int size() const => count;
+
+    public bool contains(Handle h) const {
+        return h.owner == owner && h.index >= 0 && h.index < slots.len &&
+            slots[h.index].generation == h.generation && slots[h.index].value != null;
+    }
+
+    public Handle? acquire(T value) {
+        if (head < 0) {
+            return null;
+        }
+        int index = head;
+        head = slots[index].next;
+        slots[index].value = value;
+        count += 1;
+        return Handle{owner, index, slots[index].generation};
+    }
+
+    public T? get(Handle h) const {
+        if (!contains(h)) {
+            return null;
+        }
+        return slots[h.index].value;
+    }
+
+    public bool set(Handle h, T value) {
+        if (!contains(h)) {
+            return false;
+        }
+        slots[h.index].value = value;
+        return true;
+    }
+
+    public bool release(Handle h) {
+        if (!contains(h)) {
+            return false;
+        }
+        slots[h.index].value = null;
+        count -= 1;
+        // 世代が一周すると古いハンドルが復活するので、このスロットを引退させる。
+        if (h.generation < 9223372036854775807i64) {
+            slots[h.index].generation += 1;
+            slots[h.index].next = head;
+            head = h.index;
+        }
+        return true;
+    }
+};

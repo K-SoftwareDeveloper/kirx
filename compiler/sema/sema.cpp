@@ -5405,6 +5405,13 @@ private:
             .mutates = true,
         },
         BuiltinMemberInfo{
+            .member = BuiltinMember::ListReserve,
+            .object = TypeKind::List,
+            .name = "reserve",
+            .is_method = true,
+            .mutates = true,
+        },
+        BuiltinMemberInfo{
             .member = BuiltinMember::ListSetAllocator,
             .object = TypeKind::List,
             .name = "set_allocator",
@@ -5855,6 +5862,7 @@ private:
             case BuiltinMember::ListLen:
             case BuiltinMember::ListPush:
             case BuiltinMember::ListPop:
+            case BuiltinMember::ListReserve:
             case BuiltinMember::ListSetAllocator:
             case BuiltinMember::ListClear:
                 return true;
@@ -5895,6 +5903,8 @@ private:
             case BuiltinMember::StringSplit:
             case BuiltinMember::StringContains:
                 return {TypeKind::String};
+            case BuiltinMember::ListReserve:
+                return {TypeKind::I32};
             case BuiltinMember::ListSetAllocator:
                 return {TypeKind::I32, TypeKind::I32};
             case BuiltinMember::ListPush:
@@ -5991,6 +6001,7 @@ private:
                 return result_.list_type(TypeKind::String);
             case BuiltinMember::StringChars:
                 return result_.list_type(TypeKind::Char);
+            case BuiltinMember::ListReserve:
             case BuiltinMember::ListSetAllocator:
             case BuiltinMember::StringContains:
             case BuiltinMember::ListContains:

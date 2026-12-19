@@ -2856,6 +2856,7 @@ private:
                     return 3;
                 case kir::Builtin::StringSplit:
                 case kir::Builtin::StringContains:
+                case kir::Builtin::ListReserve:
                 case kir::Builtin::ListPush:
                 case kir::Builtin::ListContains:
                 case kir::Builtin::OptionalCoalesce:
@@ -2944,6 +2945,8 @@ private:
                 return member_call("push");
             case kir::Builtin::ListPop:
                 return member_call("pop");
+            case kir::Builtin::ListReserve:
+                return member_call("reserve");
             case kir::Builtin::ListSetAllocator:
                 return member_call("set_allocator");
             case kir::Builtin::ListClear:

@@ -160,6 +160,17 @@ public:
         return true;
     }
 
+    bool reserve(std::int32_t count) {
+        if (count < 0) {
+            return false;
+        }
+        const auto n = static_cast<std::size_t>(count);
+        if (n > size() && (!data_ || data_.use_count() > 1 || n > data_->capacity())) {
+            mutable_data().reserve(n);
+        }
+        return true;
+    }
+
     void clear() noexcept {
         if (data_) {
             auto allocator = data_->get_allocator();

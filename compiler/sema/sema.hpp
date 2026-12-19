@@ -602,6 +602,7 @@ enum class BuiltinMember : std::uint8_t {
     // `xs.pop()`: 最後の要素を取り除いて返す（書き換える）。空なら panic。
     ListPop,
     // `xs.clear()`: 空にする（書き換える）。
+    ListReserve,
     ListSetAllocator,
     ListClear,
     // `xs.contains(v)`: v と等しい要素があれば true。
