@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/K-SoftwareDeveloper/kirx/main/insta
 kirx --version
 ```
 
-新しい版が出たら、`kirx update` で更新します。新しい版をビルドして入れ直し、新しい版に要る道具（コンパイラや CMake）が足りなければ入れ、vcpkg も用意します。macOS で自分で指定した `VCPKG_ROOT` は自動更新しません。`kirx update --check` なら、更新があるかを調べるだけです。
+新しい版が出たら、`kirx update` で更新します。新しい版をビルドして入れ直し、新しい版に要る道具（コンパイラや CMake）が足りなければ入れ、vcpkg も用意します。自分で指定した `VCPKG_ROOT` は自動更新しません。`kirx update --check` なら、更新があるかを調べるだけです。
 
 <details>
 <summary>自分でビルドして入れるとき</summary>

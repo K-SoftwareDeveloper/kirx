@@ -506,7 +506,7 @@ ensure_vcpkg() {
         say "fetching vcpkg ($root)"
         mkdir -p "$(dirname "$root")"
         git clone --quiet "$VCPKG_URL" "$root"
-    elif [ "$mode" = update ] && [ "$os" != macos ] && [ -d "$root/.git" ]; then
+    elif [ "$mode" = update ] && [ -z "${VCPKG_ROOT:-}" ] && [ -d "$root/.git" ]; then
         say "updating vcpkg ($root)"
         before=$(git -C "$root" rev-parse HEAD)
         if git -C "$root" pull --ff-only --quiet; then
@@ -546,7 +546,7 @@ latest_release() {
 }
 
 installed_version() {
-    "$prefix/bin/kirx" --version 2>/dev/null | sed -n 's/^kirx //p'
+    "$prefix/bin/kirx" --version 2>/dev/null | tr -d '\r' | sed -n 's/^kirx //p'
 }
 
 # このスクリプトがソースツリーの中にあれば、そのディレクトリ
@@ -693,9 +693,24 @@ if [ "$build_kirx" -eq 1 ]; then
     fi
     "$cmake" --build "$build_dir"
     say "installing kirx ($prefix)"
-    "$cmake" --install "$build_dir" --prefix "$prefix" >/dev/null
-    actual=$(installed_version)
-    [ -n "$actual" ] || die "installation did not produce a working kirx in $prefix/bin"
+    # Windows は update を実行中の kirx.exe を上書きできない。同じディレクトリで
+    # 改名してから入れ、失敗時は元の実行ファイルを戻す。
+    backup=""
+    if [ "$os" = windows ] && [ -f "$prefix/bin/kirx.exe" ]; then
+        backup=$prefix/bin/kirx.exe.old
+        mv -f "$prefix/bin/kirx.exe" "$backup"
+    fi
+    if "$cmake" --install "$build_dir" --prefix "$prefix" >/dev/null &&
+        actual=$(installed_version) && [ -n "$actual" ]; then
+        if [ -n "$backup" ]; then
+            rm -f "$backup" || warn "remove $backup after kirx exits"
+        fi
+    else
+        if [ -n "$backup" ]; then
+            mv -f "$backup" "$prefix/bin/kirx.exe"
+        fi
+        die "installation did not produce a working kirx in $prefix/bin"
+    fi
 fi
 
 # ---- 環境変数 ----
