@@ -21,12 +21,12 @@ void main() {
     println(install_counter()); // expect: true
     println(values.set_allocator(42, 64)); // expect: true
     values.push(1);
-    auto bytes = memory.upload_buffer(1024, 256, 42).unwrap();
+    auto bytes = memory.aligned_buffer(1024, 256, 42).unwrap();
     println(live_buffers()); // expect: 2
     println(bytes.len); // expect: 1024
     println(bytes[0] == 0); // expect: true
     values.clear();
     bytes.clear();
     println(live_buffers()); // expect: 0
-    println(memory.upload_buffer(-1, 256, 0) == null); // expect: true
+    println(memory.aligned_buffer(-1, 256, 0) == null); // expect: true
 }

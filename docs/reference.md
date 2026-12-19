@@ -304,7 +304,7 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `std.io`: `read_file` `write_file` `append_file` `read_bytes` `write_bytes`（`Result<…, string>`）、`file_exists` `read_line` `eprintln`。
 - `std.fs`: `join` `parent` `filename` `kind` `create_directories` `list_dir`（[パスとディレクトリの仕様](spec.md#127-stdfs)）。
 - `std.json`: `json.Value` の解析、文字列化、生成、型別の取り出し、オブジェクトの更新（[JSON の仕様](spec.md#128-stdjson)）。
-- `std.memory.upload_buffer(bytes, alignment, id)` は GPU 転送前の CPU 側バイト列を作る（[アロケータの仕様](spec.md#1210-stdmemory)）。
+- `std.memory.aligned_buffer(bytes, alignment, id)` は 指定した境界に整列した、ゼロ初期化済みのバイト列を作る（[アロケータの仕様](spec.md#1210-stdmemory)）。
 - `std.process.run(executable, args, cwd)`: 子プロセスを同期実行し、終了コードと標準出力・標準エラーのバイト列を返す（[子プロセスの仕様](spec.md#129-stdprocess)）。
 - バイト列: `s.bytes()` / `s.c_bytes()`（`List<u8>`。`c_bytes` は最後に 0）、`List<u8>` の `utf8()`（`string?`）。
 - `std.time`: `monotonic`（秒、`f64`）`millis`（`i64`）`sleep(秒)`。
