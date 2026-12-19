@@ -506,7 +506,7 @@ ensure_vcpkg() {
         say "fetching vcpkg ($root)"
         mkdir -p "$(dirname "$root")"
         git clone --quiet "$VCPKG_URL" "$root"
-    elif [ "$mode" = update ] && [ "$os" != macos ] && [ -d "$root/.git" ]; then
+    elif [ "$mode" = update ] && [ -z "${VCPKG_ROOT:-}" ] && [ -d "$root/.git" ]; then
         say "updating vcpkg ($root)"
         before=$(git -C "$root" rev-parse HEAD)
         if git -C "$root" pull --ff-only --quiet; then
