@@ -1,0 +1,81 @@
+import memory.pool;
+import std.memory;
+import cpp "counter.hpp";
+
+extern cpp "pool_test" {
+    bool install();
+    int allocations();
+    int releases();
+}
+
+struct Bullet {
+    int x;
+    int speed;
+};
+
+class Enemy {
+    public ~Enemy() {
+        println("drop");
+    }
+};
+
+void measure() {
+    auto bullets = pool.Pool<Bullet>(64, 42, 64);
+    println(bullets.capacity()); // expect: 64
+    int start = allocations();
+    println(start); // expect: 1
+    for (int i = 0; i < 10000; i++) {
+        auto h = bullets.acquire(Bullet{i, 2}).unwrap();
+        auto b = bullets.get(h).unwrap();
+        b.x += b.speed;
+        if (!bullets.set(h, b) || bullets.get(h).unwrap().x != i + 2 || !bullets.release(h)) {
+            println("bad reuse");
+            return;
+        }
+    }
+    println(allocations() - start); // expect: 0
+    println(bullets.size()); // expect: 0
+}
+
+void main() {
+    if (!install()) {
+        println("failed to register allocator");
+        return;
+    }
+    measure();
+    println(releases()); // expect: 1
+    auto a = pool.Pool<Bullet>(2);
+    auto b = pool.Pool<Bullet>(2);
+    auto first = a.acquire(Bullet{1, 2}).unwrap();
+    auto second = a.acquire(Bullet{3, 4}).unwrap();
+    auto other = b.acquire(Bullet{5, 6}).unwrap();
+    println(a.size()); // expect: 2
+    println(a.acquire(Bullet{7, 8}) == null); // expect: true
+    println(a.contains(other)); // expect: false
+    println(a.release(first)); // expect: true
+    println(a.release(first)); // expect: false
+    auto next = a.acquire(Bullet{9, 0}).unwrap();
+    println(first.index == next.index); // expect: true
+    println(a.get(first) == null); // expect: true
+    println(a.set(first, Bullet{0, 0})); // expect: false
+    println(a.release(first)); // expect: false
+    println(a.get(next).unwrap().x); // expect: 9
+    println(a.get(second).unwrap().x); // expect: 3
+    println(a.contains(pool.Handle{first.owner, -1, 0})); // expect: false
+    println(a.contains(pool.Handle{first.owner, 2, 0})); // expect: false
+    auto empty = pool.Pool<int>(0);
+    println(empty.acquire(1) == null); // expect: true
+    println(pool.Pool<int>(-1).capacity()); // expect: 0
+    println(pool.Pool<int>(1, 0, 3).capacity()); // expect: 0
+    println(pool.Pool<int>(1, 43).capacity()); // expect: 0
+    auto enemies = pool.Pool<Enemy>(1);
+    auto e = enemies.acquire(Enemy()).unwrap();
+    enemies.release(e); // expect: drop
+    bool ok = memory.with_arena(4096, (arena) {
+        auto local = pool.Pool<int>(4, arena);
+        auto key = local.acquire(10).unwrap();
+        println(local.get(key).unwrap()); // expect: 10
+        println(memory.reset_arena(arena)); // expect: false
+    });
+    println(ok); // expect: true
+}

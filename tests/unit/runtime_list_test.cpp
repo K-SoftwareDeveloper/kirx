@@ -277,3 +277,19 @@ TEST_CASE("Arena validates capacity and nests without affecting the outer frame"
     });
     CHECK(ok);
 }
+
+TEST_CASE("List.reserve preallocates pool slots without mutating COW aliases", "[runtime][list]") {
+    List<int> values{1, 2};
+    auto alias = values;
+    CHECK_FALSE(values.reserve(-1));
+    CHECK(values.shares_buffer_with(alias));
+    REQUIRE(values.reserve(64));
+    CHECK_FALSE(values.shares_buffer_with(alias));
+    const auto* before = values.as_ptr();
+    for (int i = 2; i < 64; ++i) {
+        values.push(i);
+    }
+    CHECK(values.as_ptr() == before);
+    CHECK(values.size() == 64);
+    CHECK(items(alias) == std::vector{1, 2});
+}

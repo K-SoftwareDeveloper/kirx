@@ -297,7 +297,7 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `println(x)` / `print(x)`: 整数・小数・`bool`・`char`・`string` を書く（`print` は改行なし）。
 - 文字列: `len` `split` `contains` `chars` `trim` `starts_with` `ends_with` `find` `replace` `to_upper` `to_lower` `repeat` `slice` `lines` `is_empty` `parse_int` `parse_float`、`List<string>` の `join`。
 - 文字: `is_digit` `is_alpha` `is_whitespace` `to_upper` `to_lower` `to_string`。
-- `List<T>`: `len` `push` `pop` `clear` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
+- `List<T>`: `len` `push` `pop` `clear` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。`reserve(n)` は長さを変えずに n 要素分の容量を予約する。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
 - `Map<K, V>`: `m[k]`（なければ panic）、`m[k] = v`、`get`（`V?`）`contains` `remove` `clear` `keys` `values` `len`。リテラルは `["a": 1]`、空は `[]`。
 - `Set<T>`: `insert` `contains` `remove` `clear` `items` `len`。リテラルは `[1, 2]`。
 - `std.math`: `sqrt` `pow` `exp` `log` `log10` `sin` `cos` `tan` `atan2` `floor` `ceil` `round` `abs` `min` `max` `pi`。
@@ -419,6 +419,7 @@ void main() {
 
 | モジュール | 主なもの |
 |---|---|
+| `memory.pool` | [固定容量のオブジェクトプール](../lib/memory/README.md)。`pool.Pool<T>(capacity)`、`acquire`、`contains`、`get`、`set`、`release`、`size`、`capacity` |
 | `gfx.glfw` | `Glfw.init(InitOptions{platform})`（`Platform.Any` / `X11` / `Wayland`）、`open_window(w, h, title, WindowOptions)`、`poll_events` / `wait_events`、`time`、`platform`。`Window` の `should_close` `swap_buffers` `clear(r, g, b)` `make_context_current` `is_key_down(Key)` `is_mouse_down(MouseButton)` `cursor_pos` `size` `framebuffer_size` `set_title` |
 | `gfx.vulkan` | `Gpu.create_for_window` / `create_headless`、`create_shader(SPIR-V)`、`create_swapchain`、`create_render_target(w, h)`。`create_pipeline(vs, fs)`、`render(Color, fn(Frame))`、`Frame.draw(pipeline, 頂点の数)`、`RenderTarget.read_pixels()` |
 | `gfx.raw.glfw` / `gfx.raw.vk` | 生の層（unsafe で使う） |
