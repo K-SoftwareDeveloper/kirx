@@ -57,7 +57,9 @@ struct ListItems : ListVector<T> {
     ListItems& operator=(const ListItems&) = default;
     ListItems& operator=(ListItems&&) noexcept = default;
 
-    ~ListItems() {
+    ~ListItems() { drop_elements(); }
+
+    void drop_elements() {
         if constexpr (!std::is_trivially_destructible_v<T> && std::is_move_constructible_v<T>) {
             // 前から順に一時変数へ移して破棄する。移した後の値（残った殻）のデストラクタは
             // 何もしない（kirx の値は、所有権を移した後では後始末をしない）
@@ -160,15 +162,53 @@ public:
         return true;
     }
 
+    [[nodiscard]] std::int32_t
+    capacity(std::source_location loc = std::source_location::current()) const {
+        const auto n = data_ ? data_->capacity() : 0;
+        if (n > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
+            panic(KIRX_MSG("容量が int に収まらない", "capacity does not fit in int"), loc);
+        }
+        return static_cast<std::int32_t>(n);
+    }
+
     bool reserve(std::int32_t count) {
         if (count < 0) {
             return false;
         }
         const auto n = static_cast<std::size_t>(count);
         if (n > size() && (!data_ || data_.use_count() > 1 || n > data_->capacity())) {
-            mutable_data().reserve(n);
+            // COW で分離しても、すでに予約した容量は縮めない。
+            const auto target = data_ ? std::max(n, data_->capacity()) : n;
+            if constexpr (std::is_copy_constructible_v<T>) {
+                if (data_.use_count() > 1) {
+                    // 旧サイズで複製してから拡張すると、領域を二度確保してしまう。
+                    auto fresh = std::make_shared<detail::ListItems<T>>(data_->get_allocator());
+                    fresh->reserve(target);
+                    for (const auto& item : std::as_const(*data_)) {
+                        fresh->push_back(item);
+                    }
+                    data_ = std::move(fresh);
+                    return true;
+                }
+            }
+            mutable_data().reserve(target);
         }
         return true;
+    }
+
+    void clear_keep_capacity() {
+        if (!data_) {
+            return;
+        }
+        if (data_.use_count() > 1) {
+            // 共有元には触れず、捨てる要素をコピーせずに同じ容量を確保する。
+            auto fresh = std::make_shared<detail::ListItems<T>>(data_->get_allocator());
+            fresh->reserve(data_->capacity());
+            data_ = std::move(fresh);
+            return;
+        }
+        data_->drop_elements();
+        data_->clear();
     }
 
     void clear() noexcept {

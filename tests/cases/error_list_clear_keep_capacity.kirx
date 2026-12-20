@@ -1,0 +1,4 @@
+void main() {
+    const List<int> xs = [1];
+    xs.clear_keep_capacity(); // expect-error: E0309
+}

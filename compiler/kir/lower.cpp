@@ -1129,6 +1129,8 @@ private:
                 return Builtin::StringContains;
             case sema::BuiltinMember::ListLen:
                 return Builtin::ListLen;
+            case sema::BuiltinMember::ListCapacity:
+                return Builtin::ListCapacity;
             case sema::BuiltinMember::ListPush:
                 return Builtin::ListPush;
             case sema::BuiltinMember::ListPop:
@@ -1143,6 +1145,8 @@ private:
                 return Builtin::ListSetAllocator;
             case sema::BuiltinMember::ListClear:
                 return Builtin::ListClear;
+            case sema::BuiltinMember::ListClearKeepCapacity:
+                return Builtin::ListClearKeepCapacity;
             case sema::BuiltinMember::ListContains:
                 return Builtin::ListContains;
             case sema::BuiltinMember::ListMap:

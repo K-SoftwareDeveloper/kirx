@@ -148,6 +148,8 @@ std::string_view builtin_name(Builtin builtin) {
             return "string.contains";
         case Builtin::ListLen:
             return "list.len";
+        case Builtin::ListCapacity:
+            return "list.capacity";
         case Builtin::ListPush:
             return "list.push";
         case Builtin::ListPop:
@@ -162,6 +164,8 @@ std::string_view builtin_name(Builtin builtin) {
             return "list.set_allocator";
         case Builtin::ListClear:
             return "list.clear";
+        case Builtin::ListClearKeepCapacity:
+            return "list.clear_keep_capacity";
         case Builtin::ListContains:
             return "list.contains";
         case Builtin::ListMap:
@@ -310,10 +314,10 @@ bool builtin_mutates(Builtin builtin) {
     return builtin == Builtin::ListPush || builtin == Builtin::ListPop ||
            builtin == Builtin::WithSpan || builtin == Builtin::ListReserve ||
            builtin == Builtin::ListSetAllocator || builtin == Builtin::ListClear ||
-           builtin == Builtin::MapRemove || builtin == Builtin::MapClear ||
-           builtin == Builtin::MapSet || builtin == Builtin::SetInsert ||
-           builtin == Builtin::SetRemove || builtin == Builtin::SetClear ||
-           builtin == Builtin::ListAsMutPtr;
+           builtin == Builtin::ListClearKeepCapacity || builtin == Builtin::MapRemove ||
+           builtin == Builtin::MapClear || builtin == Builtin::MapSet ||
+           builtin == Builtin::SetInsert || builtin == Builtin::SetRemove ||
+           builtin == Builtin::SetClear || builtin == Builtin::ListAsMutPtr;
 }
 
 CallExpr::CallExpr(source::Span span, const Function& callee, std::span<Expr*> args,

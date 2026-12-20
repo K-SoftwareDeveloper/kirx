@@ -299,7 +299,7 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - 文字列: `len` `split` `contains` `chars` `trim` `starts_with` `ends_with` `find` `replace` `to_upper` `to_lower` `repeat` `slice` `lines` `is_empty` `parse_int` `parse_float`、`List<string>` の `join`。
 - 文字: `is_digit` `is_alpha` `is_whitespace` `to_upper` `to_lower` `to_string`。
 - 固定長配列とリストの [部分参照](spec.md#slice-と-span) は `xs.with_slice(開始位置, 要素数, (s) { ... })` または `xs.with_span(開始位置, 要素数, (s) { ... })`。範囲が不正なら `false`。コールバックの中で `s.len` と `s[i]` を使える。
-- `List<T>`: `len` `push` `pop` `clear` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。`reserve(n)` は長さを変えずに n 要素分の容量を予約する。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
+- `List<T>`: `len` `capacity` `push` `pop` `clear` `clear_keep_capacity` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。`reserve(n)` は長さを変えずに少なくとも n 要素分を予約し、`capacity` で現在の容量を確認できる。`clear()` は容量も 0 にする。容量を保持して空にするには `clear_keep_capacity()` を使う。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
 - `Map<K, V>`: `m[k]`（なければ panic）、`m[k] = v`、`get`（`V?`）`contains` `remove` `clear` `keys` `values` `len`。リテラルは `["a": 1]`、空は `[]`。
 - `Set<T>`: `insert` `contains` `remove` `clear` `items` `len`。リテラルは `[1, 2]`。
 - `std.math`: `sqrt` `pow` `exp` `log` `log10` `sin` `cos` `tan` `atan2` `floor` `ceil` `round` `abs` `min` `max` `pi`。

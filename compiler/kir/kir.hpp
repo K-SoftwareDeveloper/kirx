@@ -523,6 +523,7 @@ enum class Builtin : std::uint8_t {
     StringContains,
     // `xs.len`: 引数はリスト 1 つ。要素の数を i32 で返す。
     ListLen,
+    ListCapacity,
     // `xs.push(v)`: リストを書き換える（最初の引数は代入先として使える式）。
     ListPush,
     // `xs.pop()`: リストを書き換え、最後の要素を返す。
@@ -533,6 +534,7 @@ enum class Builtin : std::uint8_t {
     ListReserve,
     ListSetAllocator,
     ListClear,
+    ListClearKeepCapacity,
     // `xs.contains(v)`: bool を返す。
     ListContains,
     // `xs.map(f)`: 引数はリストと関数。各要素に f を適用した新しいリストを返す。

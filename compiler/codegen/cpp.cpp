@@ -2812,8 +2812,10 @@ private:
                 case kir::Builtin::StringLen:
                 case kir::Builtin::StringChars:
                 case kir::Builtin::ListLen:
+                case kir::Builtin::ListCapacity:
                 case kir::Builtin::ListPop:
                 case kir::Builtin::ListClear:
+                case kir::Builtin::ListClearKeepCapacity:
                 case kir::Builtin::OptionalWrap:
                 case kir::Builtin::OptionalHasValue:
                 case kir::Builtin::OptionalValue:
@@ -2960,6 +2962,10 @@ private:
                                    e.builtin() == kir::Builtin::WithSpan ? "with_span"
                                                                          : "with_slice",
                                    object(*args.front()), expr(*args[3]));
+            case kir::Builtin::ListClearKeepCapacity:
+                return member_call("clear_keep_capacity");
+            case kir::Builtin::ListCapacity:
+                return member_call("capacity");
             case kir::Builtin::ListReserve:
                 return member_call("reserve");
             case kir::Builtin::ListSetAllocator:
