@@ -18,6 +18,7 @@ set(KIRX_RT_HEADERS
     kirx/json.hpp
     kirx/json_value.hpp
     kirx/lang.hpp
+    kirx/cow.hpp
     kirx/list.hpp
     kirx/map.hpp
     kirx/panic.hpp

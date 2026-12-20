@@ -1678,6 +1678,11 @@ struct ModuleInfo {
     std::vector<std::string> cpp_includes;
 };
 
+struct OwnershipUse {
+    const LocalRefExpr* ref;
+    bool borrowed;
+};
+
 // 1 つのソースファイルを変換した結果。すべてのノードを持つ。
 class Module {
 public:
@@ -1689,6 +1694,9 @@ public:
     Module(const Module&) = delete;
     Module& operator=(const Module&) = delete;
     ~Module() = default;
+
+    // 最終使用解析で見つけた、ローカル変数の値渡しと借用。
+    std::vector<OwnershipUse> ownership_uses;
 
     // トップレベルの関数（ソースに書かれた順）。
     [[nodiscard]] std::span<Function* const> functions() const { return functions_; }

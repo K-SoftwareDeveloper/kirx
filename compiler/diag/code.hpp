@@ -133,6 +133,7 @@ enum class Code : std::uint16_t { // NOLINT(performance-enum-size)
     UnreachablePattern, // W0001
     UnusedResult,       // W0002
     UnusedValue,        // W0003
+    LargeCopy,          // W0004
 };
 
 struct CodeInfo {

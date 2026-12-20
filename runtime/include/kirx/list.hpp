@@ -8,6 +8,7 @@
 
 #include "kirx/allocator.hpp"
 #include "kirx/arena.hpp"
+#include "kirx/cow.hpp"
 #include "kirx/generic.hpp"
 #include "kirx/int.hpp"
 #include "kirx/lang.hpp"
@@ -187,6 +188,7 @@ public:
                     for (const auto& item : std::as_const(*data_)) {
                         fresh->push_back(item);
                     }
+                    record_copy();
                     data_ = std::move(fresh);
                     return true;
                 }
@@ -263,6 +265,11 @@ private:
         return static_cast<std::size_t>(index);
     }
 
+    void record_copy() const noexcept {
+        const auto n = static_cast<std::uint64_t>(size());
+        detail::list_cow.record(std::is_same_v<T, bool> ? (n + 7) / 8 : n * sizeof(T));
+    }
+
     // 書き換えるためのバッファ。ほかと共有していれば複製する。
     detail::ListItems<T>& mutable_data() {
         if (!data_) {
@@ -271,6 +278,7 @@ private:
             // コピーできない要素のリストは、意味解析でコピーしないことを確かめてあるので共有しない
             if constexpr (std::is_copy_constructible_v<T>) {
                 data_ = std::make_shared<detail::ListItems<T>>(*data_);
+                record_copy();
             }
         }
         return *data_;

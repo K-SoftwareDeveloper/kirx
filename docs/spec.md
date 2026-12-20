@@ -993,7 +993,7 @@ void main() {
 | `std.io` | `print`, `println`, ファイル入出力 |
 | `std.fs` | パスの操作、ファイル種別、ディレクトリ作成・列挙 |
 | `std.json` | JSON の解析、生成、文字列化 |
-| `std.memory` | アラインメント指定付きのバイト列とフレーム用 Arena |
+| `std.memory` | アラインメント指定付きのバイト列、COW の計測、フレーム用 Arena |
 | `std.process` | 子プロセスの同期実行と出力の取得 |
 | `std.math` | 数学関数 |
 | `std.test` | テストフレームワーク |
@@ -1154,6 +1154,50 @@ void main() {
 - `list.set_allocator(id, alignment) -> bool` は空のリストの要素領域に適用する。ID 0 は標準ヒープ、正の ID は登録済みのアロケータ、負の ID はスコープ内の Arena。アラインメントはバイト単位の正の 2 の累乗で、要素の自然アラインメント以上に切り上げる。不正値、未登録 ID、要素が残っている場合は変更せず `false` を返す。
 - COW による複製、伸長、`clear()` 後の再利用でも選択した確保元を保つ。リストの管理情報と `map` 等で新規生成するリストには既定のアロケータを使う。要素領域の確保に失敗すると panic する。
 - `memory.aligned_buffer(bytes, alignment, id) -> List<u8>?` は指定した境界に先頭を揃え、ゼロ初期化したバイト列を返す。負の長さや不正な指定は `null`。0 バイトは空のリスト。GPU メモリの確保・転送・同期は描画 API の責務。転送元のアドレスを使用中はリストを変更・破棄しない。
+
+#### 所有権と COW の計測
+
+`KIRX_TRACE_OWNERSHIP=1 kirx run sample.kirx` で、コンパイル時の最終使用解析の結果を標準エラーに出力できる。対象は名前のあるローカル変数や引数を直接渡す箇所。出力にはソース位置、操作、変数名、型が含まれる。
+
+- `borrow` は `const ref` で読み取る。呼び出し元を書き換える関数には `ref` を使う。
+- `move` は所有権を移す。後で使わない変数でも、キャプチャやデストラクタなどの制約で移せない場合がある。
+- `share` は List・Map・Set のバッファを共有する。実際に複製するかどうかは書き込み時に決まる。
+- `copy` は構造体や固定長配列の値をコピーする。構造体の中にあるコレクションはバッファを共有する。
+
+```cpp
+import std.memory;
+
+int first(const ref List<int> xs) => xs[0];
+
+void main() {
+    memory.reset_cow_stats();
+    List<int> original = [1, 2, 3];
+    println(first(original)); // borrow
+    auto edited = original;   // share
+    edited[0] = 9;            // 元の 3 要素を複製
+    println(original[0]);     // 1
+    auto finalList = edited;  // move
+    finalList[1] = 8;
+    auto stats = memory.list_cow_stats();
+    println("{stats.0} {stats.1}"); // 1 12
+}
+```
+
+`memory.list_cow_stats()`、`memory.map_cow_stats()`、`memory.set_cow_stats()` は現在のスレッドの累計を `(u64, u64)`（複製回数、複製した要素の合計バイト数）で返す。`memory.reset_cow_stats()` は同じスレッドの3種類の累計を 0 に戻す。
+
+共有中の書き込みや `reserve` で要素を複製したときに数える。単なる共有、所有権の移動、単独所有時の再確保、要素を複製しないクリア、構造体自体の値コピーは含めない。バイト数は複製前の要素数と要素のサイズの積。Map はキーと値のペア、`List<bool>` は 8 要素で 1 バイト（端数切り上げ）として計算する。未使用の容量、木の管理領域、ポインタが指す先のデータは含めない。
+
+#### 大きな暗黙コピーの警告
+
+既定の C++23 バックエンドでは、上記の `copy` のうち、数値・文字・真偽値と、それらを含む固定長配列や構造体の合計が 1,024 バイト以上と分かる場合に W0004 を出す。パディング、型が未確定のフィールド、ヒープ上のデータは見積もりに含めない。これはソース上の値渡しに対する警告で、最適化後の実際のメモリ転送量を表すものではない。
+
+読み取りだけなら関数の引数を `const ref` にする。意図的なコピーでは、コピー元の変数を使う行の直前に次のコメントを単独で置くと、その行だけ警告を抑制できる。
+
+```cpp
+int[256] data = [];
+// kirx:allow(W0004)
+auto snapshot = data;
+```
 
 #### フレーム用 Arena
 

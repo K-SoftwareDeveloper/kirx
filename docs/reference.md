@@ -306,6 +306,7 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `std.io`: `read_file` `write_file` `append_file` `read_bytes` `write_bytes`（`Result<…, string>`）、`file_exists` `read_line` `eprintln`。
 - `std.fs`: `join` `parent` `filename` `kind` `create_directories` `list_dir`（[パスとディレクトリの仕様](spec.md#127-stdfs)）。
 - `std.json`: `json.Value` の解析、文字列化、生成、型別の取り出し、オブジェクトの更新（[JSON の仕様](spec.md#128-stdjson)）。
+- [所有権と COW の計測](spec.md#所有権と-cow-の計測) は `KIRX_TRACE_OWNERSHIP=1` で所有権の移動などを表示する。`std.memory` の `list_cow_stats()`、`map_cow_stats()`、`set_cow_stats()` はスレッドごとの複製回数とバイト数を返す。`reset_cow_stats()` でリセットする。
 - `std.memory.aligned_buffer(bytes, alignment, id)` は 指定した境界に整列した、ゼロ初期化済みのバイト列を作る（[アロケータの仕様](spec.md#1210-stdmemory)）。
 - `memory.with_arena(bytes, body)` は一時領域を作り、`body` に確保元の ID を渡す。`memory.arena_used(id)` で使用量を取得し、使用中の領域がなければ `memory.reset_arena(id)` で再利用できる（[フレーム用 Arena](spec.md#フレーム用-arena)）。
 - `std.process.run(executable, args, cwd)`: 子プロセスを同期実行し、終了コードと標準出力・標準エラーのバイト列を返す（[子プロセスの仕様](spec.md#129-stdprocess)）。

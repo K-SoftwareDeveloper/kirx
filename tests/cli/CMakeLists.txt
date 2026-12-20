@@ -305,3 +305,9 @@ add_test(NAME cli/views
         -P ${CMAKE_CURRENT_SOURCE_DIR}/views.cmake
 )
 set_tests_properties(cli/views PROPERTIES LABELS cli TIMEOUT 120)
+
+add_test(NAME cli/ownership
+    COMMAND ${CMAKE_COMMAND} -DKIRX=$<TARGET_FILE:kirx>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/ownership.cmake
+)
+set_tests_properties(cli/ownership PROPERTIES LABELS cli TIMEOUT 90)
