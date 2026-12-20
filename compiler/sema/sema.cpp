@@ -5406,6 +5406,13 @@ private:
             .mutates = false,
         },
         BuiltinMemberInfo{
+            .member = BuiltinMember::ListCapacity,
+            .object = TypeKind::List,
+            .name = "capacity",
+            .is_method = false,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
             .member = BuiltinMember::ListPush,
             .object = TypeKind::List,
             .name = "push",
@@ -5479,6 +5486,13 @@ private:
             .member = BuiltinMember::ListClear,
             .object = TypeKind::List,
             .name = "clear",
+            .is_method = true,
+            .mutates = true,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::ListClearKeepCapacity,
+            .object = TypeKind::List,
+            .name = "clear_keep_capacity",
             .is_method = true,
             .mutates = true,
         },
@@ -5917,11 +5931,13 @@ private:
     static bool usable_without_copy(BuiltinMember member) {
         switch (member) {
             case BuiltinMember::ListLen:
+            case BuiltinMember::ListCapacity:
             case BuiltinMember::ListPush:
             case BuiltinMember::ListPop:
             case BuiltinMember::ListReserve:
             case BuiltinMember::ListSetAllocator:
             case BuiltinMember::ListClear:
+            case BuiltinMember::ListClearKeepCapacity:
                 return true;
             default:
                 return false;
@@ -5984,12 +6000,14 @@ private:
             case BuiltinMember::StringLen:
             case BuiltinMember::StringChars:
             case BuiltinMember::ListLen:
+            case BuiltinMember::ListCapacity:
             case BuiltinMember::ArrayLen:
             case BuiltinMember::ListAsPtr:
             case BuiltinMember::ListAsMutPtr:
             case BuiltinMember::PointerReadCString:
             case BuiltinMember::ListPop:
             case BuiltinMember::ListClear:
+            case BuiltinMember::ListClearKeepCapacity:
             case BuiltinMember::MapLen:
             case BuiltinMember::MapClear:
             case BuiltinMember::MapKeys:
@@ -6057,6 +6075,7 @@ private:
                 return TypeKind::String;
             case BuiltinMember::StringLen:
             case BuiltinMember::ListLen:
+            case BuiltinMember::ListCapacity:
             case BuiltinMember::ArrayLen:
             case BuiltinMember::MapLen:
             case BuiltinMember::SetLen:
@@ -6079,6 +6098,7 @@ private:
                 return TypeKind::Bool;
             case BuiltinMember::ListPush:
             case BuiltinMember::ListClear:
+            case BuiltinMember::ListClearKeepCapacity:
             case BuiltinMember::MapClear:
             case BuiltinMember::SetClear:
                 return TypeKind::Void;

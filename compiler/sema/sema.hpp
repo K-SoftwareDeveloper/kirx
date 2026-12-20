@@ -587,6 +587,7 @@ enum class BuiltinMember : std::uint8_t {
     StringChars,
     // `xs.len`: 要素の数（int）。読むだけ。
     ListLen,
+    ListCapacity,
     // `a.len`: 固定長の配列の要素の数（int）。
     ArrayLen,
     // `xs.as_ptr()` / `xs.as_mut_ptr()`: リスト・固定長の配列の要素の並びの先頭を指す生ポインタ
@@ -607,6 +608,7 @@ enum class BuiltinMember : std::uint8_t {
     ListReserve,
     ListSetAllocator,
     ListClear,
+    ListClearKeepCapacity,
     // `xs.contains(v)`: v と等しい要素があれば true。
     ListContains,
     // 関数を受け取るメソッド。どれもリストを書き換えず、新しい値を返す。渡す関数は escaping で

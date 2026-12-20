@@ -1,0 +1,33 @@
+unique struct Slot {
+    int id;
+
+    ~Slot() {
+        println(id);
+    }
+}
+
+void main() {
+    List<int> xs = [];
+    println(xs.capacity); // expect: 0
+    xs.clear_keep_capacity();
+    println(xs.reserve(-1)); // expect: false
+    println(xs.reserve(64)); // expect: true
+    int cap = xs.capacity;
+    println(cap >= 64); // expect: true
+    xs.push(42);
+    const auto saved = xs;
+    xs.clear_keep_capacity();
+    println(xs.len); // expect: 0
+    println(xs.capacity >= cap); // expect: true
+    println(saved[0]); // expect: 42
+    println(saved.capacity == cap); // expect: true
+    xs.push(9);
+    xs.clear();
+    println(xs.capacity); // expect: 0
+    List<Slot> slots = [Slot{1}, Slot{2}];
+    int before = slots.capacity;
+    slots.clear_keep_capacity(); // expect: 1
+    // expect: 2
+    println(slots.capacity == before); // expect: true
+    println(slots.len); // expect: 0
+}

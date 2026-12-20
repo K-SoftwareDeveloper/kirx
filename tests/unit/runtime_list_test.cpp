@@ -124,6 +124,7 @@ struct TrackingResource final : kirx::rt::MemoryResource {
     std::unordered_map<void*, std::pair<std::size_t, std::size_t>> live;
     bool fail = false;
     bool matched = true;
+    int allocations = 0;
 
     void* allocate(std::size_t bytes, std::size_t alignment) noexcept override {
         if (fail) {
@@ -131,6 +132,7 @@ struct TrackingResource final : kirx::rt::MemoryResource {
         }
         void* p = kirx::rt::Allocator{}.allocate(bytes, alignment);
         if (p) {
+            ++allocations;
             live.emplace(p, std::pair{bytes, alignment});
         }
         return p;
@@ -350,4 +352,60 @@ TEST_CASE("Views survive list reallocation without retaining stale element point
     const auto invalid = [](auto) { FAIL("invalid range invoked callback"); };
     CHECK_FALSE(rt::with_span(xs, 0, -1, invalid));
     CHECK_FALSE(rt::with_slice(xs, 1, 0, invalid));
+}
+
+TEST_CASE("List.clear_keep_capacity reuses storage and isolates shared lists", "[runtime][list]") {
+    using kirx::rt::Allocators;
+    auto resource = std::make_shared<TrackingResource>();
+    REQUIRE(Allocators::register_resource(193, resource));
+    List<int> xs;
+    REQUIRE(xs.set_allocator(193, 64));
+    Allocators::unregister_resource(193);
+    REQUIRE(xs.reserve(64));
+    const auto cap = xs.capacity();
+    REQUIRE(cap >= 64);
+    const auto fill = [&] {
+        const auto before = resource->allocations;
+        for (int i = 0; i < cap; ++i) {
+            xs.push(i);
+        }
+        CHECK(resource->allocations == before);
+    };
+    fill();
+    const auto* base = xs.as_ptr();
+    xs.clear_keep_capacity();
+    CHECK(xs.empty());
+    CHECK(xs.capacity() == cap);
+    CHECK(resource->allocations == 1);
+    fill();
+    CHECK(xs.as_ptr() == base);
+    auto saved = xs;
+    xs.clear_keep_capacity();
+    CHECK(resource->allocations == 2);
+    CHECK(xs.capacity() >= cap);
+    CHECK(saved.as_ptr() == base);
+    CHECK(saved.get(cap - 1) == cap - 1);
+    fill();
+    xs.at_mut(0) = -1;
+    CHECK(saved.get(0) == 0);
+    xs.clear();
+    CHECK(xs.capacity() == 0);
+    CHECK(resource->live.size() == 1);
+    auto detached = saved;
+    REQUIRE(detached.reserve(cap + 1));
+    CHECK(resource->allocations == 3);
+    CHECK(detached.get(0) == 0);
+    detached.clear();
+    saved.clear();
+    CHECK(resource->live.empty());
+    CHECK(resource->matched);
+}
+
+TEST_CASE("List.reserve preserves spare capacity when detaching", "[runtime][list]") {
+    List<int> xs{1};
+    REQUIRE(xs.reserve(64));
+    const auto alias = xs;
+    REQUIRE(xs.reserve(2));
+    CHECK(xs.capacity() >= alias.capacity());
+    CHECK_FALSE(xs.shares_buffer_with(alias));
 }
