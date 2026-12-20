@@ -17,6 +17,7 @@ foreach(path
     "change -> map.set"
     "addId -> set.insert"
     "defaults -> initialization of field `values`"
+    "nestedDefault -> initialization of field `payload`"
     "dispatch -> dynamic dispatch to `id`"
     "recurse -> grow -> list.push")
     string(FIND "${err}" "error[E0364]: possible heap allocation in `noalloc` function: ${path}" found)
