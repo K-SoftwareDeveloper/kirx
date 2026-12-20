@@ -138,7 +138,7 @@ inline std::expected<String, String> encode_path(const fs::path& path) {
     if (!native) {
         return std::unexpected{native.error()};
     }
-    std::vector<String> names;
+    ListVector<String> names;
     std::error_code error;
     for (auto it = std::filesystem::directory_iterator{*native, error};
          !error && it != std::filesystem::directory_iterator{}; it.increment(error)) {

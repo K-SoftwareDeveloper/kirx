@@ -1314,6 +1314,10 @@ private:
         if (eat(TokenKind::KwConst)) {
             modifiers.is_const = true;
         }
+        if (at(TokenKind::Identifier) && text(peek()) == "noalloc") {
+            modifiers.noalloc = true;
+            advance();
+        }
 
         ast::BlockStmt* body = nullptr;
         if (at(TokenKind::LBrace)) {

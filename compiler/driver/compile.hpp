@@ -11,6 +11,7 @@
 #include "ast/ast.hpp"
 #include "codegen/cpp.hpp"
 #include "diag/diagnostic.hpp"
+#include "kir/kir.hpp"
 #include "sema/sema.hpp"
 #include "source/source_manager.hpp"
 
@@ -105,6 +106,8 @@ struct ProgramAnalysis {
     // 意味解析の結果。ファイルを読めなかった（E0001 など）ときは、意味解析をしないので空。
     // エラーがあっても、調べられたところまでの結果が入る。
     std::optional<sema::Analysis> analysis;
+    // noalloc の検査で作った KIR をコード生成でも使う。
+    std::optional<kir::Module> checked_module;
 };
 
 // packages（先頭が入口のパッケージ）からなるプログラムを、入口のモジュール root_file から

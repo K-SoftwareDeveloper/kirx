@@ -31,6 +31,14 @@ constexpr NativeFunction function(std::string_view module, std::string_view name
 }
 
 constexpr std::array kFunctions{
+    function("memory", "reset_cow_stats", "void()", "memory_reset_cow_stats"),
+    function("memory", "list_cow_stats", "Tuple<u64, u64>()", "memory_list_cow_stats"),
+    function("memory", "map_cow_stats", "Tuple<u64, u64>()", "memory_map_cow_stats"),
+    function("memory", "set_cow_stats", "Tuple<u64, u64>()", "memory_set_cow_stats"),
+    function("memory", "aligned_buffer", "List<u8>?(int, int, int)", "memory_aligned_buffer"),
+    function("memory", "with_arena", "bool(int, Callback<int>)", "memory_with_arena"),
+    function("memory", "reset_arena", "bool(int)", "memory_reset_arena"),
+    function("memory", "arena_used", "int?(int)", "memory_arena_used"),
     // ---- std.string: 文字列 -------------------------------------------------------------
     // 前後の空白（スペース・タブ・改行）を取り除く
     method("string", "trim", "string()", "str_trim"),
@@ -175,7 +183,8 @@ std::span<const NativeFunction> native_functions() {
 
 bool is_native_module(std::string_view name) {
     return name == "math" || name == "io" || name == "fs" || name == "string" || name == "test" ||
-           name == "thread" || name == "time" || name == "json" || name == "process";
+           name == "thread" || name == "time" || name == "json" || name == "process" ||
+           name == "memory";
 }
 
 } // namespace kirx::sema

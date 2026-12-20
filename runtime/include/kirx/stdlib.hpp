@@ -38,6 +38,11 @@
 
 namespace kirx::rt {
 
+[[nodiscard]] inline std::optional<List<std::uint8_t>>
+memory_aligned_buffer(std::int32_t bytes, std::int32_t alignment, std::int32_t allocator_id) {
+    return List<std::uint8_t>::aligned_buffer(bytes, alignment, allocator_id);
+}
+
 namespace stdlib_detail {
 
 inline String error_text(std::string_view what, const String& path, int error) {
@@ -176,7 +181,7 @@ inline std::expected<void, String> write(const String& path, const String& text,
         return std::unexpected(stdlib_detail::error_text(
             KIRX_MSG("ファイルを開けない", "cannot open file"), path, errno));
     }
-    std::vector<std::uint8_t> bytes;
+    ListVector<std::uint8_t> bytes;
     std::array<std::uint8_t, 4096> buffer{};
     while (true) {
         const std::size_t n = std::fread(buffer.data(), 1, buffer.size(), file);

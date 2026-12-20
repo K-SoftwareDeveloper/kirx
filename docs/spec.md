@@ -206,6 +206,37 @@ b.x = 10.0;       // a.x は 1.0 のまま
 - `List<T>`、`Map<K,V>`、`Set<T>` の内部データは **Copy-on-Write (COW)**。コピー時に共有し、共有中に書き換える際に複製する。これらを `struct` のフィールドに持つ場合も同じ動作になる。
 - `string` は不変。短い文字列の内容は直接コピーし、長い文字列のコピーではバッファを共有する。
 
+#### Slice と Span
+
+既定の C++23 バックエンドで、固定長配列 `T[N]` と `List<T>` の一部分を、要素をコピーせずに扱える。要素型はコピー可能なものに限る。実験的な LLVM バックエンドには未実装。
+
+```cpp
+int sum(Slice<int> part) {
+    int result = 0;
+    for (auto n in part) {
+        result += n;
+    }
+    return result;
+}
+
+void main() {
+    List<int> values = [10, 20, 30, 40];
+    values.with_slice(1, 2, (part) {
+        println(sum(part)); // 50
+    });
+    values.with_span(1, 2, (part) {
+        part[0] = 99;
+    });
+    println(values[1]); // 99
+}
+```
+
+- `with_slice(start, count, body)` は読み取り専用の `Slice<T>`、`with_span(start, count, body)` は書き込める `Span<T>` を渡し、同期的に `body` を一度呼んで `true` を返す。コールバックの戻り値は `void`。引数は開始位置と**要素数**（いずれも `int`）。負の値や元の範囲を超える指定ではコールバックを呼ばず `false` を返す。末尾から長さ 0 は有効。
+- 部分範囲は `len`、0 から始まる添字、範囲 for に対応する。元の配列内でも、部分範囲から外れる添字は panic。Slice の要素への代入はコンパイルエラー。クラスの参照先まで不変にするわけではない。
+- 呼び出し元は名前のあるローカル変数または値引数に限り、Span には書き換え可能な変数が必要。フィールド、添字式、一時値、`ref` 引数から直接は作れない。
+- 配列では元の領域を参照する。List の Slice は生成時のバッファを COW で共有し、元のリストが変更・解放されても元の範囲を読み取れる。List の Span は元のリストの同じ位置にアクセスし、書き込み時に共有中ならバッファ全体を複製する。要素のポインタを保持しないため、再確保後も位置を引き直す。元のリストが短くなって存在しなくなった添字へのアクセスは panic。
+- ビューの有効期間はコールバックを実行するスレッドの、その呼び出しの間だけ。別の関数へ渡すことはできる。コピーして保存しても有効期間は延びず、終了後に添字や長さを使うと panic する。
+
 ### 5.3 参照型と ARC
 
 ```cpp
@@ -303,7 +334,7 @@ h.write("x");          // エラー: h はすでに g に移っている
 - const ref 引数に渡しても所有権は移らない。同じ文の中で何度渡してもよい（`two(peek(h), peek(h))`）。
 - const ref 引数・ref 引数のある関数は、関数型の値として使えない（今のところ）。
 - コピーできない値（`unique struct` と、その `List`）をフィールドに持てるのは `unique struct` と `class` だけ。ふつうの `struct` に持たせるとエラー（E0357）。enum のケースにはまだ持たせられない。
-- `List<T>`（T がコピーできない）では、要素をコピーする操作は使えない（E0357）。使えるのは `len` / `push` / `pop` / `clear` と、添字での読み書き（`xs[i].f`・`xs[i] = v`）。`xs[i]` から値を取り出すことはできない（`pop()` を使う）。`for (... in xs)` もまだ使えない（添字で回す）。リスト自体もコピーできず、代入や受け渡しで所有権が移る。
+- `List<T>`（T がコピーできない）では、要素をコピーする操作は使えない（E0357）。使えるのは `len` / `capacity` / `set_allocator` / `reserve` / `push` / `pop` / `clear` / `clear_keep_capacity` と、添字での読み書き（`xs[i].f`・`xs[i] = v`）。`xs[i]` から値を取り出すことはできない（`pop()` を使う）。`for (... in xs)` もまだ使えない（添字で回す）。リスト自体もコピーできず、代入や受け渡しで所有権が移る。
 - ラムダにキャプチャすると、ラムダを作ったところで所有権がラムダに移る（それ以降、元の変数は使えない）。ラムダの中では読み取り専用で、ラムダを呼ぶたびに使うので、そこからさらに所有権を移すことはできない（E0357）。ラムダをコピーすると、コピーどうしで同じ値を共有し、最後のコピーが壊れるときにデストラクタを呼ぶ。`[ref x]` でキャプチャした場合は移さない。ラムダの中のラムダが、外側のラムダの外の値をキャプチャすることはまだできない。
 - 今のところ、`unique struct` の型は（List の要素のほかは）型引数・`T?`・タプルの要素にできない。
 
@@ -385,6 +416,39 @@ connect("example.com", tls: true);
 ```
 
 - 関数のオーバーロードはできる。
+
+#### 6.2.1 ヒープ確保を禁止する noalloc
+
+ゲームの更新処理など、実行中のヒープ確保を避けたい関数やメソッドには、引数の後ろに `noalloc` を書く。`const` メソッドでは `const noalloc` の順に書く。式形式の関数でも使える。
+
+```cpp
+int speedAt(const ref List<int> speeds, int i) => speeds[i];
+
+void update(ref int[2] positions, const ref List<int> speeds) noalloc {
+    for (int i = 0; i < positions.len; i++) {
+        positions[i] += speedAt(speeds, i);
+    }
+}
+
+void main() {
+    int[2] positions = [];
+    List<int> speeds = [2, 3];
+    for (int frame in 0..60) {
+        update(ref positions, speeds);
+    }
+    println(positions[0]); // 120
+}
+```
+
+`speeds` の領域は更新ループに入る前に確保する。`update` はリストを借りて読み、固定長配列を直接書き換える。`speedAt` のように属性のない関数も、直接呼び出す場合は本体まで検査する。
+
+- 検査はコード生成前に行う。条件分岐の両側、ループ、`defer`、再帰を含む。確保の可能性を除外できない場合は **E0364** として、属性を付けた関数ごとに最初に見つかった経路と原因箇所を報告する。例えば `tick -> helper -> grow -> list.push`。
+- 数値演算、固定長配列の読み書き、List・Map の添字読み取り、コレクションの `len`・`contains`、List の `capacity` などは許可する。空でないコレクションの生成、クラスの生成、文字列リテラル・連結・補間、ラムダの生成などは拒否する。
+- List・Map・Set は共有中に書き込むと COW による複製が発生し得る。`ref` や事前の `reserve` では単独所有を保証できないため、添字への書き込みや `push`、`insert`、`clear_keep_capacity` などは拒否する。Span もリスト由来の可能性があるため書き込みを拒否する。
+- 関数値を介した呼び出し、仮想メソッド、インターフェース経由の呼び出し、外部関数、確保しないことを確認できない標準ライブラリ関数は拒否する。外部宣言に属性を付けても検査を免除できない。
+- 初期化・コピー・破棄を検証できない値（独自デストラクタのある型や、複雑なフィールド初期値を持つ構造体など）にも制限がある。コンストラクタとデストラクタ自体には指定できない。
+
+正常に実行される関数本体を対象にした保守的な静的検査。呼び出し元での引数の準備、起動処理、panic のエラー表示は対象外。実行時のアロケータの監視は行わない。
 
 ### 6.3 struct
 
@@ -910,6 +974,7 @@ kirx と一緒に配るライブラリ。kirx.toml に書かなくても、impor
 
 | ライブラリ | モジュール | 内容 |
 |---|---|---|
+| `memory` | `memory.pool` | [固定容量の Pool<T> と世代付きハンドル](../lib/memory/README.md)。枯渇時は `null`、返却済みや別プールのハンドルは無効 |
 | `gfx` | `gfx.glfw` | 窓・キーボード・マウス（GLFW）。unsafe を書かずに使える |
 | | `gfx.vulkan` | Vulkan で描く（GPU・シェーダ・パイプライン・スワップチェーン・オフスクリーンの描画）。unsafe を書かずに使える |
 | | `gfx.raw.glfw` / `gfx.raw.vk` | 生の層（GLFW 3.3 と Vulkan 1.0〜1.3 のコアおよび選択した拡張。対象は `lib/gfx/bindgen/vk.txt`） |
@@ -961,6 +1026,7 @@ void main() {
 | `std.io` | `print`, `println`, ファイル入出力 |
 | `std.fs` | パスの操作、ファイル種別、ディレクトリ作成・列挙 |
 | `std.json` | JSON の解析、生成、文字列化 |
+| `std.memory` | アラインメント指定付きのバイト列、COW の計測、フレーム用 Arena |
 | `std.process` | 子プロセスの同期実行と出力の取得 |
 | `std.math` | 数学関数 |
 | `std.test` | テストフレームワーク |
@@ -1081,6 +1147,133 @@ void test_add() {
 - 引数はリストの要素ごとにひとつ渡すため、呼び出し側で空白や引用符をエスケープしてコマンド文字列を作る必要はない。実行ファイルのパス、引数、作業ディレクトリは NUL を含まない UTF-8。Windows では `.exe` を指定し、引数を C ランタイムの規則で復元できるようエンコードする。[Windows の引数規則](https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments)
 - 子は親の環境変数を引き継ぎ、標準入力は EOF になる。タプルの順は終了コード、標準出力、標準エラー。出力は二つのストリームから回収し、改行や文字コードを変換せずにメモリへ保持する。
 - 非ゼロ終了も `Ok`。起動、出力の取得、終了待ちの失敗は `Err`。POSIX でシグナル終了したときは `128 + シグナル番号`、Windows では OS の符号なし32ビット終了コードを `i64` で返す。
+
+### 12.10 std.memory
+
+既定の C++23 バックエンドで使用できる。実験的な LLVM バックエンドには未実装。
+
+```cpp
+import std.memory;
+
+void main() {
+    List<int> indices = [];
+    if (indices.set_allocator(0, 64)) {
+        indices.push(3);
+    }
+    auto buffer = memory.aligned_buffer(4096, 256, 0).unwrap();
+    buffer[0] = 42;
+}
+```
+
+- `list.capacity` は現在の要素領域に収まる要素数（`int`）。使用中の要素も含む。未確保なら 0。バイト数ではなく、`int` に収まらない場合は panic する。
+- `list.reserve(n) -> bool` は長さや内容を変えずに少なくとも n 要素分の領域を予約する。負の値なら変更せず `false` を返す。予約済みの容量は縮めない。共有中に長さより大きい値を指定すると、書き込みに備えてその場で分離する。単独所有の間は、長さが容量を超えるまで `push` で要素領域を再確保しない。予約後に共有すると書き込み時の COW で新しい領域が必要になる。
+- `list.clear() -> void` は従来どおり長さと容量を 0 にし、このリストが持つ要素領域への参照を手放す。
+- `list.clear_keep_capacity() -> void` は長さだけを 0 にする。単独所有なら要素を先頭から破棄し、同じ領域を再利用する。共有中なら他のリストや Slice に元の要素を残し、このリストには同じ確保元で従来の容量以上の空の領域を確保する。要素のコピーは行わない。
+
+既定の C++23 バックエンドでは、フレームごとに作り直す描画リストを次のように使い回せる。
+
+```cpp
+void main() {
+    List<int> visible = [];
+    visible.reserve(1024);
+    for (int frame in 0..3) {
+        visible.clear_keep_capacity();
+        visible.push(frame);
+        println(visible.len); // 毎回 1
+    }
+}
+```
+
+- `list.set_allocator(id, alignment) -> bool` は空のリストの要素領域に適用する。ID 0 は標準ヒープ、正の ID は登録済みのアロケータ、負の ID はスコープ内の Arena。アラインメントはバイト単位の正の 2 の累乗で、要素の自然アラインメント以上に切り上げる。不正値、未登録 ID、要素が残っている場合は変更せず `false` を返す。
+- COW による複製、伸長、`clear()` 後の再利用でも選択した確保元を保つ。リストの管理情報と `map` 等で新規生成するリストには既定のアロケータを使う。要素領域の確保に失敗すると panic する。
+- `memory.aligned_buffer(bytes, alignment, id) -> List<u8>?` は指定した境界に先頭を揃え、ゼロ初期化したバイト列を返す。負の長さや不正な指定は `null`。0 バイトは空のリスト。GPU メモリの確保・転送・同期は描画 API の責務。転送元のアドレスを使用中はリストを変更・破棄しない。
+
+#### 所有権と COW の計測
+
+`KIRX_TRACE_OWNERSHIP=1 kirx run sample.kirx` で、コンパイル時の最終使用解析の結果を標準エラーに出力できる。対象は名前のあるローカル変数や引数を直接渡す箇所。出力にはソース位置、操作、変数名、型が含まれる。
+
+- `borrow` は `const ref` で読み取る。呼び出し元を書き換える関数には `ref` を使う。
+- `move` は所有権を移す。後で使わない変数でも、キャプチャやデストラクタなどの制約で移せない場合がある。
+- `share` は List・Map・Set のバッファを共有する。実際に複製するかどうかは書き込み時に決まる。
+- `copy` は構造体や固定長配列の値をコピーする。構造体の中にあるコレクションはバッファを共有する。
+
+```cpp
+import std.memory;
+
+int first(const ref List<int> xs) => xs[0];
+
+void main() {
+    memory.reset_cow_stats();
+    List<int> original = [1, 2, 3];
+    println(first(original)); // borrow
+    auto edited = original;   // share
+    edited[0] = 9;            // 元の 3 要素を複製
+    println(original[0]);     // 1
+    auto finalList = edited;  // move
+    finalList[1] = 8;
+    auto stats = memory.list_cow_stats();
+    println("{stats.0} {stats.1}"); // 1 12
+}
+```
+
+`memory.list_cow_stats()`、`memory.map_cow_stats()`、`memory.set_cow_stats()` は現在のスレッドの累計を `(u64, u64)`（複製回数、複製した要素の合計バイト数）で返す。`memory.reset_cow_stats()` は同じスレッドの3種類の累計を 0 に戻す。
+
+共有中の書き込みや `reserve` で要素を複製したときに数える。単なる共有、所有権の移動、単独所有時の再確保、要素を複製しないクリア、構造体自体の値コピーは含めない。バイト数は複製前の要素数と要素のサイズの積。Map はキーと値のペア、`List<bool>` は 8 要素で 1 バイト（端数切り上げ）として計算する。未使用の容量、木の管理領域、ポインタが指す先のデータは含めない。
+
+#### 大きな暗黙コピーの警告
+
+既定の C++23 バックエンドでは、上記の `copy` のうち、数値・文字・真偽値と、それらを含む固定長配列や構造体の合計が 1,024 バイト以上と分かる場合に W0004 を出す。パディング、型が未確定のフィールド、ヒープ上のデータは見積もりに含めない。これはソース上の値渡しに対する警告で、最適化後の実際のメモリ転送量を表すものではない。
+
+読み取りだけなら関数の引数を `const ref` にする。意図的なコピーでは、コピー元の変数を使う行の直前に次のコメントを単独で置くと、その行だけ警告を抑制できる。
+
+```cpp
+int[256] data = [];
+// kirx:allow(W0004)
+auto snapshot = data;
+```
+
+#### フレーム用 Arena
+
+ゲームループの外側で一度だけ領域を確保し、フレーム内で使った一時データを破棄してから先頭に巻き戻す。次の例は同じ 4 KiB を 60 回使う。
+
+```cpp
+import std.memory;
+
+void draw_frame(int arena) {
+    auto pixels = memory.aligned_buffer(4096, 256, arena).unwrap();
+    pixels[0] = 42;
+}
+
+void main() {
+    bool ok = memory.with_arena(4096, (arena) {
+        for (int i = 0; i < 60; i++) {
+            draw_frame(arena);
+            if (!memory.reset_arena(arena)) {
+                println("frame data still in use");
+                return;
+            }
+        }
+    });
+    if (!ok) {
+        println("could not create arena");
+    }
+}
+```
+
+- `memory.with_arena(bytes, body) -> bool` は固定容量の領域を作り、`fn(int) -> void` を同期的に一度呼ぶ。容量が正でない、領域を確保できない、または ID を使い切った場合はコールバックを呼ばずに `false` を返す。通常終了は `true`。受け取る負の ID は同じスレッドのコールバック実行中だけ有効で、再利用しない。入れ子も可能。
+- `list.set_allocator(arena, alignment)` と `memory.aligned_buffer(bytes, alignment, arena)` で要素領域を指定する。先頭は 256 バイト境界。確保ごとに必要な境界まで進める。リストの伸長や COW による複製も容量を消費し、上限を超えると通常の List 確保失敗と同じく panic する。ヒープへの自動切り替えはない。リストの管理情報は引き続きヒープに置く。
+- `memory.arena_used(arena) -> int?` はパディングと返却済み領域を含む使用バイト数。スコープ外の ID には `null` を返す。
+- `memory.reset_arena(arena) -> bool` は使用中の領域がなければ先頭に戻して `true` を返す。無効な ID や生存中の領域があれば `false` を返し、既存のデータはそのまま残す。COW で共有している場合は最後の共有先まで解放する必要がある。
+- 要素は通常の List と同様、最後の所有者が領域を解放するときに先頭から破棄する。クラスのデストラクタは最後の参照が消えた時点で実行する。リセット自体はデストラクタを呼ばない。コールバック終了時に領域全体を解放する。
+- コールバックから値を返すとコンパイルエラーになる。外側のフィールド等に Arena を使うリストを残すと、コールバック終了時の実行時検査で panic する。`clear()` で空にしても確保元は残るので、外側にあるリストは `[]` を代入するか、空にしてから `set_allocator(0, 1)` で既定に戻す。生ポインタを扱う `unsafe` や外部 API では、解放前に利用を終える責任は呼び出し側にある。
+
+#### C++ 側からの登録
+
+`<kirx/allocator.hpp>` の `kirx::rt::MemoryResource` を実装し、`kirx::rt::Allocators::register_resource(id, shared_ptr)` で登録する。ID の重複は拒否する。`unregister_resource(id)` 後も、既存のリストは元の実装を最後の解放まで保持する。複数スレッドから使う場合は実装側で同期する。[登録例](../tests/cases/allocator_demo.hpp) と [KIRX からの使用例](../tests/cases/allocator.kirx) を参照。
+
+- `Allocator{resource}` が呼び出す `allocate(bytes, alignment)` は要求を満たす独立した領域、失敗時は nullptr を返す。0 バイトと不正なアラインメントは実装を呼ばず nullptr を返す。例外は禁止。
+- `deallocate(ptr, bytes, alignment)` は確保元に同じサイズと境界を渡す。nullptr は無操作。
+- `reallocate(ptr, old_bytes, bytes, alignment)` は生バイト専用。元と同じ確保元・境界で新規確保し、短い方の長さだけコピーして旧領域を解放する。失敗時は nullptr を返し旧領域を維持する。新サイズ 0 は解放して nullptr を返す。オブジェクトを含む List は C++ の要素の移動・破棄規則に従う。
 
 ---
 

@@ -123,6 +123,7 @@ private:
             data_ = std::make_shared<std::map<K, V>>();
         } else if (data_.use_count() > 1) {
             data_ = std::make_shared<std::map<K, V>>(*data_);
+            detail::map_cow.record(size() * sizeof(typename std::map<K, V>::value_type));
         }
         return *data_;
     }
@@ -189,6 +190,7 @@ private:
             data_ = std::make_shared<std::set<T>>();
         } else if (data_.use_count() > 1) {
             data_ = std::make_shared<std::set<T>>(*data_);
+            detail::set_cow.record(size() * sizeof(typename std::set<T>::value_type));
         }
         return *data_;
     }

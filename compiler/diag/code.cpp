@@ -514,6 +514,11 @@ constexpr std::array kCodes{
         .summary = "`shared class` の宣言が正しくない（スレッドの間で安全でないフィールドなど）",
     },
     CodeInfo{
+        .code = Code::HeapAllocation,
+        .id = "E0364",
+        .summary = "`noalloc` 関数でヒープ確保の可能性がある",
+    },
+    CodeInfo{
         .code = Code::UnreachablePattern,
         .id = "W0001",
         .summary = "前の腕がすべて受け取るので、到達しない match の腕",
@@ -527,6 +532,11 @@ constexpr std::array kCodes{
         .code = Code::UnusedValue,
         .id = "W0003",
         .summary = "新しい値を返すだけのメソッド（`map` など）の結果を使っていない",
+    },
+    CodeInfo{
+        .code = Code::LargeCopy,
+        .id = "W0004",
+        .summary = "大きな値を暗黙にコピーしている",
     },
 };
 

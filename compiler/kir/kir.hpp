@@ -523,12 +523,18 @@ enum class Builtin : std::uint8_t {
     StringContains,
     // `xs.len`: 引数はリスト 1 つ。要素の数を i32 で返す。
     ListLen,
+    ListCapacity,
     // `xs.push(v)`: リストを書き換える（最初の引数は代入先として使える式）。
     ListPush,
     // `xs.pop()`: リストを書き換え、最後の要素を返す。
     ListPop,
     // `xs.clear()`: リストを書き換える。
+    WithSlice,
+    WithSpan,
+    ListReserve,
+    ListSetAllocator,
     ListClear,
+    ListClearKeepCapacity,
     // `xs.contains(v)`: bool を返す。
     ListContains,
     // `xs.map(f)`: 引数はリストと関数。各要素に f を適用した新しいリストを返す。
@@ -1442,12 +1448,16 @@ public:
     // `extern cpp` の定数（cpp_name() の値を読む。ラッパーを作らない）なら true。
     [[nodiscard]] bool is_constant() const { return is_constant_; }
 
+    [[nodiscard]] bool noalloc() const { return noalloc_; }
+    void set_noalloc(bool value) { noalloc_ = value; }
+
     void set_constant(bool value) { is_constant_ = value; }
 
 private:
     std::string_view name_;
     std::string_view cpp_name_;
     bool is_constant_ = false;
+    bool noalloc_ = false;
     std::span<const Type> type_params_;
     std::uint32_t module_ = 0;
     Type return_type_;
@@ -1672,6 +1682,11 @@ struct ModuleInfo {
     std::vector<std::string> cpp_includes;
 };
 
+struct OwnershipUse {
+    const LocalRefExpr* ref;
+    bool borrowed;
+};
+
 // 1 つのソースファイルを変換した結果。すべてのノードを持つ。
 class Module {
 public:
@@ -1683,6 +1698,9 @@ public:
     Module(const Module&) = delete;
     Module& operator=(const Module&) = delete;
     ~Module() = default;
+
+    // 最終使用解析で見つけた、ローカル変数の値渡しと借用。
+    std::vector<OwnershipUse> ownership_uses;
 
     // トップレベルの関数（ソースに書かれた順）。
     [[nodiscard]] std::span<Function* const> functions() const { return functions_; }

@@ -187,6 +187,7 @@ private:
             arena().make<Function>(arena().copy(name), ret, fn.decl().span(), fn.overload_index());
         kfn->set_type_params(arena().copy(fn.type_params()));
         kfn->set_module(fn.module());
+        kfn->set_noalloc(fn.decl().modifiers().noalloc);
         if (fn.is_extern()) {
             kfn->set_cpp_name(arena().copy(fn.is_method() ? std::string{fn.name()}
                                                           : sema::Analysis::cpp_name(fn.decl())));
@@ -1129,12 +1130,24 @@ private:
                 return Builtin::StringContains;
             case sema::BuiltinMember::ListLen:
                 return Builtin::ListLen;
+            case sema::BuiltinMember::ListCapacity:
+                return Builtin::ListCapacity;
             case sema::BuiltinMember::ListPush:
                 return Builtin::ListPush;
             case sema::BuiltinMember::ListPop:
                 return Builtin::ListPop;
+            case sema::BuiltinMember::WithSlice:
+                return Builtin::WithSlice;
+            case sema::BuiltinMember::WithSpan:
+                return Builtin::WithSpan;
+            case sema::BuiltinMember::ListReserve:
+                return Builtin::ListReserve;
+            case sema::BuiltinMember::ListSetAllocator:
+                return Builtin::ListSetAllocator;
             case sema::BuiltinMember::ListClear:
                 return Builtin::ListClear;
+            case sema::BuiltinMember::ListClearKeepCapacity:
+                return Builtin::ListClearKeepCapacity;
             case sema::BuiltinMember::ListContains:
                 return Builtin::ListContains;
             case sema::BuiltinMember::ListMap:

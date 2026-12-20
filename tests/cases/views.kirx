@@ -1,0 +1,65 @@
+int total(Slice<int> part) {
+    int sum = 0;
+    for (auto n in part) {
+        sum += n;
+    }
+    return sum;
+}
+
+void scale(Span<int> part) {
+    for (int i = 0; i < part.len; i++) {
+        part[i] *= 2;
+    }
+}
+
+T first<T>(Slice<T> s) => s[0];
+
+struct Point {
+    int x;
+};
+
+void main() {
+    List<int> xs = [1, 2, 3, 4];
+    auto copy = xs;
+    xs.with_slice(1, 2, (s) {
+        println(total(s)); // expect: 5
+    });
+    xs.with_span(1, 2, (s) {
+        scale(s);
+    });
+    println(xs[1]); // expect: 4
+    println(copy[1]); // expect: 2
+    int[4] a = [4, 5, 6, 7];
+    a.with_span(1, 2, (s) {
+        s[1] = 10;
+    });
+    a.with_slice(1, 2, (s) {
+        println(total(s)); // expect: 15
+    });
+    println(a[2]); // expect: 10
+    println(a.with_span(-1, 1, scale)); // expect: false
+    println(xs.with_span(4, 1, scale)); // expect: false
+    println(xs.with_span(4, 0, scale)); // expect: true
+    println(xs.with_span(1, 2147483647, scale)); // expect: false
+    int result = 0;
+    xs.with_slice(0, 2, [ref result](s) {
+        result = total(s);
+    });
+    println(result); // expect: 5
+    List<bool> flags = [true, false];
+    flags.with_span(1, 1, (part) {
+        part[0] = true;
+    });
+    println(flags[1]); // expect: true
+    List<Point> points = [Point{5}, Point{6}];
+    points.with_span(1, 1, [ref points](s) {
+        points.reserve(128);
+        s[0].x += 10;
+    });
+    println(points[1].x); // expect: 16
+    points.with_slice(1, 1, [ref points](s) {
+        points.clear();
+        println(first(s).x); // expect: 16
+    });
+    println(points.len); // expect: 0
+}

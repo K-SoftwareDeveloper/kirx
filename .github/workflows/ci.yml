@@ -96,6 +96,10 @@ jobs:
         if: matrix.preset == 'tsan'
         run: sudo sysctl vm.mmap_rnd_bits=28
 
+      - name: Test clean install and kirx update
+        if: matrix.compiler.name == 'clang-19' && matrix.preset == 'debug'
+        run: sh tests/cli/install_upgrade.sh
+
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -DKIRX_WARNINGS_AS_ERRORS=ON
 
@@ -167,6 +171,9 @@ jobs:
           restore-keys: |
             vcpkg-${{ runner.os }}-apple-clang-
 
+      - name: Test clean install and kirx update
+        run: sh tests/cli/install_upgrade.sh
+
       - name: Configure
         run: cmake --preset debug -DKIRX_WARNINGS_AS_ERRORS=ON
 
@@ -182,6 +189,8 @@ jobs:
         with:
           name: vcpkg-logs-macos
           path: |
+            ${{ runner.temp }}/kirx-home/tools/vcpkg-*/buildtrees/*/*.log
+            ${{ runner.temp }}/kirx-home/build-macos-*/vcpkg-manifest-install.log
             ${{ env.VCPKG_ROOT }}/buildtrees/*/*.log
             build/debug/vcpkg-manifest-install.log
           if-no-files-found: ignore
@@ -214,7 +223,7 @@ jobs:
           # 後のステップで、Windows の PATH の git ではなく MSYS2 のものを使う
           path-type: minimal
           install: >-
-            git
+            git zip unzip diffutils
             mingw-w64-ucrt-x86_64-clang
             mingw-w64-ucrt-x86_64-lld
             mingw-w64-ucrt-x86_64-gcc
@@ -261,6 +270,9 @@ jobs:
           key: vcpkg-${{ runner.os }}-mingw-clang-${{ hashFiles('vcpkg.json', 'triplets/*.cmake') }}
           restore-keys: |
             vcpkg-${{ runner.os }}-mingw-clang-
+
+      - name: Test clean install and kirx update
+        run: sh tests/cli/install_upgrade.sh
 
       - name: Configure
         run: cmake --preset debug -DKIRX_WARNINGS_AS_ERRORS=ON

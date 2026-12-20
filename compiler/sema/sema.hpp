@@ -587,6 +587,7 @@ enum class BuiltinMember : std::uint8_t {
     StringChars,
     // `xs.len`: 要素の数（int）。読むだけ。
     ListLen,
+    ListCapacity,
     // `a.len`: 固定長の配列の要素の数（int）。
     ArrayLen,
     // `xs.as_ptr()` / `xs.as_mut_ptr()`: リスト・固定長の配列の要素の並びの先頭を指す生ポインタ
@@ -602,7 +603,12 @@ enum class BuiltinMember : std::uint8_t {
     // `xs.pop()`: 最後の要素を取り除いて返す（書き換える）。空なら panic。
     ListPop,
     // `xs.clear()`: 空にする（書き換える）。
+    WithSlice,
+    WithSpan,
+    ListReserve,
+    ListSetAllocator,
     ListClear,
+    ListClearKeepCapacity,
     // `xs.contains(v)`: v と等しい要素があれば true。
     ListContains,
     // 関数を受け取るメソッド。どれもリストを書き換えず、新しい値を返す。渡す関数は escaping で
@@ -846,6 +852,10 @@ public:
 
     // 要素の型が element のリストの型。同じ要素の型なら同じ Type（同じ TypeNode）を返す。
     [[nodiscard]] Type list_type(Type element) const;
+
+    [[nodiscard]] Type view_type(Type element, bool writable) const {
+        return compound_type(writable ? TypeKind::SpanView : TypeKind::Slice, element);
+    }
 
     // 中の型が inner の `T?` の型。
     [[nodiscard]] Type optional_type(Type inner) const;

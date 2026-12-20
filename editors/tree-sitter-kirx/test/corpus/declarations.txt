@@ -6,7 +6,7 @@ import geometry.vec;
 import geometry.vec { Vec2, dot };
 import cpp "<cmath>";
 
-public int add(int a, int b) => a + b;
+public int add(int a, int b) noalloc => a + b;
 
 ------------------------------------------------------------
 

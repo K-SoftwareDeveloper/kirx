@@ -270,7 +270,7 @@
         },
         {
           "name": "storage.modifier.kirx",
-          "match": "\\b(const|static|virtual|override|public|private|protected|unsafe|escaping|ref|unique|shared|weak)\\b"
+          "match": "\\b(const|static|virtual|override|public|private|protected|unsafe|noalloc|escaping|ref|unique|shared|weak)\\b"
         },
         {
           "name": "storage.type.auto.kirx",

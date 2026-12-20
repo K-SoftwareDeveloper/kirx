@@ -20,9 +20,11 @@ curl -fsSL https://raw.githubusercontent.com/K-SoftwareDeveloper/kirx/main/insta
 このスクリプト（install.sh）は次のことをします。パッケージを入れる前に、何を入れるかを表示して確かめます。
 
 1. C++23 のコンパイラ（Clang 19 以上か GCC 14 以上。macOS は Apple Clang 17 以上でもよい）、CMake 3.25 以上、Ninja、git、pkg-config などを、パッケージマネージャー（pacman・apt・dnf・zypper、macOS は Homebrew、Windows は MSYS2 の pacman）で入れる。あると便利なもの（窓を開く `gfx` に使う GLFW と Vulkan のドライバ、`kirx bindgen` に使う libclang）も入れる（`--minimal` を付けると入れない）
-2. vcpkg（C/C++ のライブラリの管理）を `~/.kirx/vcpkg` に入れる（環境変数 `VCPKG_ROOT` があればそちらを使う）
+2. vcpkg（C/C++ のライブラリの管理）を用意する。macOS では kirx 本体のビルドに限り、ソースの `vcpkg.json` が指定する版を `~/.kirx/tools/vcpkg-<コミットID>` に入れる。その他の OS では `~/.kirx/vcpkg` に入れる。環境変数 `VCPKG_ROOT` があればそちらを使う
 3. kirx の最新リリースをソースからビルドして、`~/.local/bin/kirx` に入れる（`--prefix` で場所を変えられる）。改名後のリリースが出るまでは `main` からビルドする
 4. `~/.local/bin` が `PATH` にないときなどは、`~/.bashrc` などに設定を足す
+
+`vcpkg install failed` と表示されたら、直後に出るログの末尾で、失敗したパッケージとエラーを確認してください。詳細は表示されたパスの `vcpkg-manifest-install.log` にあります。
 
 終わったら、新しいシェルを開いて確かめます。
 
@@ -30,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/K-SoftwareDeveloper/kirx/main/insta
 kirx --version
 ```
 
-新しい版が出たら、`kirx update` で更新します。新しい版をビルドして入れ直し、新しい版に要る道具（コンパイラや CMake）が足りなければ入れ、vcpkg も新しくします。`kirx update --check` なら、更新があるかを調べるだけです。
+新しい版が出たら、`kirx update` で更新します。新しい版をビルドして入れ直し、新しい版に要る道具（コンパイラや CMake）が足りなければ入れ、vcpkg も用意します。自分で指定した `VCPKG_ROOT` は自動更新しません。`kirx update --check` なら、更新があるかを調べるだけです。
 
 <details>
 <summary>自分でビルドして入れるとき</summary>

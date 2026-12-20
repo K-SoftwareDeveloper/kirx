@@ -140,6 +140,10 @@ std::string cpp_type(Type type) {
             return "::kirx::rt::String";
         case TypeKind::Json:
             return "::kirx::rt::Json";
+        case TypeKind::Slice:
+        case TypeKind::SpanView:
+            return std::format("::kirx::rt::RangeView<{}, {}>", cpp_type(type.element()),
+                               type.kind() == TypeKind::SpanView);
         case TypeKind::List:
             return std::format("::kirx::rt::List<{}>", cpp_type(type.element()));
         case TypeKind::Optional:
@@ -2420,9 +2424,9 @@ private:
                 std::format("[[maybe_unused]] {} {}", cpp_type(p->type()), local_name(*p)));
         }
         const Type ret = e.type().return_type();
-        const std::string head =
-            std::format("[{}]({}) -> {} {{\n", join(captures), join(params),
-                        async ? std::format("{}AsyncTask<{}>", kRuntime, cpp_type(ret)) : cpp_type(ret));
+        const std::string head = std::format(
+            "[{}]({}) -> {} {{\n", join(captures), join(params),
+            async ? std::format("{}AsyncTask<{}>", kRuntime, cpp_type(ret)) : cpp_type(ret));
         const bool saved_coroutine = std::exchange(coroutine_, async);
 
         // 本体を別の文字列に書き出す
@@ -2808,8 +2812,10 @@ private:
                 case kir::Builtin::StringLen:
                 case kir::Builtin::StringChars:
                 case kir::Builtin::ListLen:
+                case kir::Builtin::ListCapacity:
                 case kir::Builtin::ListPop:
                 case kir::Builtin::ListClear:
+                case kir::Builtin::ListClearKeepCapacity:
                 case kir::Builtin::OptionalWrap:
                 case kir::Builtin::OptionalHasValue:
                 case kir::Builtin::OptionalValue:
@@ -2839,6 +2845,9 @@ private:
                 case kir::Builtin::ListZip:
                 case kir::Builtin::ListForEach:
                     return 2;
+                case kir::Builtin::WithSlice:
+                case kir::Builtin::WithSpan:
+                    return 4;
                 case kir::Builtin::ListReduce:
                     return 3;
                 case kir::Builtin::ResultExpect:
@@ -2851,10 +2860,12 @@ private:
                 case kir::Builtin::SetInsert:
                 case kir::Builtin::SetRemove:
                     return 2;
+                case kir::Builtin::ListSetAllocator:
                 case kir::Builtin::MapSet:
                     return 3;
                 case kir::Builtin::StringSplit:
                 case kir::Builtin::StringContains:
+                case kir::Builtin::ListReserve:
                 case kir::Builtin::ListPush:
                 case kir::Builtin::ListContains:
                 case kir::Builtin::OptionalCoalesce:
@@ -2943,6 +2954,22 @@ private:
                 return member_call("push");
             case kir::Builtin::ListPop:
                 return member_call("pop");
+            case kir::Builtin::WithSlice:
+            case kir::Builtin::WithSpan:
+                return std::format("[&] {{ const auto start = {}; const auto count = {}; return "
+                                   "{}{}({}, start, count, {}); }}()",
+                                   expr(*args[1]), expr(*args[2]), kRuntime,
+                                   e.builtin() == kir::Builtin::WithSpan ? "with_span"
+                                                                         : "with_slice",
+                                   object(*args.front()), expr(*args[3]));
+            case kir::Builtin::ListClearKeepCapacity:
+                return member_call("clear_keep_capacity");
+            case kir::Builtin::ListCapacity:
+                return member_call("capacity");
+            case kir::Builtin::ListReserve:
+                return member_call("reserve");
+            case kir::Builtin::ListSetAllocator:
+                return member_call("set_allocator");
             case kir::Builtin::ListClear:
                 return member_call("clear");
             case kir::Builtin::ListContains:

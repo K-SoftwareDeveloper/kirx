@@ -128,11 +128,13 @@ enum class Code : std::uint16_t { // NOLINT(performance-enum-size)
     InvalidExternCpp,         // E0361
     NotSendable,              // E0362
     InvalidSharedClass,       // E0363
+    HeapAllocation,           // E0364
 
     // 警告
     UnreachablePattern, // W0001
     UnusedResult,       // W0002
     UnusedValue,        // W0003
+    LargeCopy,          // W0004
 };
 
 struct CodeInfo {

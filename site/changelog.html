@@ -70,7 +70,8 @@
 </header>
 <div class="release-layout">
 <nav class="versions" aria-label="Versions">
-<a href="#v0.3.6">v0.3.6<span>Latest</span></a>
+<a href="#v0.4.0">v0.4.0<span>Latest</span></a>
+<a href="#v0.3.6">v0.3.6</a>
 <a href="#v0.3.5">v0.3.5</a>
 <a href="#v0.3.4">v0.3.4</a>
 <a href="#v0.3.3">v0.3.3</a>
@@ -81,6 +82,18 @@
 <a href="#v0.1.0">v0.1.0</a>
 </nav>
 <article class="prose" aria-live="polite">
+<section id="v0.4.0">
+<div class="version-meta"><strong>v0.4.0</strong><time datetime="2026-12-20">2026-12-20</time></div>
+<h2>Control memory use in your game loop</h2>
+<ul>
+<li>Add <code>noalloc</code> after a function’s parameters to find call paths that may allocate on the heap.</li>
+<li>Trace ownership transfers and measure copy-on-write counts and payload bytes for List, Map and Set.</li>
+<li>Use <code>Slice</code> and <code>Span</code> to access ranges of arrays and lists. Keep List storage for the next frame with <code>clear_keep_capacity()</code>.</li>
+<li>The default C++23 backend now supports aligned buffers, custom allocators, frame arenas and object pools.</li>
+<li>Improved fresh installs on macOS and updates on Windows.</li>
+</ul>
+<a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.4.0">Source on GitHub ↗</a>
+</section>
 <section id="v0.3.6">
 <div class="version-meta"><strong>v0.3.6</strong><time datetime="2026-12-18">2026-12-18</time></div>
 <h2>Build and run projects with LLVM</h2>

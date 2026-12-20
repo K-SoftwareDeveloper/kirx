@@ -1,0 +1,14 @@
+import std.memory;
+
+class Holder {
+    public List<u8> bytes = [];
+};
+
+void main() {
+    Holder outside = Holder();
+    bool ok = memory.with_arena(256, (arena) {
+        outside.bytes = memory.aligned_buffer(16, 1, arena).unwrap();
+    });
+    println(ok);
+    println(outside.bytes.len);
+}

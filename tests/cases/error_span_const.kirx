@@ -1,0 +1,6 @@
+void main() {
+    const int[2] a = [1, 2];
+    a.with_span(0, 2, (s) { // expect-error: E0309
+        s[1] = 2;
+    });
+}

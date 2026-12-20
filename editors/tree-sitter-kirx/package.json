@@ -1,6 +1,6 @@
 {
   "name": "tree-sitter-kirx",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "description": "kirx grammar for tree-sitter",
   "private": true,
   "license": "(MIT OR Apache-2.0)",

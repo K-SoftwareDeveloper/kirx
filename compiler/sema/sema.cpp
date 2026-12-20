@@ -606,6 +606,9 @@ Type Analysis::compound_type(TypeKind kind, Type element, bool flag) const {
     auto node = std::make_unique<TypeNode>();
     if (kind == TypeKind::List) {
         node->name = std::format("List<{}>", element.name());
+    } else if (kind == TypeKind::Slice || kind == TypeKind::SpanView) {
+        node->name =
+            std::format("{}<{}>", kind == TypeKind::Slice ? "Slice" : "Span", element.name());
     } else if (kind == TypeKind::Pointer) {
         node->name = std::format("*{}{}", flag ? "const " : "", element.name());
         node->const_pointee = flag;
@@ -799,6 +802,9 @@ Type Analysis::substitute(Type type, std::span<const Type> params,
             const Type element = sub(type.element());
             return element.is_error() ? Type{TypeKind::Error} : sync_type(type.kind(), element);
         }
+        case TypeKind::Slice:
+        case TypeKind::SpanView:
+            return view_type(sub(type.element()), type.kind() == TypeKind::SpanView);
         case TypeKind::Array: {
             const Type element = sub(type.element());
             return element.is_error() ? Type{TypeKind::Error}
@@ -1554,6 +1560,10 @@ private:
         if (text.starts_with("List<") && text.ends_with('>')) {
             return result_.list_type(native_type(text.substr(5, text.size() - 6)));
         }
+        if (text.starts_with("Callback<") && text.ends_with('>')) {
+            return result_.function_type(native_types(text.substr(9, text.size() - 10)),
+                                         TypeKind::Void);
+        }
         if (text.starts_with("Tuple<") && text.ends_with('>')) {
             return result_.tuple_type(native_types(text.substr(6, text.size() - 7)));
         }
@@ -1932,7 +1942,7 @@ private:
                            "今使えるのは数値型・`bool`・`char`・`string`・`void` と struct")));
             return TypeKind::Error;
         }
-        if (name == "List" || name == "Map" || name == "Set") {
+        if (name == "List" || name == "Map" || name == "Set" || name == "Slice" || name == "Span") {
             report(Diagnostic::error(Code::UnknownType, i18n::format("`{}` には型引数を書く", name))
                        .primary(named->span())
                        .help(name == "Map" ? i18n::tr("`Map<string, int>` のように書く")
@@ -2226,7 +2236,7 @@ private:
                 return resolve_instance(type, **st, args);
             }
         }
-        if (name != "List") {
+        if (name != "List" && name != "Slice" && name != "Span") {
             if (is_unsupported_builtin_type_name(name)) {
                 report(Diagnostic::error(Code::UnsupportedFeature,
                                          i18n::format("型 `{}` にはまだ対応していない", name))
@@ -2244,7 +2254,7 @@ private:
         if (args.size() != 1) {
             report(Diagnostic::error(
                        Code::UnknownType,
-                       i18n::format("`List` の型引数は 1 つだが、{} 個ある", args.size()))
+                       i18n::format("`{}` の型引数は 1 つだが、{} 個ある", name, args.size()))
                        .primary(type.span()));
             return TypeKind::Error;
         }
@@ -2254,9 +2264,12 @@ private:
         }
         if (element.is_void()) {
             report(Diagnostic::error(Code::InvalidVoidType,
-                                     i18n::tr("リストの要素の型に `void` は使えない"))
+                                     i18n::format("`{}` の型引数に `void` は使えない", name))
                        .primary(type.args().front()->span()));
             return TypeKind::Error;
+        }
+        if (name == "Slice" || name == "Span") {
+            return result_.view_type(element, name == "Span");
         }
         return result_.list_type(element);
     }
@@ -2404,6 +2417,8 @@ private:
             case TypeKind::Param:
             case TypeKind::Function:
             case TypeKind::Pointer:
+            case TypeKind::Slice:
+            case TypeKind::SpanView:
             case TypeKind::ThreadScope:
             case TypeKind::ThreadHandle:
                 return false;
@@ -2482,6 +2497,8 @@ private:
             case TypeKind::Atomic:
             case TypeKind::Channel:
             case TypeKind::ThreadHandle:
+            case TypeKind::Slice:
+            case TypeKind::SpanView:
             case TypeKind::Array:
                 return has_unbound(type.element(), s);
             case TypeKind::Map:
@@ -2531,6 +2548,8 @@ private:
             case TypeKind::Atomic:
             case TypeKind::Channel:
             case TypeKind::ThreadHandle:
+            case TypeKind::Slice:
+            case TypeKind::SpanView:
             case TypeKind::Array:
                 unify(pattern.element(), actual.element(), s);
                 return;
@@ -4583,7 +4602,7 @@ private:
                 second_type = TypeKind::I32;
                 pair_ok = true;
                 tuple_pair = true;
-            } else if (iterable.is_list() || iterable.is_array()) {
+            } else if (iterable.is_list() || iterable.is_array() || iterable.is_view()) {
                 element = iterable.element();
                 first_type = iterable;
                 second_type = TypeKind::I32;
@@ -5387,6 +5406,13 @@ private:
             .mutates = false,
         },
         BuiltinMemberInfo{
+            .member = BuiltinMember::ListCapacity,
+            .object = TypeKind::List,
+            .name = "capacity",
+            .is_method = false,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
             .member = BuiltinMember::ListPush,
             .object = TypeKind::List,
             .name = "push",
@@ -5401,9 +5427,72 @@ private:
             .mutates = true,
         },
         BuiltinMemberInfo{
+            .member = BuiltinMember::WithSlice,
+            .object = TypeKind::List,
+            .name = "with_slice",
+            .is_method = true,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::WithSpan,
+            .object = TypeKind::List,
+            .name = "with_span",
+            .is_method = true,
+            .mutates = true,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::WithSlice,
+            .object = TypeKind::Array,
+            .name = "with_slice",
+            .is_method = true,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::WithSpan,
+            .object = TypeKind::Array,
+            .name = "with_span",
+            .is_method = true,
+            .mutates = true,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::ListLen,
+            .object = TypeKind::Slice,
+            .name = "len",
+            .is_method = false,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::ListLen,
+            .object = TypeKind::SpanView,
+            .name = "len",
+            .is_method = false,
+            .mutates = false,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::ListReserve,
+            .object = TypeKind::List,
+            .name = "reserve",
+            .is_method = true,
+            .mutates = true,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::ListSetAllocator,
+            .object = TypeKind::List,
+            .name = "set_allocator",
+            .is_method = true,
+            .mutates = true,
+        },
+        BuiltinMemberInfo{
             .member = BuiltinMember::ListClear,
             .object = TypeKind::List,
             .name = "clear",
+            .is_method = true,
+            .mutates = true,
+        },
+        BuiltinMemberInfo{
+            .member = BuiltinMember::ListClearKeepCapacity,
+            .object = TypeKind::List,
+            .name = "clear_keep_capacity",
             .is_method = true,
             .mutates = true,
         },
@@ -5842,9 +5931,13 @@ private:
     static bool usable_without_copy(BuiltinMember member) {
         switch (member) {
             case BuiltinMember::ListLen:
+            case BuiltinMember::ListCapacity:
             case BuiltinMember::ListPush:
             case BuiltinMember::ListPop:
+            case BuiltinMember::ListReserve:
+            case BuiltinMember::ListSetAllocator:
             case BuiltinMember::ListClear:
+            case BuiltinMember::ListClearKeepCapacity:
                 return true;
             default:
                 return false;
@@ -5878,11 +5971,22 @@ private:
     }
 
     // 組み込みのメソッドの引数の型。
-    static std::vector<Type> builtin_params(BuiltinMember member, Type object) {
+    std::vector<Type> builtin_params(BuiltinMember member, Type object) {
         switch (member) {
             case BuiltinMember::StringSplit:
             case BuiltinMember::StringContains:
                 return {TypeKind::String};
+            case BuiltinMember::WithSlice:
+            case BuiltinMember::WithSpan: {
+                const Type view =
+                    result_.view_type(object.element(), member == BuiltinMember::WithSpan);
+                return {TypeKind::I32, TypeKind::I32,
+                        result_.function_type(std::array{view}, TypeKind::Void)};
+            }
+            case BuiltinMember::ListReserve:
+                return {TypeKind::I32};
+            case BuiltinMember::ListSetAllocator:
+                return {TypeKind::I32, TypeKind::I32};
             case BuiltinMember::ListPush:
             case BuiltinMember::ListContains:
             case BuiltinMember::SetContains:
@@ -5896,12 +6000,14 @@ private:
             case BuiltinMember::StringLen:
             case BuiltinMember::StringChars:
             case BuiltinMember::ListLen:
+            case BuiltinMember::ListCapacity:
             case BuiltinMember::ArrayLen:
             case BuiltinMember::ListAsPtr:
             case BuiltinMember::ListAsMutPtr:
             case BuiltinMember::PointerReadCString:
             case BuiltinMember::ListPop:
             case BuiltinMember::ListClear:
+            case BuiltinMember::ListClearKeepCapacity:
             case BuiltinMember::MapLen:
             case BuiltinMember::MapClear:
             case BuiltinMember::MapKeys:
@@ -5969,6 +6075,7 @@ private:
                 return TypeKind::String;
             case BuiltinMember::StringLen:
             case BuiltinMember::ListLen:
+            case BuiltinMember::ListCapacity:
             case BuiltinMember::ArrayLen:
             case BuiltinMember::MapLen:
             case BuiltinMember::SetLen:
@@ -5977,6 +6084,10 @@ private:
                 return result_.list_type(TypeKind::String);
             case BuiltinMember::StringChars:
                 return result_.list_type(TypeKind::Char);
+            case BuiltinMember::WithSlice:
+            case BuiltinMember::WithSpan:
+            case BuiltinMember::ListReserve:
+            case BuiltinMember::ListSetAllocator:
             case BuiltinMember::StringContains:
             case BuiltinMember::ListContains:
             case BuiltinMember::MapContains:
@@ -5987,6 +6098,7 @@ private:
                 return TypeKind::Bool;
             case BuiltinMember::ListPush:
             case BuiltinMember::ListClear:
+            case BuiltinMember::ListClearKeepCapacity:
             case BuiltinMember::MapClear:
             case BuiltinMember::SetClear:
                 return TypeKind::Void;
@@ -7823,6 +7935,13 @@ private:
             return read_only_receiver(member->object());
         }
         if (const auto* index = ast::dyn_cast<ast::IndexExpr>(e)) {
+            const auto object = result_.type_of(*index->object());
+            if (object && object->kind() == TypeKind::Slice) {
+                return ReadOnly{.span = index->span(), .what = "Slice", .declared = std::nullopt};
+            }
+            if (object && object->kind() == TypeKind::SpanView) {
+                return std::nullopt;
+            }
             return read_only_root(index->object());
         }
         if (const auto* unary = ast::dyn_cast<ast::UnaryExpr>(e);
@@ -9396,6 +9515,19 @@ private:
                             BuiltinMember member, Type object) {
         const BuiltinMemberInfo& info = builtin_info(member);
         const std::vector<Type> params = builtin_params(member, object);
+        if (member == BuiltinMember::WithSpan || member == BuiltinMember::WithSlice) {
+            // 借用中に親の再確保で消えるフィールドや添字の一時参照を受け取らない。
+            const auto* name = ast::dyn_cast<ast::NameExpr>(strip_parens(callee.object()));
+            const auto symbol = name ? result_.symbol_of(*name) : std::nullopt;
+            const auto* var = symbol ? std::get_if<const Variable*>(&*symbol) : nullptr;
+            if (!var || (*var)->is_ref() || (*var)->is_const_ref() || callee.is_optional()) {
+                report(Diagnostic::error(
+                           Code::InvalidAssignmentTarget,
+                           i18n::format("`{}` はローカル変数または値引数に対して呼ぶ", info.name))
+                           .primary(callee.object()->span()));
+                return record(&expr, TypeKind::Error);
+            }
+        }
         if (member == BuiltinMember::PointerReadCString) {
             require_unsafe(expr.span(), i18n::tr("`read_c_string` でのポインタの指す先の読み取り"));
         }
@@ -9406,7 +9538,11 @@ private:
         }
         std::size_t i = 0;
         for (const ast::Expr* arg : expr.args()) {
-            const Type type = check_expr(arg, params.at(i));
+            const Type type =
+                params.at(i).is_function() &&
+                        (member == BuiltinMember::WithSlice || member == BuiltinMember::WithSpan)
+                    ? check_function_arg(arg, params.at(i), info.name, params.at(i).name())
+                    : check_expr(arg, params.at(i));
             require_type(arg, type, params.at(i), std::nullopt);
             ++i;
         }
@@ -10453,7 +10589,7 @@ private:
         if (object.is_error() || index.is_error()) {
             return record(&expr, TypeKind::Error);
         }
-        if (!object.is_list() && !object.is_array()) {
+        if (!object.is_list() && !object.is_array() && !object.is_view()) {
             auto d = Diagnostic::error(Code::InvalidOperandType,
                                        i18n::format("{} の値は添字で読めない", quoted(object)))
                          .primary(expr.object()->span(),

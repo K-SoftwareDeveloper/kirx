@@ -293,3 +293,27 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     )
     set_tests_properties(cli/llvm-ffi PROPERTIES LABELS cli TIMEOUT 240)
 endif()
+
+add_test(NAME cli/arena-escape
+    COMMAND ${CMAKE_COMMAND} -DKIRX=$<TARGET_FILE:kirx>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/arena_escape.cmake
+)
+set_tests_properties(cli/arena-escape PROPERTIES LABELS cli TIMEOUT 90)
+
+add_test(NAME cli/views
+    COMMAND ${CMAKE_COMMAND} -DKIRX=$<TARGET_FILE:kirx>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/views.cmake
+)
+set_tests_properties(cli/views PROPERTIES LABELS cli TIMEOUT 120)
+
+add_test(NAME cli/ownership
+    COMMAND ${CMAKE_COMMAND} -DKIRX=$<TARGET_FILE:kirx>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/ownership.cmake
+)
+set_tests_properties(cli/ownership PROPERTIES LABELS cli TIMEOUT 90)
+
+add_test(NAME cli/noalloc
+    COMMAND ${CMAKE_COMMAND} -DKIRX=$<TARGET_FILE:kirx>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/noalloc.cmake
+)
+set_tests_properties(cli/noalloc PROPERTIES LABELS cli TIMEOUT 60)

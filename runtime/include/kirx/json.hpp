@@ -172,7 +172,7 @@ private:
 
     Parsed<Json> parse_array(std::size_t nesting) {
         ++pos_; // [
-        std::vector<Json> items;
+        ListVector<Json> items;
         whitespace();
         if (take(']')) {
             return make_array(JsonArray{});
@@ -580,7 +580,7 @@ inline std::expected<Json, String> check_depth(Json value) {
     if (!object) {
         return std::nullopt;
     }
-    std::vector<String> keys;
+    ListVector<String> keys;
     keys.reserve(object->size());
     for (const auto& member : *object) {
         keys.push_back(member.first);

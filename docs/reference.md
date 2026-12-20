@@ -28,6 +28,7 @@ kirx の機能を種類ごとにまとめたものです。はじめての人は
 | 固定長の配列 | `f32[3]`。値は `[1.0, 2.0, 3.0]`、`v[i]`・`len` |
 | null を許す型 | `T?` |
 | コレクション | `List<T>`、`Map<K, V>`、`Set<T>` |
+| 部分参照 | `Slice<T>`（読み取り専用）、`Span<T>`（書き込み可能） |
 | 結果 | `Result<T, E>` |
 | 関数 | `fn(int, string) -> bool`、`fn()` |
 
@@ -58,6 +59,7 @@ void connect(string host, int port = 80, bool tls = false) { ... }
 connect("example.com", tls: true);      // 名前付き引数
 ```
 
+- [`noalloc`](spec.md#621-ヒープ確保を禁止する-noalloc) を引数の後ろに付けると、呼び出し先を含めてヒープ確保の可能性を検査する。例は `void update(ref int[2] xs) noalloc { xs[0]++; }`。確保の可能性がある場合は E0364 に呼び出し経路が出る。
 - 同じ名前で引数の違う関数を書ける（オーバーロード）。
 - 引数の受け取り方:
 
@@ -297,13 +299,17 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `println(x)` / `print(x)`: 整数・小数・`bool`・`char`・`string` を書く（`print` は改行なし）。
 - 文字列: `len` `split` `contains` `chars` `trim` `starts_with` `ends_with` `find` `replace` `to_upper` `to_lower` `repeat` `slice` `lines` `is_empty` `parse_int` `parse_float`、`List<string>` の `join`。
 - 文字: `is_digit` `is_alpha` `is_whitespace` `to_upper` `to_lower` `to_string`。
-- `List<T>`: `len` `push` `pop` `clear` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。
+- 固定長配列とリストの [部分参照](spec.md#slice-と-span) は `xs.with_slice(開始位置, 要素数, (s) { ... })` または `xs.with_span(開始位置, 要素数, (s) { ... })`。範囲が不正なら `false`。コールバックの中で `s.len` と `s[i]` を使える。
+- `List<T>`: `len` `capacity` `push` `pop` `clear` `clear_keep_capacity` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。`reserve(n)` は長さを変えずに少なくとも n 要素分を予約し、`capacity` で現在の容量を確認できる。`clear()` は容量も 0 にする。容量を保持して空にするには `clear_keep_capacity()` を使う。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
 - `Map<K, V>`: `m[k]`（なければ panic）、`m[k] = v`、`get`（`V?`）`contains` `remove` `clear` `keys` `values` `len`。リテラルは `["a": 1]`、空は `[]`。
 - `Set<T>`: `insert` `contains` `remove` `clear` `items` `len`。リテラルは `[1, 2]`。
 - `std.math`: `sqrt` `pow` `exp` `log` `log10` `sin` `cos` `tan` `atan2` `floor` `ceil` `round` `abs` `min` `max` `pi`。
 - `std.io`: `read_file` `write_file` `append_file` `read_bytes` `write_bytes`（`Result<…, string>`）、`file_exists` `read_line` `eprintln`。
 - `std.fs`: `join` `parent` `filename` `kind` `create_directories` `list_dir`（[パスとディレクトリの仕様](spec.md#127-stdfs)）。
 - `std.json`: `json.Value` の解析、文字列化、生成、型別の取り出し、オブジェクトの更新（[JSON の仕様](spec.md#128-stdjson)）。
+- [所有権と COW の計測](spec.md#所有権と-cow-の計測) は `KIRX_TRACE_OWNERSHIP=1` で所有権の移動などを表示する。`std.memory` の `list_cow_stats()`、`map_cow_stats()`、`set_cow_stats()` はスレッドごとの複製回数とバイト数を返す。`reset_cow_stats()` でリセットする。
+- `std.memory.aligned_buffer(bytes, alignment, id)` は 指定した境界に整列した、ゼロ初期化済みのバイト列を作る（[アロケータの仕様](spec.md#1210-stdmemory)）。
+- `memory.with_arena(bytes, body)` は一時領域を作り、`body` に確保元の ID を渡す。`memory.arena_used(id)` で使用量を取得し、使用中の領域がなければ `memory.reset_arena(id)` で再利用できる（[フレーム用 Arena](spec.md#フレーム用-arena)）。
 - `std.process.run(executable, args, cwd)`: 子プロセスを同期実行し、終了コードと標準出力・標準エラーのバイト列を返す（[子プロセスの仕様](spec.md#129-stdprocess)）。
 - バイト列: `s.bytes()` / `s.c_bytes()`（`List<u8>`。`c_bytes` は最後に 0）、`List<u8>` の `utf8()`（`string?`）。
 - `std.time`: `monotonic`（秒、`f64`）`millis`（`i64`）`sleep(秒)`。
@@ -417,6 +423,7 @@ void main() {
 
 | モジュール | 主なもの |
 |---|---|
+| `memory.pool` | [固定容量のオブジェクトプール](../lib/memory/README.md)。`pool.Pool<T>(capacity)`、`acquire`、`contains`、`get`、`set`、`release`、`size`、`capacity` |
 | `gfx.glfw` | `Glfw.init(InitOptions{platform})`（`Platform.Any` / `X11` / `Wayland`）、`open_window(w, h, title, WindowOptions)`、`poll_events` / `wait_events`、`time`、`platform`。`Window` の `should_close` `swap_buffers` `clear(r, g, b)` `make_context_current` `is_key_down(Key)` `is_mouse_down(MouseButton)` `cursor_pos` `size` `framebuffer_size` `set_title` |
 | `gfx.vulkan` | `Gpu.create_for_window` / `create_headless`、`create_shader(SPIR-V)`、`create_swapchain`、`create_render_target(w, h)`。`create_pipeline(vs, fs)`、`render(Color, fn(Frame))`、`Frame.draw(pipeline, 頂点の数)`、`RenderTarget.read_pixels()` |
 | `gfx.raw.glfw` / `gfx.raw.vk` | 生の層（unsafe で使う） |

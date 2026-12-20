@@ -182,13 +182,13 @@ public:
         : types_(types), local_count_(local_count), pinned_(pinned) {}
 
     // body を解析する。中のラムダの本体は lambdas に加える（後で別に解析する）。
-    // with_marks なら最後の使用に印を付ける（false なら、移さない変数を集めるだけ）。
-    void run(BlockStmt& body, std::vector<LambdaExpr*>& lambdas, bool with_marks) {
+    // uses を渡すと最後の使用に印を付ける（nullptr なら、移さない変数を集めるだけ）。
+    void run(BlockStmt& body, std::vector<LambdaExpr*>& lambdas, std::vector<OwnershipUse>* uses) {
         lambdas_ = &lambdas;
         stmt(body, {});
-        if (with_marks) {
+        if (uses) {
             liveness();
-            mark();
+            mark(*uses);
         }
     }
 
@@ -443,7 +443,7 @@ private:
         }
     }
 
-    void mark() {
+    void mark(std::vector<OwnershipUse>& uses) {
         for (std::size_t n = 0; n < nodes_.size(); ++n) {
             Node& node = nodes_.at(n);
             if (node.expr == nullptr) {
@@ -453,9 +453,14 @@ private:
             if (node.let != nullptr) {
                 consider(node.expr, candidates); // 変数の初期化式
             }
-            find_candidates(*node.expr, candidates);
+            find_candidates(*node.expr, candidates, uses);
             for (LocalRefExpr* ref : candidates) {
                 const Local& local = ref->local();
+                const auto type = local.type();
+                if (type.is_struct() || type.is_array() || type.is_list() || type.is_map() ||
+                    type.is_set()) {
+                    uses.push_back({ref, false});
+                }
                 const std::uint32_t i = local.index();
                 if (!sema::Analysis::is_copyable(local.type())) {
                     // コピーできない値は必ず移す（移した後に使わないことは意味解析で確かめて
@@ -489,7 +494,8 @@ private:
     }
 
     // e の中で、値を受け取る位置（その値をコピーして持つ所）にある変数の参照を集める。
-    static void find_candidates(Expr& e, std::vector<LocalRefExpr*>& out) {
+    static void find_candidates(Expr& e, std::vector<LocalRefExpr*>& out,
+                                std::vector<OwnershipUse>& uses) {
         if (isa<LambdaExpr>(e)) {
             return;
         }
@@ -543,12 +549,17 @@ private:
                 break;
         }
         for (const ExprSlot& slot : expr_slots(e)) {
-            find_candidates(**slot.expr, out);
+            if (slot.role == SlotRole::Borrow) {
+                if (auto* ref = dyn_cast<LocalRefExpr>(*slot.expr)) {
+                    uses.push_back({ref, true});
+                }
+            }
+            find_candidates(**slot.expr, out, uses);
         }
     }
 };
 
-void mark_function(TypeInspector& types, const Function& fn) {
+void mark_function(TypeInspector& types, const Function& fn, std::vector<OwnershipUse>& uses) {
     BlockStmt* body = fn.body();
     if (body == nullptr) {
         return;
@@ -556,7 +567,7 @@ void mark_function(TypeInspector& types, const Function& fn) {
     const std::size_t count = fn.locals().size();
     std::vector<bool> pinned(count, false);
     for (const Local* param : fn.params()) {
-        if (param->is_ref()) {
+        if (param->is_ref() || param->is_const_ref()) {
             pinned.at(param->index()) = true;
         }
     }
@@ -565,15 +576,15 @@ void mark_function(TypeInspector& types, const Function& fn) {
     {
         std::vector<LambdaExpr*> lambdas;
         Unit probe{types, count, pinned};
-        probe.run(*body, lambdas, false);
+        probe.run(*body, lambdas, nullptr);
         for (std::size_t i = 0; i < lambdas.size(); ++i) {
             Unit inner{types, count, pinned};
-            inner.run(*lambdas.at(i)->body(), lambdas, false);
+            inner.run(*lambdas.at(i)->body(), lambdas, nullptr);
         }
     }
     std::vector<LambdaExpr*> lambdas;
     Unit unit{types, count, pinned};
-    unit.run(*body, lambdas, true);
+    unit.run(*body, lambdas, &uses);
     for (std::size_t i = 0; i < lambdas.size(); ++i) {
         const LambdaExpr* lambda = lambdas.at(i);
         // ラムダの中では、キャプチャした変数はラムダが持つコピー（const）なので移さない
@@ -584,7 +595,7 @@ void mark_function(TypeInspector& types, const Function& fn) {
             }
         }
         Unit inner{types, count, inner_pinned};
-        inner.run(*lambda->body(), lambdas, true);
+        inner.run(*lambda->body(), lambdas, &uses);
     }
 }
 
@@ -604,12 +615,13 @@ bool is_movable_type(const Module& module, Type type) {
 
 void mark_last_uses(Module& module) { // NOLINT(misc-const-correctness): 式に印を付ける
     TypeInspector types{module};
+    module.ownership_uses.clear();
     for (const Function* fn : module.functions()) {
-        mark_function(types, *fn);
+        mark_function(types, *fn, module.ownership_uses);
     }
     for (const Struct* st : module.structs()) {
         for (const Function* fn : st->methods()) {
-            mark_function(types, *fn);
+            mark_function(types, *fn, module.ownership_uses);
         }
     }
 }

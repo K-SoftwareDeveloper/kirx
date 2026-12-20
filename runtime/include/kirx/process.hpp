@@ -201,7 +201,7 @@ private:
 };
 
 inline Outcome<Bytes> read_pipe(Handle handle) {
-    std::vector<std::uint8_t> bytes;
+    ListVector<std::uint8_t> bytes;
     std::array<std::uint8_t, 8192> buffer{};
     for (;;) {
         DWORD count = 0;
@@ -371,7 +371,7 @@ inline ssize_t read_retry(int fd, void* buffer, std::size_t size) noexcept {
 }
 
 inline Outcome<Bytes> read_pipe(Fd fd) {
-    std::vector<std::uint8_t> bytes;
+    ListVector<std::uint8_t> bytes;
     std::array<std::uint8_t, 8192> buffer{};
     for (;;) {
         const auto count = read_retry(fd.get(), buffer.data(), buffer.size());

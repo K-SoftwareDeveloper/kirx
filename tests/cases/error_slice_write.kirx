@@ -1,0 +1,6 @@
+void main() {
+    List<int> xs = [1];
+    xs.with_slice(0, 1, (s) {
+        s[0] = 3; // expect-error: E0309
+    });
+}

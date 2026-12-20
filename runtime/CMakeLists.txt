@@ -5,6 +5,8 @@
 
 # ヘッダを追加したらここに書き足す
 set(KIRX_RT_HEADERS
+    kirx/allocator.hpp
+    kirx/arena.hpp
     kirx/box.hpp
     kirx/convert.hpp
     kirx/defer.hpp
@@ -16,6 +18,7 @@ set(KIRX_RT_HEADERS
     kirx/json.hpp
     kirx/json_value.hpp
     kirx/lang.hpp
+    kirx/cow.hpp
     kirx/list.hpp
     kirx/map.hpp
     kirx/panic.hpp
@@ -28,6 +31,7 @@ set(KIRX_RT_HEADERS
     kirx/string.hpp
     kirx/text_math.hpp
     kirx/unique.hpp
+    kirx/view.hpp
 )
 
 add_library(kirx_rt INTERFACE)

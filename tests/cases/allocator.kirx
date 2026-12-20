@@ -1,0 +1,32 @@
+import std.memory;
+import cpp "allocator_demo.hpp";
+
+extern cpp "allocator_demo" {
+    bool install_counter();
+    int live_buffers();
+}
+
+void main() {
+    List<int> values = [];
+    println(values.set_allocator(0, 64)); // expect: true
+    values.push(42);
+    println(values.set_allocator(0, 16)); // expect: false
+    auto copy = values;
+    copy[0] = 7;
+    println(values[0]); // expect: 42
+    values.clear();
+    println(values.set_allocator(0, 3)); // expect: false
+    println(values.set_allocator(42, 64)); // expect: false
+
+    println(install_counter()); // expect: true
+    println(values.set_allocator(42, 64)); // expect: true
+    values.push(1);
+    auto bytes = memory.aligned_buffer(1024, 256, 42).unwrap();
+    println(live_buffers()); // expect: 2
+    println(bytes.len); // expect: 1024
+    println(bytes[0] == 0); // expect: true
+    values.clear();
+    bytes.clear();
+    println(live_buffers()); // expect: 0
+    println(memory.aligned_buffer(-1, 256, 0) == null); // expect: true
+}
