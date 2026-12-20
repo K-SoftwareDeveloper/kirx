@@ -1,0 +1,40 @@
+import std.simd;
+
+void main() {
+    List<f32> xs = [9.0, 2.0, 4.0, 6.0, 8.0];
+    simd.f32x4 a = simd.load(xs, 1).unwrap();
+    simd.f32x4 b = simd.splat(2.0);
+    simd.f32x4 v = (a + b) * b - a / b;
+    List<f32> copy = xs;
+    println(simd.store(ref xs, 1, v)); // expect: true
+    println(xs[0]); // expect: 9.0
+    println(xs[1]); // expect: 7.0
+    println(xs[2]); // expect: 10.0
+    println(xs[3]); // expect: 13.0
+    println(xs[4]); // expect: 16.0
+    println(copy[1]); // expect: 2.0
+    println(simd.load(xs, -1) == null); // expect: true
+    println(simd.load(xs, 2) == null); // expect: true
+    println(simd.load(xs, 2147483647) == null); // expect: true
+    println(simd.store(ref xs, -1, a)); // expect: false
+    println(simd.store(ref xs, 2, a)); // expect: false
+    println(simd.store(ref xs, 2147483647, a)); // expect: false
+    println(xs[2]); // expect: 10.0
+    simd.f32x4 saved = a;
+    a.lanes[0] = 99.0;
+    println(saved.lanes[0]); // expect: 2.0
+    simd.f32x4 zero = simd.splat(0.0);
+    simd.f32x4 quot = saved / zero;
+    println(quot.lanes[0] > 1.0e30); // expect: true
+    simd.f32x4 nan = zero / zero;
+    println(nan.lanes[0] != nan.lanes[0]); // expect: true
+    List<f32> tiny = [1.0, 2.0, 3.0];
+    println(simd.load(tiny, 0) == null); // expect: true
+    println(simd.store(ref tiny, 0, a)); // expect: false
+    tiny.push(4.0);
+    println(simd.store(ref tiny, 0, saved)); // expect: true
+    println(simd.load(tiny, 0).unwrap().lanes[3]); // expect: 8.0
+    List<f32> short = [];
+    println(simd.load(short, 0) == null); // expect: true
+    println(simd.store(ref short, 0, b)); // expect: false
+}

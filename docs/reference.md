@@ -303,6 +303,7 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `List<T>`: `len` `capacity` `push` `pop` `clear` `clear_keep_capacity` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。`reserve(n)` は長さを変えずに少なくとも n 要素分を予約し、`capacity` で現在の容量を確認できる。`clear()` は容量も 0 にする。容量を保持して空にするには `clear_keep_capacity()` を使う。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
 - `Map<K, V>`: `m[k]`（なければ panic）、`m[k] = v`、`get`（`V?`）`contains` `remove` `clear` `keys` `values` `len`。リテラルは `["a": 1]`、空は `[]`。
 - `Set<T>`: `insert` `contains` `remove` `clear` `items` `len`。リテラルは `[1, 2]`。
+- `std.simd` は [4 要素のベクトル演算](spec.md#1211-stdsimd) を提供する。`f32x4`、`load`、`store`、`splat`、`accelerated`。
 - `std.math`: `sqrt` `pow` `exp` `log` `log10` `sin` `cos` `tan` `atan2` `floor` `ceil` `round` `abs` `min` `max` `pi`。
 - `std.io`: `read_file` `write_file` `append_file` `read_bytes` `write_bytes`（`Result<…, string>`）、`file_exists` `read_line` `eprintln`。
 - `std.fs`: `join` `parent` `filename` `kind` `create_directories` `list_dir`（[パスとディレクトリの仕様](spec.md#127-stdfs)）。
