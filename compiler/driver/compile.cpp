@@ -10,12 +10,15 @@
 #include "sema/type.hpp"
 #include "source/source_manager.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <format>
 #include <map>
 #include <memory>
 #include <optional>
+#include <print>
 #include <span>
 #include <string>
 #include <string_view>
@@ -84,6 +87,89 @@ std::filesystem::path overlay_key(const std::filesystem::path& path) {
     return absolute.lexically_normal();
 }
 
+// パディングやヒープ領域を含めず、確実に分かる値部分だけを数える。
+// しきい値に達したら打ち切り、巨大な入れ子でもオーバーフローさせない。
+constexpr std::uint64_t kLargeCopy = 1024;
+
+struct CopySize {
+    std::map<const sema::Struct*, std::uint64_t> sizes;
+
+    std::uint64_t bytes(sema::Type type) {
+        if (type.is_array()) {
+            return std::min(kLargeCopy, type.array_size() * bytes(type.element()));
+        }
+        if (type.is_struct()) {
+            const auto* st = type.as_struct();
+            auto [it, inserted] = sizes.try_emplace(st, 0);
+            if (inserted) {
+                for (const auto* field : st->fields()) {
+                    it->second = std::min(kLargeCopy, it->second + bytes(field->type()));
+                    if (it->second == kLargeCopy) {
+                        break;
+                    }
+                }
+            }
+            return it->second;
+        }
+        if (type.is_bool()) {
+            return 1;
+        }
+        if (type.is_char() || type.is_float()) {
+            return type.kind() == sema::TypeKind::F64 ? 8 : 4;
+        }
+        return type.bit_width() / 8;
+    }
+};
+
+void diagnose_copies(const kir::Module& module, const source::SourceManager& sources,
+                     diag::DiagnosticEngine& diagnostics) {
+    const auto* setting = std::getenv("KIRX_TRACE_OWNERSHIP");
+    const bool trace = setting && std::string_view{setting} == "1";
+    CopySize size;
+    for (const auto& [ref, borrowed] : module.ownership_uses) {
+        const auto type = ref->type();
+        const bool shared = type.is_list() || type.is_map() || type.is_set();
+        const bool warn = !borrowed && !ref->is_move() && !shared && size.bytes(type) >= kLargeCopy;
+        if (!trace && !warn) {
+            continue;
+        }
+        const auto span = ref->span();
+        const auto& file = sources.file(span.file);
+        const auto name = ref->local().name();
+        if (name.empty() || file.text().substr(span.begin, span.size()) != name) {
+            continue; // flatten が作った一時変数など
+        }
+        const auto pos = file.line_column(span.begin);
+        if (trace) {
+            std::println(stderr, "{}:{}:{} kirx-ownership {} {} {}", file.path(), pos.line,
+                         pos.column,
+                         borrowed         ? "borrow"
+                         : ref->is_move() ? "move"
+                         : shared         ? "share"
+                                          : "copy",
+                         name, type.name());
+        }
+        if (warn) {
+            if (pos.line > 1) {
+                const auto prev = file.line_text(pos.line - 1);
+                const auto start = prev.find_first_not_of(" \t");
+                if (start != std::string_view::npos &&
+                    prev.substr(start) == "// kirx:allow(W0004)") {
+                    continue;
+                }
+            }
+            diagnostics.report(
+                diag::Diagnostic::warning(
+                    diag::Code::LargeCopy,
+                    i18n::format("`{}` を暗黙にコピーしている（{} バイト以上）", name, kLargeCopy))
+                    .primary(span)
+                    .help(
+                        i18n::tr("読み取りだけなら const ref を使う。意図したコピーなら直前の行に "
+                                 "// kirx:allow(W0004) と書く")));
+        }
+    }
+}
+
 // compile_program と compile_program_files の本体。KIR まで作って generate に渡す。
 template <typename Generate>
 auto compile_with(std::span<const Package> packages, const std::filesystem::path& root_file,
@@ -116,6 +202,7 @@ auto compile_with(std::span<const Package> packages, const std::filesystem::path
     }
 
     const kir::Module module = kir::lower(analysis);
+    diagnose_copies(module, sources, diagnostics);
     return generate(module, cpp_options);
 }
 

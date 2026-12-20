@@ -1,0 +1,22 @@
+struct Block {
+    int[256] data;
+};
+
+void borrow(const ref Block b) {}
+void take(Block b) {}
+
+void main() {
+    int[256] buf = [];
+    Block a = Block{buf};
+    borrow(a);
+    take(a);
+    // kirx:allow(W0004)
+    auto saved = a;
+    int[255] small = [];
+    auto other = small;
+    List<int> xs = [1, 2];
+    auto alias = xs;
+    println(xs.len);
+    auto moved = alias;
+    println(moved.len);
+}

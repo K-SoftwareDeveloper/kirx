@@ -528,6 +528,11 @@ constexpr std::array kCodes{
         .id = "W0003",
         .summary = "新しい値を返すだけのメソッド（`map` など）の結果を使っていない",
     },
+    CodeInfo{
+        .code = Code::LargeCopy,
+        .id = "W0004",
+        .summary = "大きな値を暗黙にコピーしている",
+    },
 };
 
 // 表の i 番目が Code の値 i に当たること（code_info() が添字で引くため）

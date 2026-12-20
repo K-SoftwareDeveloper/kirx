@@ -1,0 +1,53 @@
+import std.memory;
+
+struct Point {
+    int x;
+};
+
+int read(const ref List<int> xs) => xs[0];
+
+void main() {
+    memory.reset_cow_stats();
+    Point p = Point{4};
+    auto q = p;
+    q.x = 9;
+    println(p.x); // expect: 4
+    List<int> xs = [1, 2, 3];
+    println(read(xs)); // expect: 1
+    auto alias = xs;
+    println(memory.list_cow_stats().0); // expect: 0
+    alias[0] = 42;
+    alias.push(4);
+    println(xs[0]); // expect: 1
+    auto moved = alias;
+    moved[0] = 99;
+    auto l = memory.list_cow_stats();
+    println("{l.0} {l.1}"); // expect: 1 12
+    Map<int, int> scores = [1: 2, 3: 4];
+    auto copy = scores;
+    copy[1] = 8;
+    println(scores[1]); // expect: 2
+    auto m = memory.map_cow_stats();
+    println("{m.0} {m.1}"); // expect: 1 16
+    Set<int> ids = [1, 2];
+    auto more = ids;
+    more.insert(3);
+    println(ids.len); // expect: 2
+    auto s = memory.set_cow_stats();
+    println("{s.0} {s.1}"); // expect: 1 8
+    memory.reset_cow_stats();
+    println(memory.map_cow_stats().1); // expect: 0
+    auto reserved = xs;
+    reserved.reserve(128);
+    println(xs.len); // expect: 3
+    auto snapshot = reserved;
+    reserved.clear_keep_capacity();
+    println(snapshot.len); // expect: 3
+    auto detached = memory.list_cow_stats();
+    println("{detached.0} {detached.1}"); // expect: 1 12
+    List<bool> bits = [false, true, false, true, false, true, false, true, false];
+    auto flags = bits;
+    flags[0] = true;
+    println(bits[0]); // expect: false
+    println(memory.list_cow_stats().1); // expect: 14
+}

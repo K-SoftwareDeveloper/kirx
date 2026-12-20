@@ -31,6 +31,10 @@ constexpr NativeFunction function(std::string_view module, std::string_view name
 }
 
 constexpr std::array kFunctions{
+    function("memory", "reset_cow_stats", "void()", "memory_reset_cow_stats"),
+    function("memory", "list_cow_stats", "Tuple<u64, u64>()", "memory_list_cow_stats"),
+    function("memory", "map_cow_stats", "Tuple<u64, u64>()", "memory_map_cow_stats"),
+    function("memory", "set_cow_stats", "Tuple<u64, u64>()", "memory_set_cow_stats"),
     function("memory", "aligned_buffer", "List<u8>?(int, int, int)", "memory_aligned_buffer"),
     function("memory", "with_arena", "bool(int, Callback<int>)", "memory_with_arena"),
     function("memory", "reset_arena", "bool(int)", "memory_reset_arena"),
