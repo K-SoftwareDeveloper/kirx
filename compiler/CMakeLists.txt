@@ -226,6 +226,7 @@ add_library(kirx_driver STATIC
     driver/add.cpp
     driver/bundled.cpp
     driver/compile.cpp
+    driver/noalloc.cpp
     driver/deps.cpp
     driver/llvm_build.cpp
     driver/manifest.cpp

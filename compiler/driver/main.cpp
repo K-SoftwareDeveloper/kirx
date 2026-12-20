@@ -442,8 +442,10 @@ analyze_llvm(std::span<const kirx::driver::Package> packages, const std::filesys
         return std::nullopt;
     }
     std::string reason;
-    auto ir = kirx::codegen::generate_llvm(kirx::kir::lower(*program->analysis), sources,
-                                           kirx::driver::clang_major_version, &reason);
+    auto module = program->checked_module ? std::move(*program->checked_module)
+                                          : kirx::kir::lower(*program->analysis);
+    auto ir =
+        kirx::codegen::generate_llvm(module, sources, kirx::driver::clang_major_version, &reason);
     if (!ir) {
         std::println(stderr, "Unsupported LLVM input: {}",
                      reason.empty() ? "unsupported type, expression or statement" : reason);

@@ -1301,7 +1301,7 @@ enum class FunctionKind : std::uint8_t {
     Destructor,
 };
 
-// メソッドに付く修飾。トップレベルの関数ではすべて false / なし。
+// 関数とメソッドに付く修飾。
 struct FunctionModifiers {
     FunctionKind kind = FunctionKind::Normal;
     Access access = Access::Default;
@@ -1320,6 +1320,7 @@ struct FunctionModifiers {
     // `extern cpp` の中の定数 `const i32 GLFW_KEY_ESCAPE;`（引数のない関数として表す。
     // 名前だけで値として使う）。
     bool is_constant = false;
+    bool noalloc = false;
 };
 
 // 関数の宣言 `int add(int a, int b) { ... }`。struct のメソッドもこれで表す。

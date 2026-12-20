@@ -59,6 +59,7 @@ void connect(string host, int port = 80, bool tls = false) { ... }
 connect("example.com", tls: true);      // 名前付き引数
 ```
 
+- [`noalloc`](spec.md#621-ヒープ確保を禁止する-noalloc) を引数の後ろに付けると、呼び出し先を含めてヒープ確保の可能性を検査する。例は `void update(ref int[2] xs) noalloc { xs[0]++; }`。確保の可能性がある場合は E0364 に呼び出し経路が出る。
 - 同じ名前で引数の違う関数を書ける（オーバーロード）。
 - 引数の受け取り方:
 

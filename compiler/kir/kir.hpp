@@ -1448,12 +1448,16 @@ public:
     // `extern cpp` の定数（cpp_name() の値を読む。ラッパーを作らない）なら true。
     [[nodiscard]] bool is_constant() const { return is_constant_; }
 
+    [[nodiscard]] bool noalloc() const { return noalloc_; }
+    void set_noalloc(bool value) { noalloc_ = value; }
+
     void set_constant(bool value) { is_constant_ = value; }
 
 private:
     std::string_view name_;
     std::string_view cpp_name_;
     bool is_constant_ = false;
+    bool noalloc_ = false;
     std::span<const Type> type_params_;
     std::uint32_t module_ = 0;
     Type return_type_;

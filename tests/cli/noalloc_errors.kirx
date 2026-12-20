@@ -1,0 +1,65 @@
+import cpp "<cstdlib>";
+
+extern cpp "std" {
+    int abs(int x);
+}
+
+void grow(ref List<int> xs) {
+    xs.push(1);
+}
+
+void helper(ref List<int> xs) {
+    grow(ref xs);
+}
+
+void tick(ref List<int> xs) noalloc {
+    helper(ref xs);
+}
+
+void write(ref List<int> xs) noalloc {
+    xs[0] = 1;
+}
+
+int indirect(fn(int) -> int f) noalloc => f(1);
+
+int externalCall() noalloc => abs(-1);
+
+void later(ref List<int> xs) noalloc {
+    defer grow(ref xs);
+}
+
+void main() {}
+
+void create() noalloc {
+    List<int> values = [1, 2];
+}
+
+void change(ref Map<int, int> scores) noalloc {
+    scores[1] = 2;
+}
+
+void addId(ref Set<int> ids) noalloc {
+    ids.insert(2);
+}
+
+struct Defaults {
+    List<int> values = [1];
+}
+
+void defaults() noalloc {
+    auto d = Defaults{};
+}
+
+class Actor {
+    public virtual int id() const => 1;
+}
+
+int dispatch(Actor actor) noalloc => actor.id();
+
+void recurse(int n, ref List<int> xs) noalloc {
+    if (n > 0) {
+        recurse(n - 1, ref xs);
+    } else {
+        grow(ref xs);
+    }
+}
