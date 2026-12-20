@@ -51,6 +51,7 @@ add_executable(kirx_unit_tests
     runtime_thread_test.cpp
     runtime_stdlib_test.cpp
     runtime_string_test.cpp
+    simd_test.cpp
     sema_test.cpp
     sema_type_test.cpp
     snapshot_expectation_test.cpp

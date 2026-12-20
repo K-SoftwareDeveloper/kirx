@@ -164,3 +164,41 @@ void main() {
 `contains(point)` は点が6平面の内側または境界上にあるかを調べる。`intersects(box)` は各平面の法線方向に最も遠い頂点を調べ、箱全体が一つでも平面の外側にあれば偽を返す。境界の丸め誤差による描画漏れを抑えるため、クリップ座標 w の各項の絶対値の和に 1e−6 を掛けた余裕を設ける。視錐台の角の近くでは交差しない箱も描画候補に残ることがある。
 
 [レイの境界条件と Vulkan・DX12 用のカリングを検証するテスト](../../tests/projects/geometry/src/main.kirx)
+
+# math.simd
+
+`simd.transform_vec4s(matrix, ref points)` は、列優先の `Mat4` と `List<f32>` に並べた同次座標の積を、元のリストに書き戻す。4 要素ごとに `Mat4.mul(Vec4{x, y, z, w})` を適用するのと同じ順序で計算する。透視除算は行わない。
+
+```cpp
+import math.matrix { Mat4 };
+import math.vector { Vec3 };
+import math.simd;
+
+int main() {
+    Mat4 m = Mat4.translation(Vec3{10.0, 0.0, 0.0});
+    List<f32> points = [1.0, 2.0, 3.0, 1.0, 1.0, 2.0, 3.0, 0.0];
+    if (simd.transform_vec4s(m, ref points)) {
+        println(points[0]); // 11。位置 (w = 1) には平行移動を適用
+        println(points[4]); // 1。方向 (w = 0) には適用しない
+    }
+    println(simd.backend());
+    return 0;
+}
+```
+
+空のリストも成功する。要素数が 4 の倍数でなければリストを変更せず `false` を返す。ほかのリストと記憶領域を共有している場合は書き込み時に複製する。C++ 連携を使うため、既定の C++ バックエンドで利用する。
+
+## CPU と処理の選択
+
+| CPU・ビルド環境 | `simd.backend()` | ループ 1 回の処理 |
+| --- | --- | --- |
+| x86 GCC / Clang、AVX・AVX2（OS が AVX 状態保存に対応） | `avx` | 2 座標、端数はスカラー |
+| x86 GCC / Clang、SSE2・SSE4.1・SSE4.2 | `sse2` | 1 座標の 4 成分 |
+| AArch64、NEON 有効のビルド | `neon` | 1 座標の 4 成分 |
+| 上記以外（32 ビット ARM を含む） | `scalar` | スカラー式 |
+
+x86 では実行時に AVX、SSE2 の順に確認する。この積に必要な浮動小数点演算は SSE2 と AVX で足りるため、SSE4 専用命令や AVX2 専用命令は使わない。AArch64 ではコンパイル対象の NEON サポートを使う。配布用バイナリ全体に `-mavx` や `-march=native` を指定すると、選択処理の外でもその命令が必要になるので注意。
+
+検証用の環境変数 `KIRX_MATH_SIMD` は初回呼び出し時に読み取る。未設定または `auto` で自動選択。`scalar`、`sse2`、`sse4.1`、`avx`、`avx2`、`neon` は指定した機能が利用可能な場合だけ上表の処理を使う。非対応の指定や未知の値は `scalar` になる。
+
+[性能と数値誤差の比較](../../tools/benchmarks/README.md#同次座標の一括変換)
