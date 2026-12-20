@@ -121,3 +121,46 @@ void main() {
 シェーダーへは `projection * view * model` の `data` を列優先で渡す。GLSL は `mvp * vec4(position, 1.0)`、HLSL は `column_major float4x4 mvp` と `mul(mvp, float4(position, 1.0))` を使う。Vulkan でビューポート高を負にして Y を反転する場合、投影側は `flip_y: false` にして二重反転を避ける。
 
 [両方の投影と逆変換を CPU で確認するテスト](../../tests/projects/matrix/src/main.kirx)
+
+# math.geometry
+
+3D のレイ判定と視錐台カリング。位置・方向には `Vec3` を使い、すべて同じ座標系で渡す。以下では、カメラの前方に置いた箱を描画候補に残し、画面中央から伸ばしたレイが箱に入る点を求める。
+
+```cpp
+import math.geometry { AABB, Ray, RayHit, Frustum };
+import math.matrix { Mat4 };
+import math.vector { Vec3 };
+
+void main() {
+    Vec3 eye = Vec3{};
+    Vec3 forward = Vec3{0.0, 0.0, -1.0};
+    auto view = Mat4.look_at(eye, forward, Vec3{0.0, 1.0, 0.0}).unwrap();
+    auto projection = Mat4.perspective(1.2, 1.6, 0.1, 100.0, flip_y: true).unwrap();
+    auto camera = Frustum.from_matrix(projection * view).unwrap();
+    AABB box = AABB{Vec3{-1.0, -1.0, -5.0}, Vec3{1.0, 1.0, -3.0}};
+    if (camera.intersects(box)) {
+        Ray ray = Ray{eye, forward};
+        if (RayHit hit = ray.intersect_aabb(box)) {
+            println(hit.enter);           // 3.0
+            println(hit.exit);            // 5.0
+            println(ray.at(hit.enter).z); // -3.0
+        }
+    }
+}
+```
+
+## 箱・平面・レイ
+
+- `AABB{min, max}` は座標軸に平行な箱。`valid()` は各軸で最小値が最大値以下なら真。厚み 0 も有効。`contains(point)` と `intersects(other)` は面・辺・頂点での接触を含む。
+- `Plane{normal, offset}` は `normal · p + offset = 0` を満たす平面。法線の正規化は不要。`Plane.from_point(point, normal)` はゼロ法線なら `null`。`evaluate(p)` は式の左辺、`signed_distance(p)` は法線側を正とする符号付き距離（無効な法線なら `null`）。`intersects(box)` は平面が箱に触れるか横切るときに真。
+- `Ray{origin, direction}` は `t >= 0` の半直線。`at(t)` は `origin + direction * t`。方向は自動で正規化しない。方向が単位ベクトルのときだけ t が距離になる。
+- `ray.intersect_aabb(box)` は `RayHit?` を返す。`enter` と `exit` は箱の中にいる区間の両端（`f64`）。内部から始まる場合は `enter = 0`、一点だけに触れるときは両端が同じ値になる。平行な軸では除算を行わず、始点がその軸の範囲内かを判定する。
+- `ray.intersect_plane(plane)` は交点の t（`f64?`）を返す。始点が平面上なら平面に沿う場合も 0。平行で離れている場合、交点が背後にある場合は `null`。ゼロ方向のレイ、無効な箱や平面との交差判定も `null`。
+
+## 視錐台カリング
+
+`Frustum.from_matrix(projection * view)` はワールド空間の視錐台を作る。列優先の行列から行を読み出し、クリップ空間の `-w ≤ x,y ≤ w` と `0 ≤ z ≤ w` に対応する内向きの6平面を抽出する。前節の右手系・左手系のどちらでも同じ手順を使う。いずれかの法線がゼロになる退化行列や無限遠面は未対応で、結果は `null`。
+
+`contains(point)` は点が6平面の内側または境界上にあるかを調べる。`intersects(box)` は各平面の法線方向に最も遠い頂点を調べ、箱全体が一つでも平面の外側にあれば偽を返す。境界の丸め誤差による描画漏れを抑えるため、クリップ座標 w の各項の絶対値の和に 1e−6 を掛けた余裕を設ける。視錐台の角の近くでは交差しない箱も描画候補に残ることがある。
+
+[レイの境界条件と Vulkan・DX12 用のカリングを検証するテスト](../../tests/projects/geometry/src/main.kirx)

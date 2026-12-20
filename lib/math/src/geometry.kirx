@@ -1,0 +1,205 @@
+/// 3D のレイ判定と視錐台カリング。境界は内側として扱う。
+import math.vector { Vec3, Vec4 };
+import math.matrix { Mat4 };
+import std.math;
+
+f64 dot(Vec3 a, Vec3 b) => f64(a.x) * f64(b.x) + f64(a.y) * f64(b.y) + f64(a.z) * f64(b.z);
+
+f64 abs64(f64 x) {
+    if (x < 0.0) {
+        return -x;
+    }
+    return x;
+}
+
+public struct AABB {
+    Vec3 min;
+    Vec3 max;
+
+    bool valid() const => min.x <= max.x && min.y <= max.y && min.z <= max.z;
+
+    bool contains(Vec3 p) const {
+        return p.x >= min.x && p.x <= max.x &&
+            p.y >= min.y && p.y <= max.y &&
+            p.z >= min.z && p.z <= max.z;
+    }
+
+    bool intersects(AABB other) const {
+        return valid() && other.valid() &&
+            min.x <= other.max.x && max.x >= other.min.x &&
+            min.y <= other.max.y && max.y >= other.min.y &&
+            min.z <= other.max.z && max.z >= other.min.z;
+    }
+
+    // 法線方向に最も遠い頂点。
+    Vec3 support(Vec3 normal) const {
+        Vec3 p = max;
+        if (normal.x < 0.0) {
+            p.x = min.x;
+        }
+        if (normal.y < 0.0) {
+            p.y = min.y;
+        }
+        if (normal.z < 0.0) {
+            p.z = min.z;
+        }
+        return p;
+    }
+};
+
+public struct Plane {
+    Vec3 normal;
+    f64 offset;
+
+    static Plane? from_point(Vec3 point, Vec3 normal) {
+        if (normal == Vec3{}) {
+            return null;
+        }
+        return Plane{normal, -dot(normal, point)};
+    }
+
+    f64 evaluate(Vec3 point) const => dot(normal, point) + offset;
+
+    f64? signed_distance(Vec3 point) const {
+        if (normal == Vec3{}) {
+            return null;
+        }
+        return evaluate(point) / math.sqrt(dot(normal, normal));
+    }
+
+    bool intersects(AABB box) const {
+        return box.valid() && normal != Vec3{} &&
+            evaluate(box.support(normal)) >= 0.0 && evaluate(box.support(-normal)) <= 0.0;
+    }
+};
+
+public struct RayHit {
+    f64 enter;
+    f64 exit;
+};
+
+// 1 軸の区間と交差する範囲だけを残す。exit < 0 はまだ上限がない状態。
+bool clip_axis(ref RayHit hit, f32 origin, f32 direction, f32 low, f32 high) {
+    if (direction == 0.0) {
+        return origin >= low && origin <= high;
+    }
+    f64 a = (f64(low) - f64(origin)) / f64(direction);
+    f64 b = (f64(high) - f64(origin)) / f64(direction);
+    if (a > b) {
+        f64 tmp = a;
+        a = b;
+        b = tmp;
+    }
+    if (a > hit.enter) {
+        hit.enter = a;
+    }
+    if (hit.exit < 0.0 || b < hit.exit) {
+        hit.exit = b;
+    }
+    return hit.enter <= hit.exit;
+}
+
+public struct Ray {
+    Vec3 origin;
+    Vec3 direction;
+
+    Vec3 at(f64 t) const {
+        return Vec3 {
+            f32(f64(origin.x) + f64(direction.x) * t),
+            f32(f64(origin.y) + f64(direction.y) * t),
+            f32(f64(origin.z) + f64(direction.z) * t)
+        };
+    }
+
+    RayHit? intersect_aabb(AABB box) const {
+        if (!box.valid() || direction == Vec3{}) {
+            return null;
+        }
+        RayHit hit = RayHit{0.0, -1.0};
+        if (!clip_axis(ref hit, origin.x, direction.x, box.min.x, box.max.x) ||
+            !clip_axis(ref hit, origin.y, direction.y, box.min.y, box.max.y) ||
+            !clip_axis(ref hit, origin.z, direction.z, box.min.z, box.max.z)) {
+            return null;
+        }
+        return hit;
+    }
+
+    f64? intersect_plane(Plane plane) const {
+        if (direction == Vec3{} || plane.normal == Vec3{}) {
+            return null;
+        }
+        f64 side = plane.evaluate(origin);
+        if (side == 0.0) {
+            return 0.0;
+        }
+        f64 denominator = dot(plane.normal, direction);
+        if (denominator == 0.0) {
+            return null;
+        }
+        f64 t = -side / denominator;
+        if (t < 0.0) {
+            return null;
+        }
+        return t;
+    }
+};
+
+Vec4 row(const ref Mat4 m, int i) => Vec4{m.data[i], m.data[4 + i], m.data[8 + i], m.data[12 + i]};
+
+Plane coefficients(Vec4 v) => Plane{Vec3{v.x, v.y, v.z}, f64(v.w)};
+
+public struct Frustum {
+    Plane[6] planes;
+    Vec4 clip_w;
+
+    // -w <= x,y <= w、0 <= z <= w。各平面の法線は内向き。
+    static Frustum? from_matrix(const ref Mat4 vp) {
+        Vec4 x = row(vp, 0);
+        Vec4 y = row(vp, 1);
+        Vec4 z = row(vp, 2);
+        Vec4 w = row(vp, 3);
+        Plane[6] faces = [
+            coefficients(w + x), coefficients(w - x),
+            coefficients(w + y), coefficients(w - y),
+            coefficients(z), coefficients(w - z)
+        ];
+        for (int i = 0; i < 6; i++) {
+            if (faces[i].normal == Vec3{}) {
+                return null;
+            }
+        }
+        return Frustum{faces, w};
+    }
+
+    // 遠面の w - z などで生じる f32 の丸めを考慮し、境界上の物体を残す。
+    private bool outside(Plane face, Vec3 p) const {
+        f64 side = face.evaluate(p);
+        if (side >= 0.0) {
+            return false;
+        }
+        f64 scale = abs64(f64(clip_w.x) * f64(p.x)) + abs64(f64(clip_w.y) * f64(p.y)) +
+            abs64(f64(clip_w.z) * f64(p.z)) + abs64(f64(clip_w.w));
+        return side < -1e-6 * scale;
+    }
+
+    bool contains(Vec3 p) const {
+        for (int i = 0; i < 6; i++) {
+            if (outside(planes[i], p)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool intersects(AABB box) const {
+        if (!box.valid()) {
+            return false;
+        }
+        for (int i = 0; i < 6; i++) {
+            if (outside(planes[i], box.support(planes[i].normal))) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
