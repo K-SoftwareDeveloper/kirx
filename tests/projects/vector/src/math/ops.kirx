@@ -1,0 +1,1 @@
+public f32 square(f32 x) => x * x;

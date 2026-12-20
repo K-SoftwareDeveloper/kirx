@@ -1,0 +1,65 @@
+import math.ops;
+import math.vector { Vec2, Vec3, Vec4, IVec2 };
+
+bool near(f32 a, f32 b) => a - b < 0.000001 && b - a < 0.000001;
+
+Vec3 bounce(Vec3 velocity, Vec3 normal) noalloc {
+    return velocity.normalize().reflect(normal);
+}
+
+void main() {
+    Vec2 v = Vec2{3.0, 4.0};
+    Vec2 up = Vec2{0.0, 1.0};
+    println(ops.square(v.x)); // expect: 9.0
+    println(v.length()); // expect: 5.0
+    println(v.dot(up)); // expect: 4.0
+    println(v.cross(up)); // expect: 3.0
+    println(v + -v == Vec2{}); // expect: true
+    println(v * 2.0 / 2.0 == v); // expect: true
+    println(v != up); // expect: true
+    println(near(v.normalize().length(), 1.0)); // expect: true
+    println(Vec2{}.normalize() == Vec2{}); // expect: true
+    println(Vec2{1e-30, 0.0}.normalize().x); // expect: 1.0
+    println(Vec2{1e30, 0.0}.normalize().x); // expect: 1.0
+    println(Vec2{3e38, 0.0}.lerp(Vec2{-3e38, 0.0}, 0.5).x); // expect: 0.0
+    println(v.reflect(up * 3.0) == Vec2{3.0, -4.0}); // expect: true
+    println(v.reflect(Vec2{}) == v); // expect: true
+    println((-up).refract(up, 0.67) == -up); // expect: true
+    println(Vec2{}.refract(up, 1.5) == Vec2{}); // expect: true
+    println(v.refract(Vec2{}, 1.5) == Vec2{}); // expect: true
+    Vec2 ray = Vec2{4.0, -3.0};
+    println(ray.refract(up, 1.25) == Vec2{1.0, 0.0}); // expect: true
+    println(ray.refract(up, 1.5) == Vec2{}); // expect: true
+    println(near(ray.refract(up, 0.5).x, 0.4)); // expect: true
+
+    Vec3 x = Vec3{1.0, 0.0, 0.0};
+    Vec3 y = Vec3{0.0, 1.0, 0.0};
+    Vec3 z = Vec3{0.0, 0.0, 1.0};
+    println(x.cross(y) == z && y.cross(x) == -z); // expect: true
+    println(x.cross(x) == Vec3{}); // expect: true
+    println((x - y).dot(x + y)); // expect: 0.0
+    println(bounce(-y, y) == y); // expect: true
+    println(x.lerp(y, 0.5) == (x + y) / 2.0); // expect: true
+    println((x - y).refract(y, 1.5) == Vec3{}); // expect: true
+    println(Vec3{}.normalize() == Vec3{}); // expect: true
+
+    Vec4 w = Vec4{1.0, 1.0, 1.0, 1.0};
+    println(w.dot(w)); // expect: 4.0
+    println(w.length()); // expect: 2.0
+    println(w.normalize() == w * 0.5); // expect: true
+    println(Vec4{}.normalize() == Vec4{}); // expect: true
+    println(w.lerp(-w, 1.0) == -w); // expect: true
+    println(w.reflect(w) == -w); // expect: true
+    println((-w).refract(w, 1.5) == -w.normalize()); // expect: true
+
+    IVec2 tile = IVec2{3, 4};
+    println(tile + IVec2{1, 0} == IVec2{4, 4}); // expect: true
+    println(tile * 3 / 3 == tile); // expect: true
+    println(tile.cross(IVec2{1, 0})); // expect: -4
+    println(IVec2{50000, 0}.dot(IVec2{50000, 0})); // expect: 2500000000
+    println(tile.length()); // expect: 5.0
+    println(near(tile.normalize().x, 0.6)); // expect: true
+    println(tile.lerp(-tile, 0.5) == Vec2{}); // expect: true
+    println(tile.reflect(IVec2{0, 1}) == Vec2{3.0, -4.0}); // expect: true
+    println(IVec2{4, -3}.refract(IVec2{0, 1}, 1.5) == Vec2{}); // expect: true
+}
