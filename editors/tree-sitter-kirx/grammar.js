@@ -97,6 +97,7 @@ module.exports = grammar({
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list),
       optional('const'),
+      optional('noalloc'),
       $._function_body,
     ),
 
@@ -172,6 +173,7 @@ module.exports = grammar({
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameter_list),
       optional('const'),
+      optional('noalloc'),
       $._function_body,
     ),
 

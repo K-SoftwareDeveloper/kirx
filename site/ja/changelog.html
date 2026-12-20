@@ -70,7 +70,8 @@
 </header>
 <div class="release-layout">
 <nav class="versions" aria-label="バージョン">
-<a href="#v0.3.6">v0.3.6<span>最新</span></a>
+<a href="#v0.4.0">v0.4.0<span>最新</span></a>
+<a href="#v0.3.6">v0.3.6</a>
 <a href="#v0.3.5">v0.3.5</a>
 <a href="#v0.3.4">v0.3.4</a>
 <a href="#v0.3.3">v0.3.3</a>
@@ -81,6 +82,18 @@
 <a href="#v0.1.0">v0.1.0</a>
 </nav>
 <article class="prose" aria-live="polite">
+<section id="v0.4.0">
+<div class="version-meta"><strong>v0.4.0</strong><time datetime="2026-12-20">2026-12-20</time></div>
+<h2>ゲームの更新ループでメモリ確保を抑える</h2>
+<ul>
+<li>関数の引数の後ろに <code>noalloc</code> を付けると、ヒープ確保につながる呼び出し経路をコンパイル時に確認できます。</li>
+<li>所有権の移動を追跡し、List・Map・Set の COW による複製回数とバイト数を計測できます。</li>
+<li>固定長配列や List の一部を <code>Slice</code> と <code>Span</code> で参照できます。<code>clear_keep_capacity()</code> で List の容量を保持して次のフレームに再利用できます。</li>
+<li>既定の C++23 バックエンドに、アラインメント指定、カスタムアロケータ、フレーム用 Arena、オブジェクトプールを追加しました。</li>
+<li>macOS の新規インストールと Windows の更新処理を改善しました。</li>
+</ul>
+<a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.4.0">GitHub でソースを見る ↗</a>
+</section>
 <section id="v0.3.6">
 <div class="version-meta"><strong>v0.3.6</strong><time datetime="2026-12-18">2026-12-18</time></div>
 <h2>LLVMでプロジェクトをビルド・実行</h2>

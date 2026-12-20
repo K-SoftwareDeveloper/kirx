@@ -15,7 +15,7 @@
   (#any-of? @type.builtin
     "void" "bool" "char" "string" "int" "uint" "float" "double"
     "i8" "i16" "i32" "i64" "isize" "u8" "u16" "u32" "u64" "usize" "f32" "f64"
-    "List" "Map" "Set" "Result" "Mutex" "Atomic" "Channel"))
+    "List" "Slice" "Span" "Map" "Set" "Result" "Mutex" "Atomic" "Channel"))
 
 (auto) @type.builtin
 
@@ -167,6 +167,7 @@
   "shared"
   "weak"
   "unsafe"
+  "noalloc"
   "extern"
   "ref"
   "escaping"

@@ -2757,6 +2757,10 @@
     "named": false
   },
   {
+    "type": "noalloc",
+    "named": false
+  },
+  {
     "type": "null",
     "named": true
   },
