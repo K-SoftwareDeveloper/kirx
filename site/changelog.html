@@ -70,7 +70,8 @@
 </header>
 <div class="release-layout">
 <nav class="versions" aria-label="Versions">
-<a href="#v0.4.0">v0.4.0<span>Latest</span></a>
+<a href="#v0.5.0">v0.5.0<span>Latest</span></a>
+<a href="#v0.4.0">v0.4.0</a>
 <a href="#v0.3.6">v0.3.6</a>
 <a href="#v0.3.5">v0.3.5</a>
 <a href="#v0.3.4">v0.3.4</a>
@@ -82,6 +83,18 @@
 <a href="#v0.1.0">v0.1.0</a>
 </nav>
 <article class="prose" aria-live="polite">
+<section id="v0.5.0">
+<div class="version-meta"><strong>v0.5.0</strong><time datetime="2026-12-20">2026-12-20</time></div>
+<h2>Vectors, matrices and SIMD for games</h2>
+<ul>
+<li>Use <code>Vec2</code>, <code>Vec3</code>, <code>Vec4</code> and <code>IVec2</code> from <code>math.vector</code> for positions, velocities and tile coordinates.</li>
+<li>Build model, view and projection matrices and interpolate rotations with <code>math.matrix</code>.</li>
+<li>Use <code>math.geometry</code> to intersect rays with boxes and planes, and cull objects outside the camera frustum.</li>
+<li>Transform batches of homogeneous coordinates with <code>math.simd</code>. It selects SSE2, AVX, NEON or a scalar implementation based on the CPU and build target.</li>
+<li>Load, store and calculate with four floats at a time using <code>std.simd.f32x4</code>. Loads and stores check bounds and require no <code>unsafe</code> block.</li>
+</ul>
+<a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.5.0">Source on GitHub ↗</a>
+</section>
 <section id="v0.4.0">
 <div class="version-meta"><strong>v0.4.0</strong><time datetime="2026-12-20">2026-12-20</time></div>
 <h2>Control memory use in your game loop</h2>
