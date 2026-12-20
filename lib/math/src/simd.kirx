@@ -1,0 +1,38 @@
+/// 列優先の Mat4 と連続する同次座標 (x, y, z, w) の積。
+import math.matrix { Mat4 };
+import cpp "kirx_math_simd.h";
+
+extern cpp "kirx_math" {
+    void transform(*const f32 matrix, *f32 points, i32 count);
+    i32 selected_backend();
+}
+
+public string backend() {
+    unsafe {
+        i32 id = selected_backend();
+        if (id == 1) {
+            return "sse2";
+        }
+        if (id == 2) {
+            return "avx";
+        }
+        if (id == 3) {
+            return "neon";
+        }
+    }
+    return "scalar";
+}
+
+/// 4 要素ずつ上書きする。長さが 4 の倍数でなければ変更せず false。
+public bool transform_vec4s(const ref Mat4 matrix, ref List<f32> points) {
+    int n = points.len;
+    if (n % 4 != 0) {
+        return false;
+    }
+    if (n > 0) {
+        unsafe {
+            transform(matrix.data.as_ptr(), points.as_mut_ptr(), n / 4);
+        }
+    }
+    return true;
+}

@@ -426,6 +426,7 @@ void main() {
 | `math.vector` | [ベクトル演算](../lib/math/README.md)。`Vec2`、`Vec3`、`Vec4`、`IVec2` の `dot`、`length`、`normalize`、`lerp`、`reflect`、`refract`。2・3 次元では `cross` も使える |
 | `math.matrix` | [座標変換](../lib/math/README.md#mathmatrix)。`Mat3`、`Mat4`、`Quat`、`Transform`。逆行列・転置・球面線形補間・`look_at`・`perspective` |
 | `math.geometry` | [レイ判定と視錐台カリング](../lib/math/README.md#mathgeometry)。`AABB`、`Ray`、`RayHit`、`Plane`、`Frustum` |
+| `math.simd` | [同次座標の一括変換](../lib/math/README.md#mathsimd)。`transform_vec4s`、`backend` |
 | `memory.pool` | [固定容量のオブジェクトプール](../lib/memory/README.md)。`pool.Pool<T>(capacity)`、`acquire`、`contains`、`get`、`set`、`release`、`size`、`capacity` |
 | `gfx.glfw` | `Glfw.init(InitOptions{platform})`（`Platform.Any` / `X11` / `Wayland`）、`open_window(w, h, title, WindowOptions)`、`poll_events` / `wait_events`、`time`、`platform`。`Window` の `should_close` `swap_buffers` `clear(r, g, b)` `make_context_current` `is_key_down(Key)` `is_mouse_down(MouseButton)` `cursor_pos` `size` `framebuffer_size` `set_title` |
 | `gfx.vulkan` | `Gpu.create_for_window` / `create_headless`、`create_shader(SPIR-V)`、`create_swapchain`、`create_render_target(w, h)`。`create_pipeline(vs, fs)`、`render(Color, fn(Frame))`、`Frame.draw(pipeline, 頂点の数)`、`RenderTarget.read_pixels()` |
