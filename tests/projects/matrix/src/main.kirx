@@ -1,0 +1,118 @@
+import math.matrix { Mat3, Mat4, Quat, Transform };
+import math.vector { Vec2, Vec3, Vec4 };
+
+bool close(f32 a, f32 b) => a - b < 0.00001 && b - a < 0.00001;
+
+bool same(Vec3 a, Vec3 b) => (a - b).length() < 0.00001;
+
+bool identity(Mat4 a) {
+    Mat4 expected = Mat4.identity();
+    for (int i = 0; i < 16; i++) {
+        if (!close(a.data[i], expected.data[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Vec3 ndc(Mat4 vp, Vec3 p) {
+    Vec4 clip = vp.mul(Vec4{p.x, p.y, p.z, 1.0});
+    return Vec3{clip.x, clip.y, clip.z} / clip.w;
+}
+
+void cameras() {
+    Vec3 eye = Vec3{2.0, 3.0, 4.0};
+    Vec3 up = Vec3{0.0, 1.0, 0.0};
+    Vec3 z = Vec3{0.0, 0.0, 1.0};
+    f32 fov = 1.57079632679;
+
+    // Vulkan: right handed, positive viewport height.
+    auto view = Mat4.look_at(eye, eye - z, up).unwrap();
+    auto projection = Mat4.perspective(fov, 2.0, 1.0, 10.0, flip_y: true).unwrap();
+    Mat4 vk = projection * view;
+    println(same(ndc(vk, eye - z), Vec3{})); // expect: true
+    println(close(ndc(vk, eye - z * 10.0).z, 1.0)); // expect: true
+    println(same(ndc(vk, eye + Vec3{2.0, 1.0, -1.0}), Vec3{1.0, -1.0, 0.0})); // expect: true
+    println(identity(vk.inverse().unwrap() * vk)); // expect: true
+
+    // DX12: left handed, standard viewport.
+    auto dxView = Mat4.look_at(eye, eye + z, up, left_handed: true).unwrap();
+    auto dxProj = Mat4.perspective(fov, 2.0, 1.0, 10.0, left_handed: true).unwrap();
+    Mat4 dx = dxProj * dxView;
+    println(same(ndc(dx, eye + z), Vec3{})); // expect: true
+    println(close(ndc(dx, eye + z * 10.0).z, 1.0)); // expect: true
+    println(same(ndc(dx, eye + Vec3{2.0, 1.0, 1.0}), Vec3{1.0, 1.0, 0.0})); // expect: true
+    println(identity(dx * dx.inverse().unwrap())); // expect: true
+
+    Mat4 oblique = Mat4.look_at(eye, Vec3{}, up).unwrap();
+    println(same(oblique.transform_point(eye), Vec3{})); // expect: true
+    println(same(oblique.transform_point(Vec3{}), z * -eye.length())); // expect: true
+    println(Mat4.look_at(eye, eye, up) == null); // expect: true
+    println(Mat4.look_at(eye, eye + up, up) == null); // expect: true
+    println(Mat4.perspective(0.0, 1.0, 1.0, 10.0) == null); // expect: true
+    println(Mat4.perspective(fov, 0.0, 1.0, 10.0) == null); // expect: true
+    println(Mat4.perspective(fov, 1.0, 0.0, 10.0) == null); // expect: true
+    println(Mat4.perspective(fov, 1.0, 1.0, 1.0) == null); // expect: true
+}
+
+Vec3 animate(Quat q, Vec3 p) noalloc {
+    return Quat.identity().slerp(q, 0.5).rotate(p);
+}
+
+Mat4 buildModel(Transform t) noalloc => t.matrix();
+
+// 負の拡縮と任意軸回転を組み合わせ、回転の直接計算と逆変換を照合する。
+void roundTrips() {
+    int errors = 0;
+    for (int i in 0..512) {
+        f32 t = f32(i) / 512.0;
+        Vec3 axis = Vec3{t, 1.0 - t, 0.3};
+        Vec3 point = Vec3{1.0, -2.0, t};
+        Vec3 shift = Vec3{0.5, t, -0.7};
+        Quat q = Quat.axis_angle(axis, 12.0 * t);
+        Mat4 model = Transform{shift, q, Vec3{-1.0, 0.5, 3.0}}.matrix();
+        Vec3 actual = model.transform_point(point);
+        Vec3 expected = q.rotate(Vec3{-1.0, -1.0, 3.0 * t}) + shift;
+        Vec3 back = model.inverse().unwrap().transform_point(actual);
+        if (!((actual - expected).length() < 0.00001 && (back - point).length() < 0.00001)) {
+            errors++;
+        }
+    }
+    println(errors); // expect: 0
+}
+
+void main() {
+    cameras();
+    roundTrips();
+    f32 angle = 1.57079632679;
+    Vec2 p = Vec2{1.0, 0.0};
+    Mat3 m = Mat3.translation(Vec2{5.0, 6.0}) * Mat3.rotation(angle) * Mat3.scale(Vec2{2.0, 3.0});
+    println((m.transform_point(p) - Vec2{5.0, 8.0}).length() < 0.00001); // expect: true
+    println((m.transform_direction(p) - Vec2{0.0, 2.0}).length() < 0.00001); // expect: true
+    println((m.inverse().unwrap().transform_point(m.transform_point(p)) - p).length() < 0.00001); // expect: true
+    println(m.transpose().data[2]); // expect: 5.0
+    println(Mat3.scale(Vec2{}).inverse() == null); // expect: true
+
+    Vec3 x = Vec3{1.0, 0.0, 0.0};
+    Vec3 y = Vec3{0.0, 1.0, 0.0};
+    Vec3 z = Vec3{0.0, 0.0, 1.0};
+    Quat q = Quat.axis_angle(z * 2.0, angle);
+    println(same(q.rotate(x), y)); // expect: true
+    println(same(q.inverse().unwrap().rotate(y), x)); // expect: true
+    println(same((Quat.axis_angle(x, angle) * q).rotate(x), z)); // expect: true
+    println(same(animate(q, x), (x + y).normalize())); // expect: true
+    println(same(animate(-q, x), animate(q, x))); // expect: true
+    println(same(q.slerp(-q, 0.5).rotate(x), y)); // expect: true
+    println(same(Quat.axis_angle(Vec3{}, angle).rotate(x), x)); // expect: true
+    println(Quat{0.0, 0.0, 0.0, 0.0}.inverse() == null); // expect: true
+
+    Transform t = Transform{z, q, Vec3{2.0, 3.0, 4.0}};
+    Mat4 model = buildModel(t);
+    println(identity(Transform{}.matrix())); // expect: true
+    println(same(model.transform_point(x), y * 2.0 + z)); // expect: true
+    println(same(model.transform_direction(x), y * 2.0)); // expect: true
+    println(model.data[14]); // expect: 1.0
+    println(model.transpose().data[11]); // expect: 1.0
+    println(identity(model * model.inverse().unwrap())); // expect: true
+    println(Mat4.scale(x).inverse() == null); // expect: true
+}

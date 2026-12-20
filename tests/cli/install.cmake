@@ -29,6 +29,7 @@ foreach(file bin/kirx${exe} share/kirx/runtime/include/kirx/runtime.hpp
              share/kirx/tools/import_cpp.py
              share/kirx/runtime/llvm_support.cpp
              share/kirx/lib/math/kirx.toml share/kirx/lib/math/src/vector.kirx
+             share/kirx/lib/math/src/matrix.kirx
              share/kirx/lib/memory/kirx.toml share/kirx/lib/memory/src/pool.kirx
              share/kirx/lib/dx/kirx.toml share/kirx/lib/dx/src/d3d12.kirx
              share/kirx/lib/dx/src/kirx_dx.hpp
