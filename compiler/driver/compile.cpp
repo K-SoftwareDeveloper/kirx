@@ -1,14 +1,15 @@
 #include "driver/compile.hpp"
 
-#include "driver/noalloc.hpp"
-
 #include "ast/arena.hpp"
 #include "ast/ast.hpp"
 #include "codegen/cpp.hpp"
+#include "driver/bundled.hpp"
+#include "driver/noalloc.hpp"
 #include "i18n/i18n.hpp"
 #include "kir/kir.hpp"
 #include "kir/lower.hpp"
 #include "parser/parser.hpp"
+#include "sema/stdlib.hpp"
 #include "sema/type.hpp"
 #include "source/source_manager.hpp"
 
@@ -281,8 +282,11 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
                 targets.push_back({.module = std::nullopt, .expected_file = {}});
                 continue;
             }
-            // `std.*` は標準ライブラリ。ファイルはなく、意味解析が直接解決する
-            if (import.path.front().name == "std") {
+            // ソースで提供する標準モジュールは同梱先だけから読む。
+            // その他の std.* は意味解析が直接解決する。
+            const bool std_source = import.path.size() == 2 && import.path.front().name == "std" &&
+                                    sema::is_source_module(import.path.back().name);
+            if (import.path.front().name == "std" && !std_source) {
                 targets.push_back({.module = std::nullopt, .expected_file = {}});
                 continue;
             }
@@ -298,7 +302,7 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             // span の一時オブジェクトから参照を取らない（Clang の -Wdangling-gsl）
             const std::span<const Package> current = packages.subspan(package, 1);
             const auto& deps = current.front().dependencies;
-            if (const auto dep = deps.find(written.front()); dep != deps.end()) {
+            if (const auto dep = deps.find(written.front()); !std_source && dep != deps.end()) {
                 // 同梱パッケージが増えても既存の src/math/ops.kirx などを隠さない。
                 // kirx.toml で明示した依存は従来どおり優先する。
                 bool local = false;
@@ -318,6 +322,15 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             }
             const Package& target = packages.subspan(target_package, 1).front();
             std::filesystem::path module_file = target.src_dir;
+            if (std_source) {
+                const auto lib = bundled_dir();
+                if (!lib) {
+                    targets.push_back(
+                        {.module = std::nullopt, .expected_file = "lib/std/simd.kirx"});
+                    continue;
+                }
+                module_file = *lib;
+            }
             if (rest.empty()) {
                 module_file /= "lib";
             }
@@ -326,19 +339,19 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             }
             module_file += kirx::source::kExtension;
             std::vector<std::string> path;
-            if (target_package != 0) {
+            if (!std_source && target_package != 0) {
                 path.push_back(target.name);
             }
             path.insert(path.end(), rest.begin(), rest.end());
 
-            const std::string key = join(path, ".");
+            const std::string key = (std_source ? "@stdlib/" : "") + join(path, ".");
             if (const auto found = by_path.find(key); found != by_path.end()) {
                 targets.push_back({.module = found->second, .expected_file = {}});
                 continue;
             }
             // 入口のパッケージのファイルは src/ からのパスで示す
             std::string display = module_file.string();
-            if (target_package == 0) {
+            if (!std_source && target_package == 0) {
                 display =
                     (std::filesystem::path{"src"} / module_file.lexically_relative(target.src_dir))
                         .generic_string();

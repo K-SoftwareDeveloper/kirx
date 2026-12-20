@@ -74,7 +74,7 @@ if(CLANG_DRIVER AND CLANGXX_DRIVER)
                    strings string_interpolation text_lifetime defer params unique_struct lists list_snapshot range_for tuples chars set_snapshot maps map_snapshot
                    optionals enums enum_payload match result unwrap unused_result vector2d word_count variant_paths
                    lambda lambda_ref lambda_capture match_in_expr implicit_field_assignment list_methods parallel_image callable_paths generics generic_stack
-                   interface shapes dispatch_paths std_math std_string guide_tour generic_records_dispatch
+                   interface shapes dispatch_paths std_math std_simd std_string guide_tour generic_records_dispatch
                    classes inheritance raii unique_drop unique_fields unique_capture weak weak_cycle tree try move_last_use)
         set(source "${CMAKE_CURRENT_LIST_DIR}/../cases/${sample}.kirx")
         execute_process(COMMAND "${KIRX}" run "${source}" --release

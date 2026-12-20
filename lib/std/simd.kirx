@@ -1,0 +1,76 @@
+/// 固定幅の単精度ベクトル。レーン 0 がメモリの先頭に対応する。
+import cpp "<kirx/simd.hpp>";
+
+extern cpp "kirx_simd" {
+    void copy4(*const f32 src, int start, *f32 dst, int offset);
+    void add4(*const f32 a, *const f32 b, *f32 result);
+    void sub4(*const f32 a, *const f32 b, *f32 result);
+    void mul4(*const f32 a, *const f32 b, *f32 result);
+    void div4(*const f32 a, *const f32 b, *f32 result);
+    int vector_width();
+}
+
+public struct f32x4 {
+    f32[4] lanes = [];
+
+    f32x4 operator+(f32x4 b) const {
+        f32x4 result = f32x4{};
+        unsafe {
+            add4(lanes.as_ptr(), b.lanes.as_ptr(), result.lanes.as_mut_ptr());
+        }
+        return result;
+    }
+
+    f32x4 operator-(f32x4 b) const {
+        f32x4 result = f32x4{};
+        unsafe {
+            sub4(lanes.as_ptr(), b.lanes.as_ptr(), result.lanes.as_mut_ptr());
+        }
+        return result;
+    }
+
+    f32x4 operator*(f32x4 b) const {
+        f32x4 result = f32x4{};
+        unsafe {
+            mul4(lanes.as_ptr(), b.lanes.as_ptr(), result.lanes.as_mut_ptr());
+        }
+        return result;
+    }
+
+    f32x4 operator/(f32x4 b) const {
+        f32x4 result = f32x4{};
+        unsafe {
+            div4(lanes.as_ptr(), b.lanes.as_ptr(), result.lanes.as_mut_ptr());
+        }
+        return result;
+    }
+}
+
+public f32x4 splat(f32 x) => f32x4{[x, x, x, x]};
+
+public f32x4? load(const ref List<f32> src, int start) {
+    if (start < 0 || start > src.len - 4) {
+        return null;
+    }
+    f32x4 result = f32x4{};
+    unsafe {
+        copy4(src.as_ptr(), start, result.lanes.as_mut_ptr(), 0);
+    }
+    return result;
+}
+
+public bool store(ref List<f32> dst, int start, f32x4 value) {
+    if (start < 0 || start > dst.len - 4) {
+        return false;
+    }
+    unsafe {
+        copy4(value.lanes.as_ptr(), 0, dst.as_mut_ptr(), start);
+    }
+    return true;
+}
+
+public bool accelerated() {
+    unsafe {
+        return vector_width() == 4;
+    }
+}

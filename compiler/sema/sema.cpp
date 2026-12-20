@@ -1266,7 +1266,8 @@ private:
                     continue; // 構文エラー（報告済み）
                 }
                 const std::string path = join_path(import.path);
-                if (import.path.front().name == "std") {
+                if (import.path.front().name == "std" &&
+                    !(import.path.size() == 2 && is_source_module(import.path.back().name))) {
                     resolve_native_import(import, imports);
                     continue;
                 }

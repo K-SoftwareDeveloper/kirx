@@ -27,6 +27,7 @@ set(KIRX_RT_HEADERS
     kirx/rc.hpp
     kirx/result.hpp
     kirx/runtime.hpp
+    kirx/simd.hpp
     kirx/stdlib.hpp
     kirx/string.hpp
     kirx/text_math.hpp

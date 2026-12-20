@@ -947,3 +947,17 @@ TEST_CASE("lsp: 補完", "[lsp]") {
     CHECK(has_label(names, "i64"));
     CHECK_FALSE(has_label(names, "s"));
 }
+
+TEST_CASE("lsp: std.simd の公開 API を補完する", "[lsp]") {
+    const TempDir dir{"simd_completion"};
+    const std::string uri = dir.uri("a.kirx");
+    Server server;
+    initialize(server);
+    const std::string source = "import std.simd;\nvoid main() {\n    simd.\n}\n";
+    (void)server.handle(notification("textDocument/didOpen", open_params(uri, source)));
+    const Json items = result_of(server, position_request(11, "textDocument/completion", uri, 2, 9));
+    CHECK(has_label(items, "f32x4"));
+    CHECK(has_label(items, "load"));
+    CHECK(has_label(items, "store"));
+    CHECK_FALSE(has_label(items, "copy4"));
+}
