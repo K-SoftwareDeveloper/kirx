@@ -176,7 +176,8 @@ private:
                 break;
             case ExprKind::BuiltinCall: {
                 const auto* c = cast<BuiltinCallExpr>(e);
-                if (!safe_builtin(c->builtin())) {
+                if (!safe_builtin(c->builtin()) &&
+                    !(c->builtin() == Builtin::Native && c->native() == "math_sqrt")) {
                     reject(span, std::string(c->builtin() == Builtin::Native
                                                  ? c->native()
                                                  : builtin_name(c->builtin())));

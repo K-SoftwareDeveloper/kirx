@@ -299,8 +299,22 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             const std::span<const Package> current = packages.subspan(package, 1);
             const auto& deps = current.front().dependencies;
             if (const auto dep = deps.find(written.front()); dep != deps.end()) {
-                target_package = dep->second;
-                rest.erase(rest.begin());
+                // 同梱パッケージが増えても既存の src/math/ops.kirx などを隠さない。
+                // kirx.toml で明示した依存は従来どおり優先する。
+                bool local = false;
+                if (packages.subspan(dep->second, 1).front().bundled) {
+                    auto candidate = current.front().src_dir;
+                    for (const auto& part : written) {
+                        candidate /= part;
+                    }
+                    candidate += kirx::source::kExtension;
+                    local = std::filesystem::is_regular_file(candidate, ec) ||
+                            options.overlays.contains(overlay_key(candidate));
+                }
+                if (!local) {
+                    target_package = dep->second;
+                    rest.erase(rest.begin());
+                }
             }
             const Package& target = packages.subspan(target_package, 1).front();
             std::filesystem::path module_file = target.src_dir;
