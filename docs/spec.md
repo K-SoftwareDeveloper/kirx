@@ -976,6 +976,7 @@ kirx と一緒に配るライブラリ。kirx.toml に書かなくても、impor
 |---|---|---|
 | `math` | `math.vector` | [ゲーム向けベクトル](../lib/math/README.md)。`Vec2`・`Vec3`・`Vec4`・`IVec2` の演算と正規化・補間・反射・屈折 |
 | `math` | `math.matrix` | [列優先の行列・回転・カメラ](../lib/math/README.md#mathmatrix)。`Mat3`、`Mat4`、`Quat`、`Transform`。透視除算後の深度は 0〜1 |
+| `math` | `math.geometry` | [3D の交差判定](../lib/math/README.md#mathgeometry)。レイと箱・平面の交差、深度 0〜1 の視錐台によるカリング。境界を含む |
 | `memory` | `memory.pool` | [固定容量の Pool<T> と世代付きハンドル](../lib/memory/README.md)。枯渇時は `null`、返却済みや別プールのハンドルは無効 |
 | `gfx` | `gfx.glfw` | 窓・キーボード・マウス（GLFW）。unsafe を書かずに使える |
 | | `gfx.vulkan` | Vulkan で描く（GPU・シェーダ・パイプライン・スワップチェーン・オフスクリーンの描画）。unsafe を書かずに使える |

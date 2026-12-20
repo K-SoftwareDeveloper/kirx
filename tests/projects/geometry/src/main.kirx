@@ -1,0 +1,97 @@
+import math.geometry { AABB, Ray, RayHit, Plane, Frustum };
+import math.vector { Vec3, Vec4 };
+import math.matrix { Mat4 };
+
+RayHit? pick(Ray ray, AABB box) noalloc => ray.intersect_aabb(box);
+
+bool visible(const ref Frustum f, AABB box) noalloc => f.intersects(box);
+
+void rays() {
+    Vec3 x = Vec3{1.0, 0.0, 0.0};
+    Vec3 y = Vec3{0.0, 1.0, 0.0};
+    Vec3 one = Vec3{1.0, 1.0, 1.0};
+    AABB box = AABB{-one, one};
+    println(box.contains(one)); // expect: true
+    println(box.intersects(AABB{one, one})); // expect: true
+    println(box.intersects(AABB{one + x, one + x})); // expect: false
+    println(AABB{one, -one}.valid()); // expect: false
+
+    Ray r = Ray{x * 5.0, x * -2.0};
+    RayHit hit = pick(r, box).unwrap();
+    println(hit.enter); // expect: 2.0
+    println(hit.exit); // expect: 3.0
+    println(r.at(hit.enter) == x); // expect: true
+    println(r.at(hit.exit) == -x); // expect: true
+    println(pick(r, AABB{one, -one}) == null); // expect: true
+    println(pick(Ray{x * 2.0, x}, box) == null); // expect: true
+    println(pick(Ray{Vec3{}, Vec3{}}, box) == null); // expect: true
+    RayHit inside = pick(Ray{Vec3{}, y}, box).unwrap();
+    println(inside.enter); // expect: 0.0
+    println(inside.exit); // expect: 1.0
+    println(pick(Ray{x, x}, box).unwrap().exit == 0.0); // expect: true
+    println(pick(Ray{x, y}, box).unwrap().exit); // expect: 1.0
+    println(pick(Ray{x * 2.0, y}, box) == null); // expect: true
+    println(pick(Ray{x * -2.0, x * 1e-30}, box).unwrap().enter > 1e29); // expect: true
+    RayHit tangent = pick(Ray{x * -2.0, x + y}, box).unwrap();
+    println(tangent.enter == tangent.exit); // expect: true
+    println(pick(Ray{x * -2.0, x}, AABB{x, x}).unwrap().enter); // expect: 3.0
+    println(pick(Ray{x * -2.0, x + y * 2.0}, box) == null); // expect: true
+
+    Plane floor = Plane.from_point(y, y * 2.0).unwrap();
+    println(floor.signed_distance(-y).unwrap()); // expect: -2.0
+    println(floor.intersects(box)); // expect: true
+    println(floor.intersects(AABB{-one, Vec3{}})); // expect: false
+    println(Plane.from_point(x, Vec3{}) == null); // expect: true
+    println(Ray{-y, y}.intersect_plane(floor).unwrap()); // expect: 2.0
+    println(Ray{y, x}.intersect_plane(floor).unwrap()); // expect: 0.0
+    println(Ray{Vec3{}, x}.intersect_plane(floor) == null); // expect: true
+    println(Ray{Vec3{}, -y}.intersect_plane(floor) == null); // expect: true
+    println(Ray{y, Vec3{}}.intersect_plane(floor) == null); // expect: true
+}
+
+// 行列でクリップ座標に変換した結果と、抽出した平面の判定を照合する。
+int compare(Mat4 vp) {
+    Frustum f = Frustum.from_matrix(vp).unwrap();
+    int mismatches = 0;
+    for (int i = -6; i <= 6; i++) {
+        for (int j = -6; j <= 6; j++) {
+            for (int k = -6; k <= 6; k++) {
+                Vec3 p = Vec3{f32(i), f32(j), f32(k)};
+                Vec4 v = vp.mul(Vec4{p.x, p.y, p.z, 1.0});
+                bool clip = -v.w <= v.x && v.x <= v.w && -v.w <= v.y && v.y <= v.w &&
+                    0.0 <= v.z && v.z <= v.w;
+                if (f.contains(p) != clip || visible(f, AABB{p, p}) != clip) {
+                    mismatches++;
+                }
+            }
+        }
+    }
+    return mismatches;
+}
+
+void main() {
+    rays();
+    Mat4 projection = Mat4.perspective(1.57079632679, 1.0, 1.0, 10.0, flip_y: true).unwrap();
+    Frustum f = Frustum.from_matrix(projection).unwrap();
+    Vec3 near = Vec3{0.0, 0.0, -1.0};
+    Vec3 far = Vec3{0.0, 0.0, -10.0};
+    println(f.contains(near) && f.contains(far)); // expect: true
+    println(f.contains(Vec3{1.0, 1.0, -1.0})); // expect: true
+    println(f.contains(Vec3{0.0, 0.0, -0.9})); // expect: false
+    println(f.contains(Vec3{0.0, 0.0, -10.1})); // expect: false
+    println(f.contains(-near)); // expect: false
+    println(visible(f, AABB{near, Vec3{}})); // expect: true
+    println(visible(f, AABB{far * 2.0, far})); // expect: true
+    println(visible(f, AABB{Vec3{2.0, -1.0, -2.0}, Vec3{4.0, 1.0, -1.0}})); // expect: true
+    println(visible(f, AABB{Vec3{2.1, -1.0, -2.0}, Vec3{4.0, 1.0, -1.0}})); // expect: false
+    println(visible(f, AABB{Vec3{-20.0, -20.0, -20.0}, Vec3{20.0, 20.0, 20.0}})); // expect: true
+    println(visible(f, AABB{near, far})); // expect: false
+    println(Frustum.from_matrix(Mat4.scale(Vec3{})) == null); // expect: true
+
+    Vec3 eye = Vec3{2.25, 3.5, 4.75};
+    Vec3 up = Vec3{0.0, 1.0, 0.0};
+    Mat4 vk = Mat4.perspective(1.2, 1.6, 0.3, 9.7, flip_y: true).unwrap();
+    Mat4 dx = Mat4.perspective(1.2, 1.6, 0.3, 9.7, left_handed: true).unwrap();
+    println(compare(vk * Mat4.look_at(eye, Vec3{}, up).unwrap())); // expect: 0
+    println(compare(dx * Mat4.look_at(eye, Vec3{}, up, left_handed: true).unwrap())); // expect: 0
+}
