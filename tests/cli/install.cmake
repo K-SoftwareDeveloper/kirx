@@ -26,8 +26,12 @@ if(CMAKE_HOST_WIN32)
     set(exe ".exe")
 endif()
 foreach(file bin/kirx${exe} share/kirx/runtime/include/kirx/runtime.hpp
+             share/kirx/lib/std/simd.kirx share/kirx/runtime/include/kirx/simd.hpp
              share/kirx/tools/import_cpp.py
              share/kirx/runtime/llvm_support.cpp
+             share/kirx/lib/math/kirx.toml share/kirx/lib/math/src/vector.kirx
+             share/kirx/lib/math/src/matrix.kirx
+             share/kirx/lib/math/src/geometry.kirx
              share/kirx/lib/memory/kirx.toml share/kirx/lib/memory/src/pool.kirx
              share/kirx/lib/dx/kirx.toml share/kirx/lib/dx/src/d3d12.kirx
              share/kirx/lib/dx/src/kirx_dx.hpp
@@ -43,15 +47,20 @@ endforeach()
 file(WRITE "${WORK}/hello.kirx" [=[
 import std.fs;
 import std.json;
+import std.simd { f32x4, splat, accelerated };
 
 void main() {
     json.Value value = json.parse("\"lib/installed\"").unwrap();
     string path = json.as_string(value).unwrap();
-    println(fs.filename(path).unwrap());
+    f32x4 v = splat(3.0) * splat(2.0);
+    if (!accelerated() && v.lanes[0] == 6.0) {
+        println(fs.filename(path).unwrap());
+    }
 }
 ]=])
 execute_process(
-    COMMAND "${prefix}/bin/kirx" run hello.kirx
+    COMMAND "${CMAKE_COMMAND}" -E env "KIRX_CXXFLAGS=-DKIRX_SIMD_SCALAR"
+            "${prefix}/bin/kirx" run hello.kirx
     WORKING_DIRECTORY "${WORK}"
     RESULT_VARIABLE code
     OUTPUT_VARIABLE out

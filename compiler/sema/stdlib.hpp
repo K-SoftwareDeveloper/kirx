@@ -19,6 +19,11 @@
 
 namespace kirx::sema {
 
+// lib/std/ にソースを同梱するモジュール。その他の std.* は組み込みとして解決する。
+[[nodiscard]] constexpr bool is_source_module(std::string_view name) {
+    return name == "simd";
+}
+
 struct NativeFunction {
     // モジュールの名前（`std.math` なら "math"）。メソッドなら空。
     std::string_view module;

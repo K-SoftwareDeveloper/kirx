@@ -63,3 +63,15 @@ void recurse(int n, ref List<int> xs) noalloc {
         grow(ref xs);
     }
 }
+
+struct Payload {
+    List<int> items;
+}
+
+struct Nested {
+    Payload payload = Payload{[1]};
+}
+
+void nestedDefault() noalloc {
+    auto data = Nested{};
+}

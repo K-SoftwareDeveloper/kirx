@@ -81,6 +81,8 @@ struct Package {
     std::filesystem::path src_dir;
     // 依存するパッケージ: 名前 → packages の添字。
     std::map<std::string, std::size_t> dependencies;
+    // import から自動で加えた同梱パッケージは、同名のローカルモジュールより優先度が低い。
+    bool bundled = false;
 };
 
 // packages（先頭が入口のパッケージ）からなるプログラムを、モジュールごとの .hpp / .cpp にする

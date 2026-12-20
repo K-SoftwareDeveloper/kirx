@@ -1,0 +1,220 @@
+/// ゲーム向けベクトル。長さと方向は f64 で計算し、最後に f32 に戻す。
+import std.math;
+
+f32 blend(f32 a, f32 b, f32 t) => f32((1.0 - f64(t)) * f64(a) + f64(t) * f64(b));
+
+// 入射方向の接線成分から、屈折方向の法線成分の二乗を求める。
+f64 discriminant(f64 cosine, f64 eta) {
+    f64 sin2 = 1.0 - cosine * cosine;
+    if (sin2 <= 0.0) {
+        return 1.0;
+    }
+    f64 k = 1.0 - eta * eta * sin2;
+    // 臨界角での f64 の丸め誤差を全反射と誤認しない。
+    if (k < 0.0 && k > -1e-14) {
+        return 0.0;
+    }
+    return k;
+}
+
+public struct Vec2 {
+    f32 x = 0.0;
+    f32 y = 0.0;
+
+    Vec2 operator+(Vec2 b) const => Vec2{x + b.x, y + b.y};
+    Vec2 operator-(Vec2 b) const => Vec2{x - b.x, y - b.y};
+    Vec2 operator*(f32 scale) const => Vec2{x * scale, y * scale};
+    Vec2 operator/(f32 scale) const => Vec2{x / scale, y / scale};
+    Vec2 operator-() const => Vec2{-x, -y};
+    bool operator==(Vec2 b) const => x == b.x && y == b.y;
+    bool operator!=(Vec2 b) const => !(this == b);
+
+    private f64 dot64(Vec2 b) const => f64(x) * f64(b.x) + f64(y) * f64(b.y);
+    f32 dot(Vec2 b) const => f32(dot64(b));
+    f32 cross(Vec2 b) const => f32(f64(x) * f64(b.y) - f64(y) * f64(b.x));
+    f32 length() const => f32(math.sqrt(dot64(this)));
+    Vec2 lerp(Vec2 b, f32 t) const => Vec2{blend(x, b.x, t), blend(y, b.y, t)};
+
+    Vec2 normalize() const {
+        f64 size = math.sqrt(dot64(this));
+        if (size == 0.0) {
+            return Vec2{};
+        }
+        return Vec2{f32(f64(x) / size), f32(f64(y) / size)};
+    }
+
+    Vec2 reflect(Vec2 normal) const {
+        f64 n2 = normal.dot64(normal);
+        if (n2 == 0.0) {
+            return this;
+        }
+        f64 factor = 2.0 * dot64(normal) / n2;
+        return Vec2{f32(f64(x) - factor * f64(normal.x)), f32(f64(y) - factor * f64(normal.y))};
+    }
+
+    Vec2 refract(Vec2 normal, f32 eta) const {
+        f64 size = math.sqrt(dot64(this));
+        f64 n = math.sqrt(normal.dot64(normal));
+        if (size == 0.0 || n == 0.0) {
+            return Vec2{};
+        }
+        f64 cosine = dot64(normal) / (size * n);
+        f64 k = discriminant(cosine, f64(eta));
+        if (k < 0.0) {
+            return Vec2{};
+        }
+        f64 a = f64(eta) / size;
+        f64 b = (f64(eta) * cosine + math.sqrt(k)) / n;
+        return Vec2{f32(a * f64(x) - b * f64(normal.x)), f32(a * f64(y) - b * f64(normal.y))};
+    }
+};
+
+public struct Vec3 {
+    f32 x = 0.0;
+    f32 y = 0.0;
+    f32 z = 0.0;
+
+    Vec3 operator+(Vec3 b) const => Vec3{x + b.x, y + b.y, z + b.z};
+    Vec3 operator-(Vec3 b) const => Vec3{x - b.x, y - b.y, z - b.z};
+    Vec3 operator*(f32 scale) const => Vec3{x * scale, y * scale, z * scale};
+    Vec3 operator/(f32 scale) const => Vec3{x / scale, y / scale, z / scale};
+    Vec3 operator-() const => Vec3{-x, -y, -z};
+    bool operator==(Vec3 b) const => x == b.x && y == b.y && z == b.z;
+    bool operator!=(Vec3 b) const => !(this == b);
+
+    private f64 dot64(Vec3 b) const => f64(x) * f64(b.x) + f64(y) * f64(b.y) + f64(z) * f64(b.z);
+    f32 dot(Vec3 b) const => f32(dot64(b));
+    Vec3 cross(Vec3 b) const => Vec3 {
+        f32(f64(y) * f64(b.z) - f64(z) * f64(b.y)),
+        f32(f64(z) * f64(b.x) - f64(x) * f64(b.z)),
+        f32(f64(x) * f64(b.y) - f64(y) * f64(b.x))
+    };
+    f32 length() const => f32(math.sqrt(dot64(this)));
+    Vec3 lerp(Vec3 b, f32 t) const => Vec3{blend(x, b.x, t), blend(y, b.y, t), blend(z, b.z, t)};
+
+    Vec3 normalize() const {
+        f64 size = math.sqrt(dot64(this));
+        if (size == 0.0) {
+            return Vec3{};
+        }
+        return Vec3{f32(f64(x) / size), f32(f64(y) / size), f32(f64(z) / size)};
+    }
+
+    Vec3 reflect(Vec3 normal) const {
+        f64 n2 = normal.dot64(normal);
+        if (n2 == 0.0) {
+            return this;
+        }
+        f64 factor = 2.0 * dot64(normal) / n2;
+        return Vec3 {
+            f32(f64(x) - factor * f64(normal.x)),
+            f32(f64(y) - factor * f64(normal.y)),
+            f32(f64(z) - factor * f64(normal.z))
+        };
+    }
+
+    Vec3 refract(Vec3 normal, f32 eta) const {
+        f64 size = math.sqrt(dot64(this));
+        f64 n = math.sqrt(normal.dot64(normal));
+        if (size == 0.0 || n == 0.0) {
+            return Vec3{};
+        }
+        f64 cosine = dot64(normal) / (size * n);
+        f64 k = discriminant(cosine, f64(eta));
+        if (k < 0.0) {
+            return Vec3{};
+        }
+        f64 a = f64(eta) / size;
+        f64 b = (f64(eta) * cosine + math.sqrt(k)) / n;
+        return Vec3 {
+            f32(a * f64(x) - b * f64(normal.x)),
+            f32(a * f64(y) - b * f64(normal.y)),
+            f32(a * f64(z) - b * f64(normal.z))
+        };
+    }
+};
+
+public struct Vec4 {
+    f32 x = 0.0;
+    f32 y = 0.0;
+    f32 z = 0.0;
+    f32 w = 0.0;
+
+    Vec4 operator+(Vec4 b) const => Vec4{x + b.x, y + b.y, z + b.z, w + b.w};
+    Vec4 operator-(Vec4 b) const => Vec4{x - b.x, y - b.y, z - b.z, w - b.w};
+    Vec4 operator*(f32 scale) const => Vec4{x * scale, y * scale, z * scale, w * scale};
+    Vec4 operator/(f32 scale) const => Vec4{x / scale, y / scale, z / scale, w / scale};
+    Vec4 operator-() const => Vec4{-x, -y, -z, -w};
+    bool operator==(Vec4 b) const => x == b.x && y == b.y && z == b.z && w == b.w;
+    bool operator!=(Vec4 b) const => !(this == b);
+
+    private f64 dot64(Vec4 b) const => f64(x) * f64(b.x) + f64(y) * f64(b.y) + f64(z) * f64(b.z) + f64(w) * f64(b.w);
+    f32 dot(Vec4 b) const => f32(dot64(b));
+    f32 length() const => f32(math.sqrt(dot64(this)));
+    Vec4 lerp(Vec4 b, f32 t) const => Vec4{blend(x, b.x, t), blend(y, b.y, t), blend(z, b.z, t), blend(w, b.w, t)};
+
+    Vec4 normalize() const {
+        f64 size = math.sqrt(dot64(this));
+        if (size == 0.0) {
+            return Vec4{};
+        }
+        return Vec4{f32(f64(x) / size), f32(f64(y) / size), f32(f64(z) / size), f32(f64(w) / size)};
+    }
+
+    Vec4 reflect(Vec4 normal) const {
+        f64 n2 = normal.dot64(normal);
+        if (n2 == 0.0) {
+            return this;
+        }
+        f64 factor = 2.0 * dot64(normal) / n2;
+        return Vec4 {
+            f32(f64(x) - factor * f64(normal.x)),
+            f32(f64(y) - factor * f64(normal.y)),
+            f32(f64(z) - factor * f64(normal.z)),
+            f32(f64(w) - factor * f64(normal.w))
+        };
+    }
+
+    Vec4 refract(Vec4 normal, f32 eta) const {
+        f64 size = math.sqrt(dot64(this));
+        f64 n = math.sqrt(normal.dot64(normal));
+        if (size == 0.0 || n == 0.0) {
+            return Vec4{};
+        }
+        f64 cosine = dot64(normal) / (size * n);
+        f64 k = discriminant(cosine, f64(eta));
+        if (k < 0.0) {
+            return Vec4{};
+        }
+        f64 a = f64(eta) / size;
+        f64 b = (f64(eta) * cosine + math.sqrt(k)) / n;
+        return Vec4 {
+            f32(a * f64(x) - b * f64(normal.x)),
+            f32(a * f64(y) - b * f64(normal.y)),
+            f32(a * f64(z) - b * f64(normal.z)),
+            f32(a * f64(w) - b * f64(normal.w))
+        };
+    }
+};
+
+public struct IVec2 {
+    int x = 0;
+    int y = 0;
+
+    IVec2 operator+(IVec2 b) const => IVec2{x + b.x, y + b.y};
+    IVec2 operator-(IVec2 b) const => IVec2{x - b.x, y - b.y};
+    IVec2 operator*(int scale) const => IVec2{x * scale, y * scale};
+    IVec2 operator/(int scale) const => IVec2{x / scale, y / scale};
+    IVec2 operator-() const => IVec2{-x, -y};
+    bool operator==(IVec2 b) const => x == b.x && y == b.y;
+    bool operator!=(IVec2 b) const => !(this == b);
+
+    i64 dot(IVec2 b) const => i64(x) * i64(b.x) + i64(y) * i64(b.y);
+    i64 cross(IVec2 b) const => i64(x) * i64(b.y) - i64(y) * i64(b.x);
+    Vec2 to_vec2() const => Vec2{f32(x), f32(y)};
+    f32 length() const => to_vec2().length();
+    Vec2 normalize() const => to_vec2().normalize();
+    Vec2 lerp(IVec2 b, f32 t) const => to_vec2().lerp(b.to_vec2(), t);
+    Vec2 reflect(IVec2 normal) const => to_vec2().reflect(normal.to_vec2());
+    Vec2 refract(IVec2 normal, f32 eta) const => to_vec2().refract(normal.to_vec2(), eta);
+};

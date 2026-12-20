@@ -152,7 +152,8 @@ bool add_bundled_packages(std::vector<Package>& packages,
                     }
                 }
                 index = packages.size();
-                packages.push_back({.name = root, .src_dir = *dir / "src", .dependencies = {}});
+                packages.push_back(
+                    {.name = root, .src_dir = *dir / "src", .dependencies = {}, .bundled = true});
             }
             packages.at(i).dependencies.emplace(root, *index);
         }

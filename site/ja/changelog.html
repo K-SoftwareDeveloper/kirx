@@ -70,7 +70,8 @@
 </header>
 <div class="release-layout">
 <nav class="versions" aria-label="バージョン">
-<a href="#v0.4.0">v0.4.0<span>最新</span></a>
+<a href="#v0.5.0">v0.5.0<span>最新</span></a>
+<a href="#v0.4.0">v0.4.0</a>
 <a href="#v0.3.6">v0.3.6</a>
 <a href="#v0.3.5">v0.3.5</a>
 <a href="#v0.3.4">v0.3.4</a>
@@ -82,6 +83,18 @@
 <a href="#v0.1.0">v0.1.0</a>
 </nav>
 <article class="prose" aria-live="polite">
+<section id="v0.5.0">
+<div class="version-meta"><strong>v0.5.0</strong><time datetime="2026-12-20">2026-12-20</time></div>
+<h2>ゲーム開発のためのベクトル・行列・SIMD 演算</h2>
+<ul>
+<li><code>math.vector</code> に <code>Vec2</code>、<code>Vec3</code>、<code>Vec4</code>、<code>IVec2</code> を追加しました。位置や速度をベクトルで表し、内積や正規化、反射などを計算できます。</li>
+<li><code>math.matrix</code> に <code>Mat3</code>、<code>Mat4</code>、<code>Quat</code>、<code>Transform</code> を追加しました。回転の補間、モデル変換、カメラのビュー行列と射影行列の作成に使えます。</li>
+<li><code>math.geometry</code> でレイと箱・平面の交差判定や、視錐台を使った描画対象の絞り込みができるようになりました。</li>
+<li><code>math.simd</code> で同次座標を一括変換できます。CPU とビルド環境に応じて SSE2、AVX、NEON、スカラー処理を選びます。</li>
+<li><code>std.simd</code> に 4 個の単精度浮動小数点数をまとめて扱う <code>f32x4</code> を追加しました。<code>unsafe</code> を使わずに読み書きと四則演算ができます。</li>
+</ul>
+<a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.5.0">GitHub でソースを見る ↗</a>
+</section>
 <section id="v0.4.0">
 <div class="version-meta"><strong>v0.4.0</strong><time datetime="2026-12-20">2026-12-20</time></div>
 <h2>ゲームの更新ループでメモリ確保を抑える</h2>

@@ -27,8 +27,13 @@ namespace {
 using namespace kir;
 
 // 許可するのは、正常系でヒープ確保を必要としないことが分かる操作だけ。
-bool safe_builtin(Builtin op) {
-    switch (op) {
+bool safe_builtin(const BuiltinCallExpr& call) {
+    switch (call.builtin()) {
+        case Builtin::Native: {
+            const auto name = call.native();
+            return name == "math_sqrt" || name == "math_sin" || name == "math_cos" ||
+                   name == "math_tan" || name == "math_atan2";
+        }
         case Builtin::ListLen:
         case Builtin::ListCapacity:
         case Builtin::MapLen:
@@ -47,6 +52,25 @@ bool safe_builtin(Builtin op) {
         default:
             return false;
     }
+}
+
+// ベクトルなどの既定値も許可する。省略されたフィールドは value_type で検査する。
+bool scalar_literal(const ast::Expr& e) {
+    return ast::isa<ast::IntegerLiteralExpr>(e) || ast::isa<ast::FloatLiteralExpr>(e) ||
+           ast::isa<ast::BoolLiteralExpr>(e) || ast::isa<ast::CharLiteralExpr>(e) ||
+           ast::isa<ast::NullLiteralExpr>(e);
+}
+
+bool safe_default(const sema::Field& field) {
+    const auto* init = field.default_value();
+    if (!init || scalar_literal(*init)) {
+        return true;
+    }
+    const auto* literal = ast::dyn_cast<ast::StructLiteralExpr>(init);
+    return field.type().is_struct() && literal &&
+           std::ranges::all_of(literal->inits(), [](const ast::FieldInit& item) {
+               return item.value && scalar_literal(*item.value);
+           });
 }
 
 // 直接呼び出しを幅優先でたどる。親を一つずつ保存するので再帰にも対応できる。
@@ -104,13 +128,9 @@ private:
                 return;
             }
             for (const auto* field : st->fields()) {
-                const auto* init = field->default_value();
-                if (init && !ast::isa<ast::IntegerLiteralExpr>(*init) &&
-                    !ast::isa<ast::FloatLiteralExpr>(*init) &&
-                    !ast::isa<ast::BoolLiteralExpr>(*init) &&
-                    !ast::isa<ast::CharLiteralExpr>(*init) &&
-                    !ast::isa<ast::NullLiteralExpr>(*init)) {
-                    reject(init->span(), i18n::format("フィールド `{}` の初期化", field->name()));
+                if (!safe_default(*field)) {
+                    reject(field->default_value()->span(),
+                           i18n::format("フィールド `{}` の初期化", field->name()));
                 }
                 value_type(field->type(), where);
             }
@@ -176,7 +196,7 @@ private:
                 break;
             case ExprKind::BuiltinCall: {
                 const auto* c = cast<BuiltinCallExpr>(e);
-                if (!safe_builtin(c->builtin())) {
+                if (!safe_builtin(*c)) {
                     reject(span, std::string(c->builtin() == Builtin::Native
                                                  ? c->native()
                                                  : builtin_name(c->builtin())));

@@ -1,0 +1,370 @@
+/// 列優先の行列と列ベクトル。角度はラジアン。
+import math.vector { Vec2, Vec3, Vec4 };
+import std.math;
+
+f64 magnitude(f64 v) {
+    if (v < 0.0) {
+        return -v;
+    }
+    return v;
+}
+
+// 拡大行列 [A | I] を行ごとに正規化し、部分ピボット選択で消去する。
+// 入出力は列優先、作業領域は行優先。Mat3 と Mat4 で共有する。
+bool invert(ref f64[32] work, int n) {
+    for (int r = 0; r < n; r++) {
+        f64 scale = 0.0;
+        for (int c = 0; c < n; c++) {
+            f64 v = magnitude(work[8 * r + c]);
+            if (v > scale) {
+                scale = v;
+            }
+        }
+        if (scale == 0.0) {
+            return false;
+        }
+        for (int c = 0; c < n; c++) {
+            work[8 * r + c] /= scale;
+        }
+        work[8 * r + 4 + r] = 1.0 / scale;
+    }
+    for (int c = 0; c < n; c++) {
+        int pivot = c;
+        for (int r = c + 1; r < n; r++) {
+            if (magnitude(work[8 * r + c]) > magnitude(work[8 * pivot + c])) {
+                pivot = r;
+            }
+        }
+        f64 divisor = work[8 * pivot + c];
+        if (magnitude(divisor) <= 1e-14) {
+            return false;
+        }
+        for (int j = 0; j < 8; j++) {
+            f64 old = work[8 * c + j];
+            work[8 * c + j] = work[8 * pivot + j];
+            work[8 * pivot + j] = old;
+            work[8 * c + j] /= divisor;
+        }
+        for (int r = 0; r < n; r++) {
+            if (r != c) {
+                f64 factor = work[8 * r + c];
+                for (int j = 0; j < 8; j++) {
+                    work[8 * r + j] -= factor * work[8 * c + j];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+public struct Quat {
+    f32 x = 0.0;
+    f32 y = 0.0;
+    f32 z = 0.0;
+    f32 w = 1.0;
+
+    static Quat identity() => Quat{};
+
+    static Quat axis_angle(Vec3 axis, f32 radians) {
+        Vec3 unit = axis.normalize();
+        if (unit == Vec3{}) {
+            return Quat{};
+        }
+        f64 half = f64(radians) * 0.5;
+        Vec3 v = unit * f32(math.sin(half));
+        return Quat{v.x, v.y, v.z, f32(math.cos(half))};
+    }
+
+    Quat normalize() const {
+        Vec4 q = Vec4{x, y, z, w}.normalize();
+        if (q == Vec4{}) {
+            return Quat{};
+        }
+        return Quat{q.x, q.y, q.z, q.w};
+    }
+
+    Quat operator-() const => Quat{-x, -y, -z, -w};
+
+    Quat operator*(Quat b) const {
+        Vec3 u = Vec3{x, y, z};
+        Vec3 v = Vec3{b.x, b.y, b.z};
+        Vec3 p = v * w + u * b.w + u.cross(v);
+        return Quat{p.x, p.y, p.z, w * b.w - u.dot(v)};
+    }
+
+    Quat? inverse() const {
+        f64 n = f64(x) * f64(x) + f64(y) * f64(y) + f64(z) * f64(z) + f64(w) * f64(w);
+        if (n == 0.0) {
+            return null;
+        }
+        return Quat{f32(-f64(x) / n), f32(-f64(y) / n), f32(-f64(z) / n), f32(f64(w) / n)};
+    }
+
+    Vec3 rotate(Vec3 v) const {
+        Quat q = normalize();
+        Vec3 axis = Vec3{q.x, q.y, q.z};
+        Vec3 t = axis.cross(v) * 2.0;
+        return v + t * q.w + axis.cross(t);
+    }
+
+    Quat slerp(Quat other, f32 t) const {
+        Quat a = normalize();
+        Quat b = other.normalize();
+        Vec4 start = Vec4{a.x, a.y, a.z, a.w};
+        Vec4 end = Vec4{b.x, b.y, b.z, b.w};
+        f64 cosine = f64(start.dot(end));
+        if (cosine < 0.0) {
+            end = -end;
+            cosine = -cosine;
+        }
+        Vec4 q = start.lerp(end, t);
+        if (cosine < 0.9995) {
+            f64 sine = math.sqrt(1.0 - cosine * cosine);
+            f64 angle = math.atan2(sine, cosine);
+            f32 left = f32(math.sin((1.0 - f64(t)) * angle) / sine);
+            f32 right = f32(math.sin(f64(t) * angle) / sine);
+            q = start * left + end * right;
+        }
+        return Quat{q.x, q.y, q.z, q.w}.normalize();
+    }
+};
+
+public struct Mat3 {
+    f32[9] data;
+
+    static Mat3 identity() {
+        f32[9] out = [];
+        for (int i = 0; i < 3; i++) {
+            out[i * (3 + 1)] = 1.0;
+        }
+        return Mat3{out};
+    }
+
+    Mat3 operator*(Mat3 b) const {
+        f32[9] out = [];
+        for (int c = 0; c < 3; c++) {
+            for (int r = 0; r < 3; r++) {
+                f64 sum = 0.0;
+                for (int k = 0; k < 3; k++) {
+                    sum += f64(data[3 * k + r]) * f64(b.data[3 * c + k]);
+                }
+                out[3 * c + r] = f32(sum);
+            }
+        }
+        return Mat3{out};
+    }
+
+    Mat3 transpose() const {
+        f32[9] out = [];
+        for (int c = 0; c < 3; c++) {
+            for (int r = 0; r < 3; r++) {
+                out[3 * c + r] = data[3 * r + c];
+            }
+        }
+        return Mat3{out};
+    }
+
+    Mat3? inverse() const {
+        f64[32] work = [];
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) {
+                work[8 * r + c] = f64(data[3 * c + r]);
+            }
+        }
+        if (!invert(ref work, 3)) {
+            return null;
+        }
+        f32[9] out = [];
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) {
+                out[3 * c + r] = f32(work[8 * r + 4 + c]);
+            }
+        }
+        return Mat3{out};
+    }
+
+    Vec3 mul(Vec3 v) const {
+        return Vec3 {
+            data[0] * v.x + data[3] * v.y + data[6] * v.z,
+            data[1] * v.x + data[4] * v.y + data[7] * v.z,
+            data[2] * v.x + data[5] * v.y + data[8] * v.z
+        };
+    }
+
+    static Mat3 translation(Vec2 t) => Mat3{[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, t.x, t.y, 1.0]};
+
+    static Mat3 scale(Vec2 s) => Mat3{[s.x, 0.0, 0.0, 0.0, s.y, 0.0, 0.0, 0.0, 1.0]};
+
+    static Mat3 rotation(f32 radians) {
+        f32 c = f32(math.cos(f64(radians)));
+        f32 s = f32(math.sin(f64(radians)));
+        return Mat3{[c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0]};
+    }
+
+    Vec2 transform_point(Vec2 p) const {
+        Vec3 v = mul(Vec3{p.x, p.y, 1.0});
+        return Vec2{v.x, v.y};
+    }
+
+    Vec2 transform_direction(Vec2 d) const {
+        Vec3 v = mul(Vec3{d.x, d.y, 0.0});
+        return Vec2{v.x, v.y};
+    }
+};
+
+public struct Mat4 {
+    f32[16] data;
+
+    static Mat4 identity() {
+        f32[16] out = [];
+        for (int i = 0; i < 4; i++) {
+            out[i * (4 + 1)] = 1.0;
+        }
+        return Mat4{out};
+    }
+
+    Mat4 operator*(Mat4 b) const {
+        f32[16] out = [];
+        for (int c = 0; c < 4; c++) {
+            for (int r = 0; r < 4; r++) {
+                f64 sum = 0.0;
+                for (int k = 0; k < 4; k++) {
+                    sum += f64(data[4 * k + r]) * f64(b.data[4 * c + k]);
+                }
+                out[4 * c + r] = f32(sum);
+            }
+        }
+        return Mat4{out};
+    }
+
+    Mat4 transpose() const {
+        f32[16] out = [];
+        for (int c = 0; c < 4; c++) {
+            for (int r = 0; r < 4; r++) {
+                out[4 * c + r] = data[4 * r + c];
+            }
+        }
+        return Mat4{out};
+    }
+
+    Mat4? inverse() const {
+        f64[32] work = [];
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 4; c++) {
+                work[8 * r + c] = f64(data[4 * c + r]);
+            }
+        }
+        if (!invert(ref work, 4)) {
+            return null;
+        }
+        f32[16] out = [];
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 4; c++) {
+                out[4 * c + r] = f32(work[8 * r + 4 + c]);
+            }
+        }
+        return Mat4{out};
+    }
+
+    Vec4 mul(Vec4 v) const {
+        return Vec4 {
+            data[0] * v.x + data[4] * v.y + data[8] * v.z + data[12] * v.w,
+            data[1] * v.x + data[5] * v.y + data[9] * v.z + data[13] * v.w,
+            data[2] * v.x + data[6] * v.y + data[10] * v.z + data[14] * v.w,
+            data[3] * v.x + data[7] * v.y + data[11] * v.z + data[15] * v.w
+        };
+    }
+
+    static Mat4 translation(Vec3 t) {
+        Mat4 m = Mat4.identity();
+        m.data[12] = t.x;
+        m.data[13] = t.y;
+        m.data[14] = t.z;
+        return m;
+    }
+
+    static Mat4 scale(Vec3 s) {
+        Mat4 m = Mat4.identity();
+        m.data[0] = s.x;
+        m.data[5] = s.y;
+        m.data[10] = s.z;
+        return m;
+    }
+
+    static Mat4 rotation(Quat rotation) {
+        Quat q = rotation.normalize();
+        f32 x = q.x;
+        f32 y = q.y;
+        f32 z = q.z;
+        f32 w = q.w;
+        return Mat4{[
+            1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w), 0.0,
+            2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w), 0.0,
+            2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y), 0.0,
+            0.0, 0.0, 0.0, 1.0
+        ]};
+    }
+
+    Vec3 transform_point(Vec3 p) const {
+        Vec4 v = mul(Vec4{p.x, p.y, p.z, 1.0});
+        return Vec3{v.x, v.y, v.z};
+    }
+
+    Vec3 transform_direction(Vec3 d) const {
+        Vec4 v = mul(Vec4{d.x, d.y, d.z, 0.0});
+        return Vec3{v.x, v.y, v.z};
+    }
+
+    static Mat4? look_at(Vec3 eye, Vec3 target, Vec3 up, bool left_handed = false) {
+        Vec3 z = (eye - target).normalize();
+        if (left_handed) {
+            z = -z;
+        }
+        Vec3 side = up.normalize().cross(z);
+        if (side.length() < 0.000001) {
+            return null;
+        }
+        Vec3 x = side.normalize();
+        Vec3 y = z.cross(x);
+        return Mat4{[
+            x.x, y.x, z.x, 0.0,
+            x.y, y.y, z.y, 0.0,
+            x.z, y.z, z.z, 0.0,
+            -x.dot(eye), -y.dot(eye), -z.dot(eye), 1.0
+        ]};
+    }
+
+    // 深度は 0..1。Vulkan の正のビューポート高では flip_y を指定する。
+    static Mat4? perspective(f32 fov_y, f32 aspect, f32 near, f32 far,
+        bool left_handed = false, bool flip_y = false) {
+        if (!(fov_y > 0.0 && f64(fov_y) < 3.141592653589793 && aspect > 0.0 && near > 0.0 && far > near)) {
+            return null;
+        }
+        f32 sy = f32(1.0 / math.tan(f64(fov_y) * 0.5));
+        f32 sx = sy / aspect;
+        if (flip_y) {
+            sy = -sy;
+        }
+        f32 sign = -1.0;
+        if (left_handed) {
+            sign = 1.0;
+        }
+        f32 depth = far / (far - near);
+        return Mat4{[
+            sx, 0.0, 0.0, 0.0,
+            0.0, sy, 0.0, 0.0,
+            0.0, 0.0, sign * depth, sign,
+            0.0, 0.0, -near * depth, 0.0
+        ]};
+    }
+};
+
+public struct Transform {
+    Vec3 translation = Vec3{};
+    Quat rotation = Quat{};
+    Vec3 scale = Vec3{1.0, 1.0, 1.0};
+
+    Mat4 matrix() const {
+        return Mat4.translation(translation) * Mat4.rotation(rotation) * Mat4.scale(scale);
+    }
+};

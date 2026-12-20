@@ -443,7 +443,7 @@ void main() {
 `speeds` の領域は更新ループに入る前に確保する。`update` はリストを借りて読み、固定長配列を直接書き換える。`speedAt` のように属性のない関数も、直接呼び出す場合は本体まで検査する。
 
 - 検査はコード生成前に行う。条件分岐の両側、ループ、`defer`、再帰を含む。確保の可能性を除外できない場合は **E0364** として、属性を付けた関数ごとに最初に見つかった経路と原因箇所を報告する。例えば `tick -> helper -> grow -> list.push`。
-- 数値演算、固定長配列の読み書き、List・Map の添字読み取り、コレクションの `len`・`contains`、List の `capacity` などは許可する。空でないコレクションの生成、クラスの生成、文字列リテラル・連結・補間、ラムダの生成などは拒否する。
+- 数値演算、`std.math` の `sqrt`・`sin`・`cos`・`tan`・`atan2`、固定長配列の読み書き、List・Map の添字読み取り、コレクションの `len`・`contains`、List の `capacity` などは許可する。空でないコレクションの生成、クラスの生成、文字列リテラル・連結・補間、ラムダの生成などは拒否する。
 - List・Map・Set は共有中に書き込むと COW による複製が発生し得る。`ref` や事前の `reserve` では単独所有を保証できないため、添字への書き込みや `push`、`insert`、`clear_keep_capacity` などは拒否する。Span もリスト由来の可能性があるため書き込みを拒否する。
 - 関数値を介した呼び出し、仮想メソッド、インターフェース経由の呼び出し、外部関数、確保しないことを確認できない標準ライブラリ関数は拒否する。外部宣言に属性を付けても検査を免除できない。
 - 初期化・コピー・破棄を検証できない値（独自デストラクタのある型や、複雑なフィールド初期値を持つ構造体など）にも制限がある。コンストラクタとデストラクタ自体には指定できない。
@@ -970,10 +970,14 @@ cpp-compiler = "auto"                               # clang++ / g++ を自動検
 
 ### 11.4 同梱のライブラリ
 
-kirx と一緒に配るライブラリ。kirx.toml に書かなくても、import すれば使える。
+kirx と一緒に配るライブラリ。kirx.toml に書かなくても、import すれば使える。同じパスのモジュールがプロジェクト内にある場合は、そちらを優先する。例えば `src/math/ops.kirx` を `import math.ops;` で読みながら、同梱の `math.vector` も利用できる。kirx.toml に明示した依存は従来どおりローカルモジュールより優先する。
 
 | ライブラリ | モジュール | 内容 |
 |---|---|---|
+| `math` | `math.vector` | [ゲーム向けベクトル](../lib/math/README.md)。`Vec2`・`Vec3`・`Vec4`・`IVec2` の演算と正規化・補間・反射・屈折 |
+| `math` | `math.matrix` | [列優先の行列・回転・カメラ](../lib/math/README.md#mathmatrix)。`Mat3`、`Mat4`、`Quat`、`Transform`。透視除算後の深度は 0〜1 |
+| `math` | `math.geometry` | [3D の交差判定](../lib/math/README.md#mathgeometry)。レイと箱・平面の交差、深度 0〜1 の視錐台によるカリング。境界を含む |
+| `math` | `math.simd` | [同次座標の一括変換](../lib/math/README.md#mathsimd)。CPU に合わせて SSE2・AVX・NEON またはスカラー処理を選択 |
 | `memory` | `memory.pool` | [固定容量の Pool<T> と世代付きハンドル](../lib/memory/README.md)。枯渇時は `null`、返却済みや別プールのハンドルは無効 |
 | `gfx` | `gfx.glfw` | 窓・キーボード・マウス（GLFW）。unsafe を書かずに使える |
 | | `gfx.vulkan` | Vulkan で描く（GPU・シェーダ・パイプライン・スワップチェーン・オフスクリーンの描画）。unsafe を書かずに使える |
@@ -1029,11 +1033,12 @@ void main() {
 | `std.memory` | アラインメント指定付きのバイト列、COW の計測、フレーム用 Arena |
 | `std.process` | 子プロセスの同期実行と出力の取得 |
 | `std.math` | 数学関数 |
+| `std.simd` | 固定幅の単精度ベクトル `f32x4`、読み書き、四則演算 |
 | `std.test` | テストフレームワーク |
 
 ### 12.1 使い方
 
-- 標準ライブラリのモジュールは `import std.<名前>;` で取り込む。ファイルはなく、コンパイラが直接知っている。依存するパッケージに `std` という名前は使えない（`std.` で始まる import は常に標準ライブラリ）。
+- 標準ライブラリのモジュールは `import std.<名前>;` で取り込む。コンパイラ組み込みのモジュールと、同梱の `lib/std/` から読み込むモジュールがある。依存するパッケージに `std` という名前は使えない（`std.` で始まる import は常に標準ライブラリ）。
 - `import std.math;` の後は `math.sqrt(2.0)` のようにモジュール名を付けて呼ぶ。`import std.math { sqrt, max };` なら名前だけで呼べる。
 - 文字列・文字のメソッド（`s.trim()`、`c.is_digit()` など）は import しなくても使える。`import std.string;` は書いてもよいが何も足さない（名前は取り込めない）。
 - 同じ名前の関数が型ごとにあるもの（`math.abs`・`min`・`max`、`test.assert_eq`）は、引数の型がちょうど合うものを選ぶ。数の型は変換しない（`math.min(1, 2.0)` はエラー。`math.min(f64(1), 2.0)` と書く）。ただし数のリテラルは、ほかの引数で選べればその型になる（n が `i64` なら `math.max(n, 0)` の 0 も `i64`）。
@@ -1274,6 +1279,48 @@ void main() {
 - `Allocator{resource}` が呼び出す `allocate(bytes, alignment)` は要求を満たす独立した領域、失敗時は nullptr を返す。0 バイトと不正なアラインメントは実装を呼ばず nullptr を返す。例外は禁止。
 - `deallocate(ptr, bytes, alignment)` は確保元に同じサイズと境界を渡す。nullptr は無操作。
 - `reallocate(ptr, old_bytes, bytes, alignment)` は生バイト専用。元と同じ確保元・境界で新規確保し、短い方の長さだけコピーして旧領域を解放する。失敗時は nullptr を返し旧領域を維持する。新サイズ 0 は解放して nullptr を返す。オブジェクトを含む List は C++ の要素の移動・破棄規則に従う。
+
+### 12.11 std.simd
+
+`import std.simd;` で 4 個の単精度浮動小数点数を一組として扱える。既定の C++ バックエンドと、C++ 連携を使う LLVM バックエンドで利用できる。呼び出し側にポインタ操作や `unsafe` は不要。
+
+| 操作 | 意味 |
+|---|---|
+| `simd.f32x4` | `lanes` に `f32[4]` を持つ値型。レーン番号は 0〜3。初期値はすべてゼロ |
+| `simd.splat(x)` | `f32` の値を全レーンに複製する |
+| `simd.load(xs, start)` | `List<f32>` を読み、`xs[start]` から順に 4 個をコピーした `simd.f32x4?` を返す。範囲外は `null` |
+| `simd.store(ref xs, start, v)` | 同じ順で 4 個を書き込み `true`。範囲外は一切変更せず `false`。共有リストは書き込み時に複製する |
+| `a + b`、`a - b`、`a * b`、`a / b` | 2 つの `f32x4` の同じ番号の要素を演算して新しい値を返す。通常の浮動小数点設定では、非ゼロの有限値をゼロで割ると符号付き無限大、ゼロ同士の除算は NaN |
+| `simd.accelerated()` | ビルド時にベクトル実装を選択した場合は `true`、スカラー実装は `false` |
+
+`start` はバイト数ではなく、0 始まりの要素番号（`int`）。`0 <= start <= xs.len - 4` のときだけ成功する。16 バイト境界への整列は不要。端数を自動で埋めたり、リストを伸ばしたりしない。
+
+次の例は位置の各成分を 2 倍にする。4 個ずつ処理した後、余った要素を 1 個ずつ処理する。
+
+```cpp
+import std.simd;
+
+void main() {
+    List<f32> positions = [1.0, 2.0, 3.0, 4.0, 5.0];
+    simd.f32x4 scale = simd.splat(2.0);
+    int i = 0;
+    while (i <= positions.len - 4) {
+        simd.f32x4 v = simd.load(positions, i).unwrap();
+        simd.store(ref positions, i, v * scale);
+        i += 4;
+    }
+    while (i < positions.len) {
+        positions[i] *= 2.0;
+        i++;
+    }
+    println(positions[3]); // 8.0
+    println(positions[4]); // 10.0
+}
+```
+
+GCC・Clang でコンパイル対象が SSE2 または AArch64 NEON を保証する場合に 128 ビットのベクトル演算を使う。ほかの環境では同じ API のままスカラー演算に切り替わる。`KIRX_CXXFLAGS=-DKIRX_SIMD_SCALAR kirx run sample.kirx` でスカラー実装を検証できる。コンパイラの自動ベクトル化は独立した最適化である。
+
+行列による大量の同次座標の変換には [math.simd](../lib/math/README.md#mathsimd) も利用できる。両モジュールを同時に使う場合は、`import std.simd { f32x4, load, store, splat };` のように名前を指定して衝突を避ける。
 
 ---
 

@@ -1,0 +1,27 @@
+import math.matrix { Mat4 };
+import math.vector { Vec4 };
+import math.simd;
+
+int main() {
+    Mat4 m = Mat4{[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]};
+    List<f32> points = [1.0, 2.0, 3.0, 1.0, 2.0, 1.0, -1.0, 0.0, -2.0, 4.0, 1.0, 0.5];
+    List<f32> copy = points;
+    println(simd.transform_vec4s(m, ref points)); // expect: true
+    bool matches = true;
+    for (int i = 0; i < points.len; i += 4) {
+        Vec4 v = m.mul(Vec4{copy[i], copy[i + 1], copy[i + 2], copy[i + 3]});
+        if (v.x != points[i] || v.y != points[i + 1] || v.z != points[i + 2] || v.w != points[i + 3]) {
+            matches = false;
+        }
+    }
+    println(matches); // expect: true
+    println(copy[0] == 1.0); // expect: true
+    List<f32> empty = [];
+    println(simd.transform_vec4s(m, ref empty)); // expect: true
+    copy.push(3.0);
+    println(simd.transform_vec4s(m, ref copy)); // expect: false
+    println(copy[0] == 1.0); // expect: true
+    string name = simd.backend();
+    println(name == "scalar" || name == "sse2" || name == "avx" || name == "neon"); // expect: true
+    return 0;
+}

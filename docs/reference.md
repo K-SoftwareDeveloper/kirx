@@ -303,6 +303,7 @@ public struct Vec2 { ... }          // public を付けたものだけがほか�
 - `List<T>`: `len` `capacity` `push` `pop` `clear` `clear_keep_capacity` `contains`、添字 `xs[i]`、上の関数を受け取るメソッド。`reserve(n)` は長さを変えずに少なくとも n 要素分を予約し、`capacity` で現在の容量を確認できる。`clear()` は容量も 0 にする。容量を保持して空にするには `clear_keep_capacity()` を使う。空のリストは `set_allocator(id, alignment)` で要素領域の確保元と境界を指定できる。
 - `Map<K, V>`: `m[k]`（なければ panic）、`m[k] = v`、`get`（`V?`）`contains` `remove` `clear` `keys` `values` `len`。リテラルは `["a": 1]`、空は `[]`。
 - `Set<T>`: `insert` `contains` `remove` `clear` `items` `len`。リテラルは `[1, 2]`。
+- `std.simd` は [4 要素のベクトル演算](spec.md#1211-stdsimd) を提供する。`f32x4`、`load`、`store`、`splat`、`accelerated`。
 - `std.math`: `sqrt` `pow` `exp` `log` `log10` `sin` `cos` `tan` `atan2` `floor` `ceil` `round` `abs` `min` `max` `pi`。
 - `std.io`: `read_file` `write_file` `append_file` `read_bytes` `write_bytes`（`Result<…, string>`）、`file_exists` `read_line` `eprintln`。
 - `std.fs`: `join` `parent` `filename` `kind` `create_directories` `list_dir`（[パスとディレクトリの仕様](spec.md#127-stdfs)）。
@@ -423,6 +424,10 @@ void main() {
 
 | モジュール | 主なもの |
 |---|---|
+| `math.vector` | [ベクトル演算](../lib/math/README.md)。`Vec2`、`Vec3`、`Vec4`、`IVec2` の `dot`、`length`、`normalize`、`lerp`、`reflect`、`refract`。2・3 次元では `cross` も使える |
+| `math.matrix` | [座標変換](../lib/math/README.md#mathmatrix)。`Mat3`、`Mat4`、`Quat`、`Transform`。逆行列・転置・球面線形補間・`look_at`・`perspective` |
+| `math.geometry` | [レイ判定と視錐台カリング](../lib/math/README.md#mathgeometry)。`AABB`、`Ray`、`RayHit`、`Plane`、`Frustum` |
+| `math.simd` | [同次座標の一括変換](../lib/math/README.md#mathsimd)。`transform_vec4s`、`backend` |
 | `memory.pool` | [固定容量のオブジェクトプール](../lib/memory/README.md)。`pool.Pool<T>(capacity)`、`acquire`、`contains`、`get`、`set`、`release`、`size`、`capacity` |
 | `gfx.glfw` | `Glfw.init(InitOptions{platform})`（`Platform.Any` / `X11` / `Wayland`）、`open_window(w, h, title, WindowOptions)`、`poll_events` / `wait_events`、`time`、`platform`。`Window` の `should_close` `swap_buffers` `clear(r, g, b)` `make_context_current` `is_key_down(Key)` `is_mouse_down(MouseButton)` `cursor_pos` `size` `framebuffer_size` `set_title` |
 | `gfx.vulkan` | `Gpu.create_for_window` / `create_headless`、`create_shader(SPIR-V)`、`create_swapchain`、`create_render_target(w, h)`。`create_pipeline(vs, fs)`、`render(Color, fn(Frame))`、`Frame.draw(pipeline, 頂点の数)`、`RenderTarget.read_pixels()` |

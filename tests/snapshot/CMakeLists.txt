@@ -76,6 +76,15 @@ kirx_add_snapshot_tests(snapshot ${PROJECT_SOURCE_DIR}/tests/cases kirx
         "KIRX_CXXFLAGS=-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror"
 )
 
+# 同じ入力と期待値をスカラー経路でも確かめる。
+add_test(NAME snapshot/std_simd_scalar
+    COMMAND kirx_snapshot_runner $<TARGET_FILE:kirx> ${PROJECT_SOURCE_DIR}/tests/cases/std_simd.kirx
+)
+set_tests_properties(snapshot/std_simd_scalar PROPERTIES
+    LABELS snapshot
+    ENVIRONMENT "KIRX_CXXFLAGS=-DKIRX_SIMD_SCALAR"
+)
+
 # スレッドを使うテストケース（threads*.kirx / parallel*.kirx）を、生成コードを ThreadSanitizer 付きで
 # コンパイルしてもう一度走らせる（KIRX_ENABLE_TSAN のときだけ。データ競合があれば
 # ThreadSanitizer が報告し、終了コードが 0 でなくなる）

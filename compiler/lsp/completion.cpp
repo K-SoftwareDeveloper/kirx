@@ -640,7 +640,7 @@ private:
             if (decl.has_names || decl.path.empty() || decl.path.back().name != alias) {
                 continue;
             }
-            if (is_std_import(decl)) {
+            if (is_std_import(decl) && !sema::is_source_module(alias)) {
                 for (const sema::NativeFunction& fn : sema::native_functions()) {
                     if (fn.module == alias) {
                         items.add(fn.name, CompletionKind::Function, native_detail(fn));
