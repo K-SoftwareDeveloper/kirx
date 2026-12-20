@@ -1,0 +1,33 @@
+struct Body {
+    int position;
+
+    void step(int speed) noalloc {
+        position += speed;
+    }
+};
+
+int speedAt(const ref List<int> speeds, int i) => speeds[i];
+
+void update(ref Body[2] bodies, const ref List<int> speeds) noalloc {
+    for (int i = 0; i < bodies.len; i++) {
+        bodies[i].step(speedAt(speeds, i));
+    }
+}
+
+int countdown(int n) noalloc {
+    if (n == 0) {
+        return 0;
+    }
+    return countdown(n - 1);
+}
+
+void main() {
+    Body[2] bodies = [Body{0}, Body{4}];
+    List<int> speeds = [2, 3];
+    for (int frame in 0..60) {
+        update(ref bodies, speeds);
+    }
+    println(bodies[0].position); // expect: 120
+    println(bodies[1].position); // expect: 184
+    println(countdown(5)); // expect: 0
+}

@@ -1,5 +1,7 @@
 #include "driver/compile.hpp"
 
+#include "driver/noalloc.hpp"
+
 #include "ast/arena.hpp"
 #include "ast/ast.hpp"
 #include "codegen/cpp.hpp"
@@ -201,7 +203,8 @@ auto compile_with(std::span<const Package> packages, const std::filesystem::path
         }
     }
 
-    const kir::Module module = kir::lower(analysis);
+    const kir::Module module =
+        program->checked_module ? std::move(*program->checked_module) : kir::lower(analysis);
     diagnose_copies(module, sources, diagnostics);
     return generate(module, cpp_options);
 }
@@ -369,6 +372,10 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
     }
 
     program->analysis.emplace(sema::analyze(modules, diagnostics));
+    if (!diagnostics.has_errors() && has_noalloc(*program->analysis)) {
+        program->checked_module.emplace(kir::lower(*program->analysis));
+        check_noalloc(*program->checked_module, diagnostics);
+    }
     return program;
 }
 

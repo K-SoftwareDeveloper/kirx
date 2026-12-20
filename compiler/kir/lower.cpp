@@ -187,6 +187,7 @@ private:
             arena().make<Function>(arena().copy(name), ret, fn.decl().span(), fn.overload_index());
         kfn->set_type_params(arena().copy(fn.type_params()));
         kfn->set_module(fn.module());
+        kfn->set_noalloc(fn.decl().modifiers().noalloc);
         if (fn.is_extern()) {
             kfn->set_cpp_name(arena().copy(fn.is_method() ? std::string{fn.name()}
                                                           : sema::Analysis::cpp_name(fn.decl())));

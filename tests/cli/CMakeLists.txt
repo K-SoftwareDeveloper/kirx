@@ -311,3 +311,9 @@ add_test(NAME cli/ownership
         -P ${CMAKE_CURRENT_SOURCE_DIR}/ownership.cmake
 )
 set_tests_properties(cli/ownership PROPERTIES LABELS cli TIMEOUT 90)
+
+add_test(NAME cli/noalloc
+    COMMAND ${CMAKE_COMMAND} -DKIRX=$<TARGET_FILE:kirx>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/noalloc.cmake
+)
+set_tests_properties(cli/noalloc PROPERTIES LABELS cli TIMEOUT 60)

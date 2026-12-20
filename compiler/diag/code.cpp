@@ -514,6 +514,11 @@ constexpr std::array kCodes{
         .summary = "`shared class` の宣言が正しくない（スレッドの間で安全でないフィールドなど）",
     },
     CodeInfo{
+        .code = Code::HeapAllocation,
+        .id = "E0364",
+        .summary = "`noalloc` 関数でヒープ確保の可能性がある",
+    },
+    CodeInfo{
         .code = Code::UnreachablePattern,
         .id = "W0001",
         .summary = "前の腕がすべて受け取るので、到達しない match の腕",

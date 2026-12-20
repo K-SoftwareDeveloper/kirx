@@ -417,6 +417,39 @@ connect("example.com", tls: true);
 
 - 関数のオーバーロードはできる。
 
+#### 6.2.1 ヒープ確保を禁止する noalloc
+
+ゲームの更新処理など、実行中のヒープ確保を避けたい関数やメソッドには、引数の後ろに `noalloc` を書く。`const` メソッドでは `const noalloc` の順に書く。式形式の関数でも使える。
+
+```cpp
+int speedAt(const ref List<int> speeds, int i) => speeds[i];
+
+void update(ref int[2] positions, const ref List<int> speeds) noalloc {
+    for (int i = 0; i < positions.len; i++) {
+        positions[i] += speedAt(speeds, i);
+    }
+}
+
+void main() {
+    int[2] positions = [];
+    List<int> speeds = [2, 3];
+    for (int frame in 0..60) {
+        update(ref positions, speeds);
+    }
+    println(positions[0]); // 120
+}
+```
+
+`speeds` の領域は更新ループに入る前に確保する。`update` はリストを借りて読み、固定長配列を直接書き換える。`speedAt` のように属性のない関数も、直接呼び出す場合は本体まで検査する。
+
+- 検査はコード生成前に行う。条件分岐の両側、ループ、`defer`、再帰を含む。確保の可能性を除外できない場合は **E0364** として、属性を付けた関数ごとに最初に見つかった経路と原因箇所を報告する。例えば `tick -> helper -> grow -> list.push`。
+- 数値演算、固定長配列の読み書き、List・Map の添字読み取り、コレクションの `len`・`contains`、List の `capacity` などは許可する。空でないコレクションの生成、クラスの生成、文字列リテラル・連結・補間、ラムダの生成などは拒否する。
+- List・Map・Set は共有中に書き込むと COW による複製が発生し得る。`ref` や事前の `reserve` では単独所有を保証できないため、添字への書き込みや `push`、`insert`、`clear_keep_capacity` などは拒否する。Span もリスト由来の可能性があるため書き込みを拒否する。
+- 関数値を介した呼び出し、仮想メソッド、インターフェース経由の呼び出し、外部関数、確保しないことを確認できない標準ライブラリ関数は拒否する。外部宣言に属性を付けても検査を免除できない。
+- 初期化・コピー・破棄を検証できない値（独自デストラクタのある型や、複雑なフィールド初期値を持つ構造体など）にも制限がある。コンストラクタとデストラクタ自体には指定できない。
+
+正常に実行される関数本体を対象にした保守的な静的検査。呼び出し元での引数の準備、起動処理、panic のエラー表示は対象外。実行時のアロケータの監視は行わない。
+
 ### 6.3 struct
 
 ```cpp
