@@ -2,6 +2,10 @@
 import gfx.raw.vk;
 import gfx.raw.vk_loader;
 import gfx.vk_handles;
+import cpp "<cstring>";
+extern cpp "std" {
+    *void memcpy(*void dst, *const void src, usize bytes);
+}
 
 public struct ShaderStage {
     u32 stage;
@@ -70,10 +74,22 @@ public i32 vkCreateImageView(vk_handles.Device device, vk.VkImageViewCreateInfo 
     }
 }
 
-public i32 vkCreatePipelineLayout(vk_handles.Device device, vk.VkPipelineLayoutCreateInfo pCreateInfo, ref vk_handles.PipelineLayout pPipelineLayout) {
+public i32 vkCreatePipelineLayout(vk_handles.Device device, vk.VkPipelineLayoutCreateInfo pCreateInfo, ref vk_handles.PipelineLayout pPipelineLayout,
+    List<vk_handles.DescriptorSetLayout> layouts = [], List<vk.VkPushConstantRange> ranges = []) {
     unsafe {
+        vk.VkPipelineLayoutCreateInfo info = pCreateInfo;
+        List<*vk.VkDescriptorSetLayout_T> raw_layouts = [];
+        for (auto layout in layouts) { raw_layouts.push(layout.raw()); }
+        if (layouts.len > 0) {
+            info.setLayoutCount = u32(layouts.len);
+            info.pSetLayouts = raw_layouts.as_ptr();
+        }
+        if (ranges.len > 0) {
+            info.pushConstantRangeCount = u32(ranges.len);
+            info.pPushConstantRanges = ranges.as_ptr();
+        }
         *vk.VkPipelineLayout_T pPipelineLayout_raw = null;
-        i32 result = vk.vkCreatePipelineLayout(device.raw(), &pCreateInfo, null, &pPipelineLayout_raw);
+        i32 result = vk.vkCreatePipelineLayout(device.raw(), &info, null, &pPipelineLayout_raw);
         pPipelineLayout = vk_handles.PipelineLayout.from_raw(pPipelineLayout_raw);
         return result;
     }
@@ -96,7 +112,7 @@ public i32 vkAllocateMemory(vk_handles.Device device, vk.VkMemoryAllocateInfo pA
     unsafe {
         *vk.VkDeviceMemory_T pMemory_raw = null;
         i32 result = vk.vkAllocateMemory(device.raw(), &pAllocateInfo, null, &pMemory_raw);
-        pMemory = vk_handles.DeviceMemory.from_raw(pMemory_raw);
+        pMemory = vk_handles.DeviceMemory.from_raw(pMemory_raw, pAllocateInfo.allocationSize);
         return result;
     }
 }
@@ -302,11 +318,18 @@ public List<vk.VkQueueFamilyProperties> vkGetPhysicalDeviceQueueFamilyProperties
 
 public i32 vkCreateDevice(vk_handles.PhysicalDevice physical, vk.VkDeviceCreateInfo input_info,
     vk.VkDeviceQueueCreateInfo input_queue_info, List<f32> priorities, List<string> extensions,
-    ref vk_handles.Device device, vk.VkPhysicalDeviceVulkan13Features? features13 = null) {
+    ref vk_handles.Device device, vk.VkPhysicalDeviceVulkan13Features? features13 = null,
+    vk.VkPhysicalDeviceVulkan12Features? features12 = null) {
     vk.VkDeviceCreateInfo info = input_info;
     vk.VkDeviceQueueCreateInfo queue_info = input_queue_info;
     ExtensionNames names = ExtensionNames(extensions);
     unsafe {
+        vk.VkPhysicalDeviceVulkan12Features previous = vk.VkPhysicalDeviceVulkan12Features{};
+        if (vk.VkPhysicalDeviceVulkan12Features requested = features12) {
+            previous = requested;
+            previous.pNext = cast<*void>(info.pNext);
+            info.pNext = cast<*const void>(&previous);
+        }
         vk.VkPhysicalDeviceVulkan13Features features = vk.VkPhysicalDeviceVulkan13Features{};
         if (vk.VkPhysicalDeviceVulkan13Features requested = features13) {
             features = requested;
@@ -384,7 +407,10 @@ public i32 vkCreateGraphicsPipeline(vk_handles.Device device, vk.VkGraphicsPipel
     List<vk.VkViewport> viewports, List<vk.VkRect2D> scissors,
     vk.VkPipelineRasterizationStateCreateInfo raster, vk.VkPipelineMultisampleStateCreateInfo samples,
     vk.VkPipelineColorBlendStateCreateInfo input_blend, List<vk.VkPipelineColorBlendAttachmentState> colors,
-    ref vk_handles.Pipeline pipeline, PipelineRendering? rendering = null) {
+    ref vk_handles.Pipeline pipeline, PipelineRendering? rendering = null,
+    List<vk.VkVertexInputBindingDescription> bindings = [],
+    List<vk.VkVertexInputAttributeDescription> attributes = [],
+    vk.VkPipelineDepthStencilStateCreateInfo? depth = null) {
     vk.VkGraphicsPipelineCreateInfo info = input_info;
     vk.VkPipelineColorBlendStateCreateInfo blend = input_blend;
     List<u8> entry = entry_point.c_bytes();
@@ -426,7 +452,21 @@ public i32 vkCreateGraphicsPipeline(vk_handles.Device device, vk.VkGraphicsPipel
         info.renderPass = pass.raw();
         info.stageCount = u32(shader_stages.len);
         info.pStages = shader_stages.as_ptr();
-        info.pVertexInputState = &input;
+        vk.VkPipelineDepthStencilStateCreateInfo depth_state = vk.VkPipelineDepthStencilStateCreateInfo{};
+        if (vk.VkPipelineDepthStencilStateCreateInfo ds = depth) {
+            depth_state = ds;
+            info.pDepthStencilState = &depth_state;
+        }
+        vk.VkPipelineVertexInputStateCreateInfo vertex_input = input;
+        if (bindings.len > 0) {
+            vertex_input.vertexBindingDescriptionCount = u32(bindings.len);
+            vertex_input.pVertexBindingDescriptions = bindings.as_ptr();
+        }
+        if (attributes.len > 0) {
+            vertex_input.vertexAttributeDescriptionCount = u32(attributes.len);
+            vertex_input.pVertexAttributeDescriptions = attributes.as_ptr();
+        }
+        info.pVertexInputState = &vertex_input;
         info.pInputAssemblyState = &assembly;
         info.pViewportState = &viewport_state;
         info.pRasterizationState = &raster;
@@ -701,4 +741,268 @@ public i32 vkResetFences(vk_handles.Device device, List<vk_handles.Fence> fences
 
 public i32 vkResetCommandBuffer(vk_handles.CommandBuffer buffer, u32 flags) {
     unsafe { return vk.vkResetCommandBuffer(buffer.raw(), flags); }
+}
+
+public i32 vkCreateDescriptorPool(vk_handles.Device device, vk.VkDescriptorPoolCreateInfo input, List<vk.VkDescriptorPoolSize> items, ref vk_handles.DescriptorPool output) {
+    unsafe {
+        vk.VkDescriptorPoolCreateInfo info = input;
+        info.poolSizeCount = u32(items.len);
+        info.pPoolSizes = items.as_ptr();
+        *vk.VkDescriptorPool_T handle = null;
+        i32 result = vk.vkCreateDescriptorPool(device.raw(), &info, null, &handle);
+        output = vk_handles.DescriptorPool.from_raw(handle);
+        return result;
+    }
+}
+
+public void vkDestroyDescriptorPool(vk_handles.Device device, vk_handles.DescriptorPool handle) {
+    unsafe { vk.vkDestroyDescriptorPool(device.raw(), handle.raw(), null); }
+}
+
+public i32 vkCreateDescriptorSetLayout(vk_handles.Device device, vk.VkDescriptorSetLayoutCreateInfo input, List<vk.VkDescriptorSetLayoutBinding> items, ref vk_handles.DescriptorSetLayout output) {
+    unsafe {
+        vk.VkDescriptorSetLayoutCreateInfo info = input;
+        info.bindingCount = u32(items.len);
+        info.pBindings = items.as_ptr();
+        *vk.VkDescriptorSetLayout_T handle = null;
+        i32 result = vk.vkCreateDescriptorSetLayout(device.raw(), &info, null, &handle);
+        output = vk_handles.DescriptorSetLayout.from_raw(handle);
+        return result;
+    }
+}
+
+public void vkDestroyDescriptorSetLayout(vk_handles.Device device, vk_handles.DescriptorSetLayout handle) {
+    unsafe { vk.vkDestroyDescriptorSetLayout(device.raw(), handle.raw(), null); }
+}
+
+public i32 vkCreateSampler(vk_handles.Device device, vk.VkSamplerCreateInfo input, ref vk_handles.Sampler output) {
+    unsafe {
+        vk.VkSamplerCreateInfo info = input;
+        *vk.VkSampler_T handle = null;
+        i32 result = vk.vkCreateSampler(device.raw(), &info, null, &handle);
+        output = vk_handles.Sampler.from_raw(handle);
+        return result;
+    }
+}
+
+public void vkDestroySampler(vk_handles.Device device, vk_handles.Sampler handle) {
+    unsafe { vk.vkDestroySampler(device.raw(), handle.raw(), null); }
+}
+
+// Map only the requested bytes. Host-coherent memory is required.
+public i32 write_words(vk_handles.Device device, vk_handles.DeviceMemory memory, u64 offset, List<u32> words) {
+    if (words.len == 0) { return vk.VK_SUCCESS; }
+    u64 size = u64(words.len) * 4u64;
+    if (!memory.contains(offset, size)) { return vk.VK_ERROR_MEMORY_MAP_FAILED; }
+    unsafe {
+        *void data = null;
+        i32 result = vk.vkMapMemory(device.raw(), memory.raw(), offset, size, 0, &data);
+        if (result != vk.VK_SUCCESS) { return result; }
+        memcpy(data, cast<*const void>(words.as_ptr()), usize(size));
+        vk.vkUnmapMemory(device.raw(), memory.raw());
+        return result;
+    }
+}
+
+public i32 read_words(vk_handles.Device device, vk_handles.DeviceMemory memory, u64 offset, ref List<u32> words) {
+    if (words.len == 0) { return vk.VK_SUCCESS; }
+    u64 size = u64(words.len) * 4u64;
+    if (!memory.contains(offset, size)) { return vk.VK_ERROR_MEMORY_MAP_FAILED; }
+    unsafe {
+        *void data = null;
+        i32 result = vk.vkMapMemory(device.raw(), memory.raw(), offset, size, 0, &data);
+        if (result != vk.VK_SUCCESS) { return result; }
+        memcpy(cast<*void>(words.as_mut_ptr()), data, usize(size));
+        vk.vkUnmapMemory(device.raw(), memory.raw());
+        return result;
+    }
+}
+
+public void vkCmdCopyBuffer(vk_handles.CommandBuffer c, vk_handles.Buffer src, vk_handles.Buffer dst, List<vk.VkBufferCopy> regions) {
+    unsafe { vk.vkCmdCopyBuffer(c.raw(), src.raw(), dst.raw(), u32(regions.len), regions.as_ptr()); }
+}
+
+public void vkCmdBindVertexBuffers(vk_handles.CommandBuffer c, u32 binding, vk_handles.Buffer buffer, u64 offset) {
+    unsafe {
+        *vk.VkBuffer_T handle = buffer.raw();
+        vk.vkCmdBindVertexBuffers(c.raw(), binding, 1, &handle, &offset);
+    }
+}
+
+public void vkCmdBindIndexBuffer(vk_handles.CommandBuffer c, vk_handles.Buffer buffer, u64 offset, u32 kind) {
+    unsafe { vk.vkCmdBindIndexBuffer(c.raw(), buffer.raw(), offset, kind); }
+}
+
+public void vkCmdDrawIndexed(vk_handles.CommandBuffer c, u32 count, u32 instances, u32 first, i32 vertex_offset, u32 first_instance) {
+    unsafe { vk.vkCmdDrawIndexed(c.raw(), count, instances, first, vertex_offset, first_instance); }
+}
+
+public struct DrawIndirectCommand {
+    u32 vertexCount;
+    u32 instanceCount;
+    u32 firstVertex = 0;
+    u32 firstInstance = 0;
+    List<u32> words() const => [vertexCount, instanceCount, firstVertex, firstInstance];
+}
+
+public struct DrawIndexedIndirectCommand {
+    u32 indexCount;
+    u32 instanceCount;
+    u32 firstIndex = 0;
+    i32 vertexOffset = 0;
+    u32 firstInstance = 0;
+    List<u32> words() const => [indexCount, instanceCount, firstIndex, u32(vertexOffset), firstInstance];
+}
+
+public struct IndirectBuffer {
+    vk_handles.Buffer buffer;
+    u64 size;
+}
+
+public bool vkCmdDrawIndirect(vk_handles.CommandBuffer c, IndirectBuffer args, u64 offset) {
+    if (offset % 4u64 != 0u64 || offset > args.size || args.size - offset < 16u64) { return false; }
+    unsafe { vk.vkCmdDrawIndirect(c.raw(), args.buffer.raw(), offset, 1, 16); }
+    return true;
+}
+
+public bool vkCmdDrawIndexedIndirect(vk_handles.CommandBuffer c, IndirectBuffer args, u64 offset) {
+    if (offset % 4u64 != 0u64 || offset > args.size || args.size - offset < 20u64) { return false; }
+    unsafe { vk.vkCmdDrawIndexedIndirect(c.raw(), args.buffer.raw(), offset, 1, 20); }
+    return true;
+}
+
+public i32 vkAllocateDescriptorSet(vk_handles.Device device, vk_handles.DescriptorPool pool,
+    vk_handles.DescriptorSetLayout layout, ref vk_handles.DescriptorSet output) {
+    unsafe {
+        *vk.VkDescriptorSetLayout_T native = layout.raw();
+        vk.VkDescriptorSetAllocateInfo info = vk.VkDescriptorSetAllocateInfo{
+            descriptorPool: pool.raw(), descriptorSetCount: 1, pSetLayouts: &native};
+        *vk.VkDescriptorSet_T handle = null;
+        i32 result = vk.vkAllocateDescriptorSets(device.raw(), &info, &handle);
+        output = vk_handles.DescriptorSet.from_raw(handle);
+        return result;
+    }
+}
+
+public void update_buffer(vk_handles.Device device, vk_handles.DescriptorSet target, u32 binding,
+    u32 kind, vk_handles.Buffer buffer, u64 offset, u64 bytes) {
+    unsafe {
+        auto data = vk.VkDescriptorBufferInfo{buffer: buffer.raw(), offset: offset, range: bytes};
+        auto write = vk.VkWriteDescriptorSet{dstSet: target.raw(), dstBinding: binding,
+            descriptorCount: 1, descriptorType: kind, pBufferInfo: &data};
+        vk.vkUpdateDescriptorSets(device.raw(), 1, &write, 0, null);
+    }
+}
+
+public void update_image(vk_handles.Device device, vk_handles.DescriptorSet target, u32 binding,
+    vk_handles.Sampler sampler, vk_handles.ImageView view, u32 layout) {
+    unsafe {
+        auto data = vk.VkDescriptorImageInfo{sampler: sampler.raw(), imageView: view.raw(), imageLayout: layout};
+        auto write = vk.VkWriteDescriptorSet{dstSet: target.raw(), dstBinding: binding, descriptorCount: 1,
+            descriptorType: vk.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, pImageInfo: &data};
+        vk.vkUpdateDescriptorSets(device.raw(), 1, &write, 0, null);
+    }
+}
+
+public void vkCmdBindDescriptorSets(vk_handles.CommandBuffer c, u32 point, vk_handles.PipelineLayout layout,
+    u32 first, vk_handles.DescriptorSet target) {
+    unsafe {
+        *vk.VkDescriptorSet_T handle = target.raw();
+        vk.vkCmdBindDescriptorSets(c.raw(), point, layout.raw(), first, 1, &handle, 0, null);
+    }
+}
+
+public void vkCmdPushConstants(vk_handles.CommandBuffer c, vk_handles.PipelineLayout layout,
+    u32 stages, u32 offset, List<u32> words) {
+    unsafe { vk.vkCmdPushConstants(c.raw(), layout.raw(), stages, offset, u32(words.len) * 4u32, cast<*const void>(words.as_ptr())); }
+}
+
+public void vkCmdCopyBufferToImage(vk_handles.CommandBuffer c, vk_handles.Buffer src, vk_handles.Image dst,
+    u32 layout, List<vk.VkBufferImageCopy> regions) {
+    unsafe { vk.vkCmdCopyBufferToImage(c.raw(), src.raw(), dst.raw(), layout, u32(regions.len), regions.as_ptr()); }
+}
+
+public void vkCmdBlitImage(vk_handles.CommandBuffer c, vk_handles.Image src, u32 src_layout,
+    vk_handles.Image dst, u32 dst_layout, List<vk.VkImageBlit> regions, u32 filter) {
+    unsafe { vk.vkCmdBlitImage(c.raw(), src.raw(), src_layout, dst.raw(), dst_layout, u32(regions.len), regions.as_ptr(), filter); }
+}
+
+public vk.VkPhysicalDeviceVulkan12Features vkGetPhysicalDeviceVulkan12Features(vk_handles.PhysicalDevice physical) {
+    unsafe {
+        auto features = vk.VkPhysicalDeviceVulkan12Features{};
+        auto info = vk.VkPhysicalDeviceFeatures2{pNext: cast<*void>(&features)};
+        vk.vkGetPhysicalDeviceFeatures2(physical.raw(), &info);
+        return features;
+    }
+}
+
+public vk.VkFormatProperties vkGetPhysicalDeviceFormatProperties(vk_handles.PhysicalDevice physical, u32 format) {
+    auto properties = vk.VkFormatProperties{};
+    unsafe { vk.vkGetPhysicalDeviceFormatProperties(physical.raw(), format, &properties); }
+    return properties;
+}
+
+public i32 vkCreateTimelineSemaphore(vk_handles.Device device, u64 value, ref vk_handles.Semaphore semaphore) {
+    unsafe {
+        auto kind = vk.VkSemaphoreTypeCreateInfo{semaphoreType: vk.VK_SEMAPHORE_TYPE_TIMELINE, initialValue: value};
+        auto info = vk.VkSemaphoreCreateInfo{pNext: cast<*const void>(&kind)};
+        return vkCreateSemaphore(device, info, ref semaphore);
+    }
+}
+
+public i32 vkQueueSubmit2(vk_handles.Queue queue, vk_handles.CommandBuffer c, vk_handles.Semaphore timeline,
+    u64 value, u64 stage, vk_handles.Fence fence) {
+    unsafe {
+        auto command = vk.VkCommandBufferSubmitInfo{commandBuffer: c.raw()};
+        auto signal = vk.VkSemaphoreSubmitInfo{semaphore: timeline.raw(), value: value, stageMask: stage};
+        auto submit = vk.VkSubmitInfo2{commandBufferInfoCount: 1, pCommandBufferInfos: &command,
+            signalSemaphoreInfoCount: 1, pSignalSemaphoreInfos: &signal};
+        return vk.vkQueueSubmit2(queue.raw(), 1, &submit, fence.raw());
+    }
+}
+
+public i32 vkWaitSemaphores(vk_handles.Device device, vk_handles.Semaphore timeline, u64 value, u64 timeout) {
+    unsafe {
+        *vk.VkSemaphore_T handle = timeline.raw();
+        auto info = vk.VkSemaphoreWaitInfo{semaphoreCount: 1, pSemaphores: &handle, pValues: &value};
+        return vk.vkWaitSemaphores(device.raw(), &info, timeout);
+    }
+}
+
+public void vkCmdPipelineBarrier2(vk_handles.CommandBuffer c, List<vk.VkMemoryBarrier2> barriers) {
+    unsafe {
+        auto info = vk.VkDependencyInfo{memoryBarrierCount: u32(barriers.len), pMemoryBarriers: barriers.as_ptr()};
+        vk.vkCmdPipelineBarrier2(c.raw(), &info);
+    }
+}
+
+public i32 vkCreateComputePipeline(vk_handles.Device device, vk_handles.PipelineLayout layout,
+    vk_handles.ShaderModule shader, string entry, ref vk_handles.Pipeline pipeline) {
+    List<u8> name = entry.c_bytes();
+    unsafe {
+        auto stage = vk.VkPipelineShaderStageCreateInfo{stage: vk.VK_SHADER_STAGE_COMPUTE_BIT,
+            module: shader.raw(), pName: name.as_ptr()};
+        auto info = vk.VkComputePipelineCreateInfo{stage: stage, layout: layout.raw(), basePipelineIndex: -1};
+        *vk.VkPipeline_T output = null;
+        i32 code = vk.vkCreateComputePipelines(device.raw(), null, 1, &info, null, &output);
+        pipeline = vk_handles.Pipeline.from_raw(output);
+        return code;
+    }
+}
+
+public void vkCmdDispatch(vk_handles.CommandBuffer c, u32 x, u32 y, u32 z) {
+    unsafe { vk.vkCmdDispatch(c.raw(), x, y, z); }
+}
+// Call after loading a Vulkan 1.3 instance, before building the device feature chain.
+public Result<void, string> check_render_features(vk_handles.PhysicalDevice physical) {
+    if (vkGetPhysicalDeviceProperties(physical).apiVersion < ((1u32 << 22) | (3u32 << 12))) {
+        return Err("Vulkan 1.3 device required");
+    }
+    auto features = vkGetPhysicalDeviceVulkan13Features(physical);
+    if (features.dynamicRendering == 0u32) { return Err("dynamicRendering unavailable"); }
+    if (features.synchronization2 == 0u32) { return Err("synchronization2 unavailable"); }
+    if (vkGetPhysicalDeviceVulkan12Features(physical).timelineSemaphore == 0u32) {
+        return Err("timelineSemaphore unavailable");
+    }
+    return Ok();
 }

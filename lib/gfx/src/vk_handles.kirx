@@ -35,10 +35,16 @@ public struct Device {
 
 public struct DeviceMemory {
     private *vk.VkDeviceMemory_T value = null;
+    private u64 allocation_size = 0;
+
+    public bool contains(u64 offset, u64 bytes) const {
+        return !is_empty() && offset <= allocation_size && bytes <= allocation_size - offset;
+    }
 
     public bool is_empty() const => value == null;
     public unsafe *vk.VkDeviceMemory_T raw() const => value;
-    public static unsafe DeviceMemory from_raw(*vk.VkDeviceMemory_T pointer) => DeviceMemory{value: pointer};
+    public static unsafe DeviceMemory from_raw(*vk.VkDeviceMemory_T pointer, u64 size = 0) =>
+        DeviceMemory{value: pointer, allocation_size: size};
 }
 
 public struct Fence {
@@ -151,4 +157,36 @@ public struct Swapchain {
     public bool is_empty() const => value == null;
     public unsafe *vk.VkSwapchainKHR_T raw() const => value;
     public static unsafe Swapchain from_raw(*vk.VkSwapchainKHR_T pointer) => Swapchain{value: pointer};
+}
+
+public struct DescriptorPool {
+    private *vk.VkDescriptorPool_T value = null;
+
+    public bool is_empty() const => value == null;
+    public unsafe *vk.VkDescriptorPool_T raw() const => value;
+    public static unsafe DescriptorPool from_raw(*vk.VkDescriptorPool_T pointer) => DescriptorPool{value: pointer};
+}
+
+public struct DescriptorSetLayout {
+    private *vk.VkDescriptorSetLayout_T value = null;
+
+    public bool is_empty() const => value == null;
+    public unsafe *vk.VkDescriptorSetLayout_T raw() const => value;
+    public static unsafe DescriptorSetLayout from_raw(*vk.VkDescriptorSetLayout_T pointer) => DescriptorSetLayout{value: pointer};
+}
+
+public struct DescriptorSet {
+    private *vk.VkDescriptorSet_T value = null;
+
+    public bool is_empty() const => value == null;
+    public unsafe *vk.VkDescriptorSet_T raw() const => value;
+    public static unsafe DescriptorSet from_raw(*vk.VkDescriptorSet_T pointer) => DescriptorSet{value: pointer};
+}
+
+public struct Sampler {
+    private *vk.VkSampler_T value = null;
+
+    public bool is_empty() const => value == null;
+    public unsafe *vk.VkSampler_T raw() const => value;
+    public static unsafe Sampler from_raw(*vk.VkSampler_T pointer) => Sampler{value: pointer};
 }

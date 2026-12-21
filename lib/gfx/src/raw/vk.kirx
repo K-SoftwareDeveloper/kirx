@@ -2883,6 +2883,11 @@ extern cpp {
     public const u32 VK_RESOLVE_MODE_MAX_BIT_KHR;
     public const u32 VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_ANDROID;
     public const u32 VK_RESOLVE_MODE_FLAG_BITS_MAX_ENUM;
+    public const u32 VK_SEMAPHORE_TYPE_BINARY;
+    public const u32 VK_SEMAPHORE_TYPE_TIMELINE;
+    public const u32 VK_SEMAPHORE_TYPE_BINARY_KHR;
+    public const u32 VK_SEMAPHORE_TYPE_TIMELINE_KHR;
+    public const u32 VK_SEMAPHORE_TYPE_MAX_ENUM;
     public const u32 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     public const u32 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
     public const u32 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
@@ -5575,6 +5580,19 @@ extern cpp {
         u32 objectCount;
         *const VkDebugUtilsObjectNameInfoEXT pObjects;
     }
+    public struct VkDrawIndexedIndirectCommand {
+        u32 indexCount;
+        u32 instanceCount;
+        u32 firstIndex;
+        i32 vertexOffset;
+        u32 firstInstance;
+    }
+    public struct VkDrawIndirectCommand {
+        u32 vertexCount;
+        u32 instanceCount;
+        u32 firstVertex;
+        u32 firstInstance;
+    }
     public struct VkPhysicalDeviceVulkan11Features {
         u32 sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
         *void pNext;
@@ -5721,6 +5739,12 @@ extern cpp {
         u32 sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES;
         *void pNext;
         u32 timelineSemaphore;
+    }
+    public struct VkSemaphoreTypeCreateInfo {
+        u32 sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+        *const void pNext;
+        u32 semaphoreType;
+        u64 initialValue;
     }
     public struct VkPhysicalDeviceBufferDeviceAddressFeatures {
         u32 sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;

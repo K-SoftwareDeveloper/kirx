@@ -59,8 +59,8 @@ void main() {
     auto srv = d3d12.GetCPUDescriptorHandleForHeapStart(srvHeap);
     d3d12.CreateShaderResourceView(device, texture, srv);
 
-    f32[8] xy = [-0.75,-0.75, 0.75,-0.75, 0.75,0.75, -0.75,0.75];
-    u32[6] order = [0,1,2,0,2,3];
+    f32[8] xy = [-0.75, -0.75, 0.75, -0.75, 0.75, 0.75, -0.75, 0.75];
+    u32[6] order = [0, 1, 2, 0, 2, 3];
     for (int i = 0; i < 8; i++) {
         check(d3d12.WriteF32(upload, u32(i * 4), xy[i]));
     }
