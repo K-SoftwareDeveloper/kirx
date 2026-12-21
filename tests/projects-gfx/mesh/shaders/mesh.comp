@@ -1,0 +1,6 @@
+#version 450
+layout(local_size_x=1) in;
+layout(binding=2, std430) writeonly buffer Positions { float x[]; };
+void main() {
+    x[gl_GlobalInvocationID.x] = float(gl_GlobalInvocationID.x) - 0.5;
+}

@@ -431,6 +431,8 @@ void main() {
 | `memory.pool` | [固定容量のオブジェクトプール](../lib/memory/README.md)。`pool.Pool<T>(capacity)`、`acquire`、`contains`、`get`、`set`、`release`、`size`、`capacity` |
 | `gfx.glfw` | `Glfw.init(InitOptions{platform})`（`Platform.Any` / `X11` / `Wayland`）、`open_window(w, h, title, WindowOptions)`、`poll_events` / `wait_events`、`time`、`platform`。`Window` の `should_close` `swap_buffers` `clear(r, g, b)` `make_context_current` `is_key_down(Key)` `is_mouse_down(MouseButton)` `cursor_pos` `size` `framebuffer_size` `set_title` |
 | `gfx.vulkan` | `Gpu.create_for_window` / `create_headless`、`create_shader(SPIR-V)`、`create_swapchain`、`create_render_target(w, h)`。`create_pipeline(vs, fs)`、`render(Color, fn(Frame))`、`Frame.draw(pipeline, 頂点の数)`、`RenderTarget.read_pixels()` |
+| `gfx.vk_calls` / `gfx.vk_handles` | [Vulkan 1.3 のメッシュ描画](../lib/gfx/README.md#vulkan-13-のメッシュ描画)。頂点とインデックス、ディスクリプタ、動的レンダリング、Compute、間接描画 |
+| `dx.d3d12` | [DirectX 12 のメッシュ描画と Compute](../lib/dx/README.md#indexed-mesh-and-compute)。Windows 用の転送・バリア・深度・フェンス・読み戻し |
 | `gfx.raw.glfw` / `gfx.raw.vk` | 生の層（unsafe で使う） |
 
 窓は、ふつうは OpenGL の文脈を作って今の文脈にする（`WindowOptions.api` が `ClientApi.OpenGL`。`OpenGLES` も選べる）。ループの最後で `w.swap_buffers()` を呼ぶと描いたものが窓に出る。Vulkan で描く窓は `WindowOptions{api: glfw.ClientApi.None}` で開く（文脈を作らず、`swap_buffers` は何もしない）。`context_major` / `context_minor` / `core_profile` / `vsync` も選べる。

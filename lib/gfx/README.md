@@ -127,3 +127,27 @@ gfx は kirx と同じ MIT / Apache-2.0。生の層（src/raw/）は GLFW（zlib
 （Apache-2.0 または MIT）のヘッダから生成している。使っている他のソフトウェアとそのライセンスの
 文面は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめた。gfx を使った実行ファイルを配るときは、
 これも一緒に付けてほしい。
+
+## Vulkan 1.3 のメッシュ描画
+
+[画素を検証する KIRX プロジェクト](../../tests/projects-gfx/mesh/src/main.kirx) を
+`tests/projects-gfx/mesh` で `kirx run` すると、ウィンドウなしで四角形と立方体を描画する。
+GLSL を変更したら `sh shaders/build.sh` で SPIR-V を再生成する。
+
+1. Vulkan 1.3 のインスタンスを読み込んでから、物理デバイスごとに
+   `vk_calls.check_render_features` を呼ぶ。Dynamic Rendering・Synchronization2・Timeline
+   Semaphore の不足は `Err` で返る。デバイス作成時には 1.3 と 1.2 の両方の機能を明示する。
+   サンプルでは graphics と compute の両方に対応するキュー、RGBA8 の線形ブリット、D32 深度を使う。
+2. `write_words` と `read_words` は HOST_VISIBLE | HOST_COHERENT の割り当てを
+   呼び出し中だけマップする。オフセットはバイト単位。読み取りは渡したリストの長さ分だけ行う。
+   `vkCmdCopyBuffer` でステージング領域から転送し、頂点・インデックスをバインドする。
+3. レイアウトの binding 0 は Uniform Buffer、1 は画像とサンプラー、2 は Compute が書く
+   Storage Buffer。2×2 の画像から `vkCmdBlitImage` で 1×1 のミップを作り、シェーダーで明示的に読む。
+   Compute と転送の書き込みを `vkCmdPipelineBarrier2` で頂点入力と頂点シェーダーに同期する。
+4. Push Constants で四角形と立方体を切り替える。間接描画には INDIRECT_BUFFER 使用フラグと、
+   実際のバッファサイズを持つ `IndirectBuffer` を使う。`DrawIndirectCommand.words()` は 16 バイト、
+   `DrawIndexedIndirectCommand.words()` は 20 バイト。オフセットが 4 の倍数でない場合や
+   残りサイズが足りない場合はコマンドを記録せず false を返す。1 回に 1 コマンドなので
+   multiDrawIndirect は不要。drawIndirectFirstInstance を有効にしない場合、firstInstance は 0 にする。
+5. `vkQueueSubmit2` の後、Timeline Semaphore の値とフェンス完了を確認してから読み戻す。
+   ハンドルに所有権はない。処理中のリソースは保持し、ビュー、画像またはバッファ、メモリの順に解放する。
