@@ -2,9 +2,18 @@
 import gfx.raw.vk;
 import gfx.raw.vk_loader;
 import gfx.vk_handles;
+import cpp "gfx_vulkan_values.hpp";
 import cpp "<cstring>";
 extern cpp "std" {
     *void memcpy(*void dst, *const void src, usize bytes);
+}
+
+extern cpp {
+    vk.VkClearValue kirx_vk_clear_color(f32 r, f32 g, f32 b, f32 a);
+}
+
+public vk.VkClearValue clear_color(f32 r, f32 g, f32 b, f32 a) {
+    unsafe { return kirx_vk_clear_color(r, g, b, a); }
 }
 
 public struct ShaderStage {

@@ -364,7 +364,7 @@ void main() {
         auto area = vk.VkRect2D{extent: vk.VkExtent2D{width: width(), height: height()}};
         auto info = vk.VkRenderingInfo{renderArea: area, layerCount: 1};
         auto rgba = vk.VkRenderingAttachmentInfo{imageLayout: attachment, loadOp: vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
-            storeOp: vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue: vk.VkClearValue{color: vk.VkClearColorValue{float32: [0.0, 0.0, 0.0, 1.0]}}};
+            storeOp: vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue: vk_calls.clear_color(0.0, 0.0, 0.0, 1.0)};
         auto ds = vk.VkRenderingAttachmentInfo{imageLayout: depth_layout, loadOp: vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
             storeOp: vk.VK_ATTACHMENT_STORE_OP_DONT_CARE, clearValue: vk.VkClearValue{depthStencil: vk.VkClearDepthStencilValue{depth: 1.0}}};
         vk_calls.vkCmdBeginRendering(c, info, [vk_calls.RenderingAttachment{rgba, color.view}], vk_calls.RenderingAttachment{ds, depth.view});
@@ -378,7 +378,7 @@ void main() {
                 vk_calls.vkCmdDrawIndexed(c, 6, 1, 0, 0, 0);
             } else {
                 vk_calls.vkCmdBindVertexBuffers(c, 0, geometry.handle, 240);
-                println(vk_calls.vkCmdDrawIndirect(c, vk_calls.IndirectBuffer{indirect.handle, 36}, 20)); // expect: true
+                if (!vk_calls.vkCmdDrawIndirect(c, vk_calls.IndirectBuffer{indirect.handle, 36}, 20)) { require(-1); }
             }
         } else {
             vk_calls.vkCmdPushConstants(c, layout, vs, 0, [1]);

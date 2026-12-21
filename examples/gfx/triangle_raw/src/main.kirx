@@ -235,7 +235,7 @@ Result<List<u8>, string> draw(vk_handles.Device device, vk_handles.Queue queue,
         flags: vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
     check(vk_calls.vkBeginCommandBuffer(commands, begin), "vkBeginCommandBuffer")?;
-    vk.VkClearValue clear = vk.VkClearValue{color: vk.VkClearColorValue{float32: [0.0, 0.0, 0.0, 1.0]}};
+    vk.VkClearValue clear = vk_calls.clear_color(0.0, 0.0, 0.0, 1.0);
     vk.VkRect2D render_area = vk.VkRect2D{extent: vk.VkExtent2D{width: width(), height: height()}};
     if (dynamic_rendering) {
         // Dynamic rendering leaves layout transitions to the application.
