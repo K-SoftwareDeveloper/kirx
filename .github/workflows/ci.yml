@@ -280,8 +280,11 @@ jobs:
       - name: Build
         run: cmake --build --preset debug
 
+      - name: Test DirectX 12 on WARP
+        run: ctest --preset debug -L dx --no-tests=error --output-on-failure
+
       - name: Test
-        run: ctest --preset debug
+        run: ctest --preset debug -LE dx
 
       # kirx が GCC を使うとき（CXX=g++）の、コマンドとしてのテスト（ASCII でない文字を含むパスは、
       # GCC では ANSI のコードページで表せる範囲だけ確かめる。tests/cli/unicode_path.cmake）

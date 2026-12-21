@@ -70,7 +70,8 @@
 </header>
 <div class="release-layout">
 <nav class="versions" aria-label="Versions">
-<a href="#v0.5.0">v0.5.0<span>Latest</span></a>
+<a href="#v0.6.0">v0.6.0<span>Latest</span></a>
+<a href="#v0.5.0">v0.5.0</a>
 <a href="#v0.4.0">v0.4.0</a>
 <a href="#v0.3.6">v0.3.6</a>
 <a href="#v0.3.5">v0.3.5</a>
@@ -83,6 +84,19 @@
 <a href="#v0.1.0">v0.1.0</a>
 </nav>
 <article class="prose" aria-live="polite">
+<section id="v0.6.0">
+<div class="version-meta"><strong>v0.6.0</strong><time datetime="2026-12-21">2026-12-21</time></div>
+<h2>Mesh rendering and compute on Vulkan and DirectX 12</h2>
+<ul>
+<li>Upload vertex and index data through Vulkan staging buffers and bind typed handles without client-side unsafe code.</li>
+<li>Render textured cubes with descriptor sets, uniforms, samplers, push constants and a depth attachment using Dynamic Rendering.</li>
+<li>Generate mipmaps, compute instance positions and synchronize work with Synchronization2 and timeline semaphores.</li>
+<li>Issue indexed and non-indexed indirect draws with typed command arguments and buffer range checks.</li>
+<li>Transfer and bind DirectX 12 buffers, transition resources and wait for fence completion before readback and release.</li>
+<li>Render a textured mesh with depth testing and read back compute results on DirectX 12. Windows testing used WARP. Physical Windows GPUs remain unverified.</li>
+</ul>
+<a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.6.0">Source on GitHub ↗</a>
+</section>
 <section id="v0.5.0">
 <div class="version-meta"><strong>v0.5.0</strong><time datetime="2026-12-20">2026-12-20</time></div>
 <h2>Vectors, matrices and SIMD for games</h2>
