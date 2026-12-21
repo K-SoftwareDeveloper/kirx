@@ -1,0 +1,171 @@
+import dx.d3d12;
+import cpp "adapter.hpp";
+extern cpp { bool use_hardware(); }
+
+void check(i32 hr) {
+    if (hr < 0) {
+        Result<void, string> failure = Err("HRESULT {hr}");
+        failure.expect("D3D12");
+    }
+}
+
+void main() {
+    auto factory = d3d12.Factory{};
+    auto adapter = d3d12.Adapter{};
+    auto device = d3d12.Device{};
+    auto queue = d3d12.Queue{};
+    check(d3d12.CreateFactory(0, ref factory));
+    if (!use_hardware()) {
+        check(d3d12.EnumWarpAdapter(factory, ref adapter));
+    } else {
+        check(d3d12.EnumAdapters1(factory, 0, ref adapter));
+    }
+    check(d3d12.CreateDevice(adapter, d3d12.D3D_FEATURE_LEVEL_11_0, ref device));
+    auto direct = d3d12.D3D12_COMMAND_LIST_TYPE_DIRECT;
+    check(d3d12.CreateCommandQueue(device, d3d12.QueueDesc{Type: direct}, ref queue));
+    auto format = d3d12.DXGI_FORMAT_R8G8B8A8_UNORM;
+    auto upload = d3d12.Resource{};
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_UPLOAD, 56, d3d12.D3D12_RESOURCE_STATE_GENERIC_READ, 0, ref upload));
+    auto vertices = d3d12.Resource{};
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_DEFAULT, 32, d3d12.D3D12_RESOURCE_STATE_COPY_DEST, 0, ref vertices));
+    auto indices = d3d12.Resource{};
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_DEFAULT, 24, d3d12.D3D12_RESOURCE_STATE_COPY_DEST, 0, ref indices));
+    auto constants = d3d12.Resource{};
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_UPLOAD, 256, d3d12.D3D12_RESOURCE_STATE_GENERIC_READ, 0, ref constants));
+    auto texels = d3d12.Resource{};
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_UPLOAD, 256, d3d12.D3D12_RESOURCE_STATE_GENERIC_READ, 0, ref texels));
+    auto pixels = d3d12.Resource{};
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_READBACK, 16384, d3d12.D3D12_RESOURCE_STATE_COPY_DEST, 0, ref pixels));
+    auto result = d3d12.Resource{};
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_READBACK, 4, d3d12.D3D12_RESOURCE_STATE_COPY_DEST, 0, ref result));
+    auto storage = d3d12.Resource{};
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_DEFAULT, 4, d3d12.D3D12_RESOURCE_STATE_UNORDERED_ACCESS, d3d12.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, ref storage));
+    auto texture = d3d12.Resource{};
+    check(d3d12.CreateTexture2D(device, 1, 1, format, d3d12.D3D12_RESOURCE_STATE_COPY_DEST, 0, ref texture));
+    auto color = d3d12.Resource{};
+    check(d3d12.CreateTexture2D(device, 64, 64, format, d3d12.D3D12_RESOURCE_STATE_RENDER_TARGET, d3d12.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, ref color));
+    auto depth = d3d12.Resource{};
+    check(d3d12.CreateTexture2D(device, 64, 64, d3d12.DXGI_FORMAT_D32_FLOAT, d3d12.D3D12_RESOURCE_STATE_DEPTH_WRITE, d3d12.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, ref depth));
+    auto rtvHeap = d3d12.Heap{};
+    check(d3d12.CreateDescriptorHeap(device, d3d12.HeapDesc{Type: d3d12.D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: 1}, ref rtvHeap));
+    auto rtv = d3d12.GetCPUDescriptorHandleForHeapStart(rtvHeap);
+    d3d12.CreateRenderTargetView(device, color, rtv);
+    auto dsvHeap = d3d12.Heap{};
+    check(d3d12.CreateDescriptorHeap(device, d3d12.HeapDesc{Type: d3d12.D3D12_DESCRIPTOR_HEAP_TYPE_DSV, NumDescriptors: 1}, ref dsvHeap));
+    auto dsv = d3d12.GetCPUDescriptorHandleForHeapStart(dsvHeap);
+    d3d12.CreateDepthStencilView(device, depth, dsv);
+    auto srvHeap = d3d12.Heap{};
+    check(d3d12.CreateDescriptorHeap(device, d3d12.HeapDesc{Type: d3d12.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, NumDescriptors: 1, Flags: d3d12.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE}, ref srvHeap));
+    auto srv = d3d12.GetCPUDescriptorHandleForHeapStart(srvHeap);
+    d3d12.CreateShaderResourceView(device, texture, srv);
+
+    f32[8] xy = [-0.75,-0.75, 0.75,-0.75, 0.75,0.75, -0.75,0.75];
+    u32[6] order = [0,1,2,0,2,3];
+    for (int i = 0; i < 8; i++) {
+        check(d3d12.WriteF32(upload, u32(i * 4), xy[i]));
+    }
+    for (int i = 0; i < 6; i++) {
+        check(d3d12.WriteU32(upload, u32(32 + i * 4), order[i]));
+    }
+    check(d3d12.WriteF32(constants, 0, 1.0));
+    check(d3d12.WriteU32(texels, 0, 0xff00ff00u32));
+    if (d3d12.WriteU32(upload, 53, 0) >= 0) { check(-1); }
+
+    auto vs = d3d12.Blob{};
+    auto ps = d3d12.Blob{};
+    auto cs = d3d12.Blob{};
+    auto signature = d3d12.Blob{};
+    auto root = d3d12.Root{};
+    auto pipeline = d3d12.Pipeline{};
+    auto compute = d3d12.Pipeline{};
+    check(d3d12.Compile("cbuffer Params:register(b0) \{ float scale; \}; float4 vs(float2 p:POSITION,uint i:SV_InstanceID):SV_Position \{ return float4(p*scale,0.25+i*0.5,1); \}", "vs", "vs_5_0", ref vs));
+    check(d3d12.Compile("Texture2D image:register(t0); float4 ps(float4 p:SV_Position):SV_Target \{ return p.z<0.5 ? image.Load(int3(0,0,0)) : float4(1,0,0,1); \}", "ps", "ps_5_0", ref ps));
+    check(d3d12.Compile("RWStructuredBuffer<uint> data:register(u0); [numthreads(1,1,1)] void cs() \{ data[0]=6*7; \}", "cs", "cs_5_0", ref cs));
+    check(d3d12.SerializeMeshRootSignature(0, 0, 0, ref signature));
+    check(d3d12.CreateRootSignature(device, signature, ref root));
+    auto state = d3d12.DefaultPipeline(root, vs, ps, format);
+    d3d12.SetPositionInput(ref state, d3d12.DXGI_FORMAT_D32_FLOAT);
+    check(d3d12.CreateGraphicsPipelineState(device, state, ref pipeline));
+    check(d3d12.CreateComputePipelineState(device, root, cs, ref compute));
+    auto allocator = d3d12.Allocator{};
+    auto commands = d3d12.Commands{};
+    auto fence = d3d12.Fence{};
+    check(d3d12.CreateFence(device, 0, ref fence));
+    check(d3d12.CreateCommandAllocator(device, direct, ref allocator));
+    check(d3d12.CreateCommandList(device, direct, allocator, pipeline, ref commands));
+
+    d3d12.CopyBufferRegion(commands, vertices, 0, upload, 0, 32);
+    d3d12.CopyBufferRegion(commands, indices, 0, upload, 32, 24);
+    check(d3d12.CopyTextureRegion(commands, texture, texels, true));
+    auto dst = d3d12.D3D12_RESOURCE_STATE_COPY_DEST;
+    auto src = d3d12.D3D12_RESOURCE_STATE_COPY_SOURCE;
+    d3d12.Transition(commands, vertices, dst, d3d12.D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+    d3d12.Transition(commands, indices, dst, d3d12.D3D12_RESOURCE_STATE_INDEX_BUFFER);
+    d3d12.Transition(commands, texture, dst, d3d12.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    d3d12.SetGraphicsRootSignature(commands, root);
+    d3d12.SetDescriptorHeaps(commands, srvHeap);
+    d3d12.SetGraphicsRootDescriptorTable(commands, 0, srvHeap);
+    d3d12.SetGraphicsRootConstantBufferView(commands, 1, constants);
+    d3d12.RSSetViewports(commands, d3d12.Viewport{Width: 64.0, Height: 64.0, MaxDepth: 1.0});
+    d3d12.RSSetScissorRects(commands, d3d12.Rect{right: 64, bottom: 64});
+    d3d12.OMSetRenderTargetsDepth(commands, rtv, dsv);
+    d3d12.ClearRenderTargetView(commands, rtv, 0.0, 0.0, 0.0, 1.0);
+    d3d12.ClearDepthStencilView(commands, dsv, 1.0);
+    d3d12.IASetPrimitiveTopology(commands, d3d12.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    d3d12.IASetVertexBuffers(commands, vertices, 0, 8, 32);
+    d3d12.IASetIndexBuffer(commands, indices, d3d12.DXGI_FORMAT_R32_UINT, 24);
+    d3d12.DrawIndexedInstanced(commands, 6, 2, 0, 0, 0);
+    d3d12.Transition(commands, color, d3d12.D3D12_RESOURCE_STATE_RENDER_TARGET, src);
+    check(d3d12.CopyTextureRegion(commands, color, pixels, false));
+
+    d3d12.SetPipelineState(commands, compute);
+    d3d12.SetComputeRootSignature(commands, root);
+    d3d12.SetComputeRootUnorderedAccessView(commands, 2, storage);
+    d3d12.Dispatch(commands, 1, 1, 1);
+    d3d12.Transition(commands, storage, d3d12.D3D12_RESOURCE_STATE_UNORDERED_ACCESS, src);
+    d3d12.CopyBufferRegion(commands, result, 0, storage, 0, 4);
+    check(d3d12.Close(commands));
+    d3d12.ExecuteCommandLists(queue, commands);
+    auto event = d3d12.NewEvent();
+    check(d3d12.Signal(queue, fence, 1));
+    check(d3d12.SetEventOnCompletion(fence, 1, event));
+    if (d3d12.Wait(event) != 0u32) { check(-1); }
+    d3d12.DestroyEvent(event);
+
+    if (d3d12.GetCompletedValue(fence) != 1u64) { check(-1); }
+    u32 word = 0;
+    check(d3d12.ReadU32(result, 0, ref word));
+    println(word); // expect: 42
+    check(d3d12.ReadU32(pixels, 8320, ref word));
+    println(word == 0xff00ff00u32); // expect: true
+    check(d3d12.ReadU32(pixels, 0, ref word));
+    println(word == 0xff000000u32); // expect: true
+    auto remaining_commands = d3d12.Release(ref commands);
+    auto remaining_allocator = d3d12.Release(ref allocator);
+    auto remaining_compute = d3d12.Release(ref compute);
+    auto remaining_pipeline = d3d12.Release(ref pipeline);
+    auto remaining_root = d3d12.Release(ref root);
+    auto remaining_signature = d3d12.Release(ref signature);
+    auto remaining_cs = d3d12.Release(ref cs);
+    auto remaining_ps = d3d12.Release(ref ps);
+    auto remaining_vs = d3d12.Release(ref vs);
+    auto remaining_srvHeap = d3d12.Release(ref srvHeap);
+    auto remaining_dsvHeap = d3d12.Release(ref dsvHeap);
+    auto remaining_rtvHeap = d3d12.Release(ref rtvHeap);
+    auto remaining_depth = d3d12.Release(ref depth);
+    auto remaining_color = d3d12.Release(ref color);
+    auto remaining_texture = d3d12.Release(ref texture);
+    auto remaining_storage = d3d12.Release(ref storage);
+    auto remaining_result = d3d12.Release(ref result);
+    auto remaining_pixels = d3d12.Release(ref pixels);
+    auto remaining_texels = d3d12.Release(ref texels);
+    auto remaining_constants = d3d12.Release(ref constants);
+    auto remaining_indices = d3d12.Release(ref indices);
+    auto remaining_vertices = d3d12.Release(ref vertices);
+    auto remaining_upload = d3d12.Release(ref upload);
+    auto remaining_fence = d3d12.Release(ref fence);
+    auto remaining_queue = d3d12.Release(ref queue);
+    auto remaining_device = d3d12.Release(ref device);
+    auto remaining_adapter = d3d12.Release(ref adapter);
+    auto remaining_factory = d3d12.Release(ref factory);
+}

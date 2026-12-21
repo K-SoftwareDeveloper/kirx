@@ -265,3 +265,197 @@ inline void DrawInstanced(Commands c, UINT vertices, UINT instances, UINT start,
 
 using SampleDesc = DXGI_SAMPLE_DESC;
 } // namespace kirx_dx
+
+namespace kirx_dx {
+inline HRESULT CreateBuffer(Device d, UINT heap, UINT64 bytes, UINT state, UINT flags,
+                            Resource& output) {
+    D3D12_HEAP_PROPERTIES h{};
+    h.Type = static_cast<D3D12_HEAP_TYPE>(heap);
+    D3D12_RESOURCE_DESC b{};
+    b.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    b.Width = bytes;
+    b.Height = b.DepthOrArraySize = b.MipLevels = b.SampleDesc.Count = 1;
+    b.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    b.Flags = static_cast<D3D12_RESOURCE_FLAGS>(flags);
+    return d.ptr->CreateCommittedResource(&h, D3D12_HEAP_FLAG_NONE, &b,
+                                          static_cast<D3D12_RESOURCE_STATES>(state), nullptr,
+                                          IID_PPV_ARGS(&output.ptr));
+}
+
+inline HRESULT CreateTexture2D(Device d, UINT width, UINT height, UINT format, UINT state,
+                               UINT flags, Resource& output) {
+    D3D12_HEAP_PROPERTIES h{};
+    h.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC b{};
+    b.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    b.Width = width;
+    b.Height = height;
+    b.DepthOrArraySize = b.MipLevels = 1;
+    b.SampleDesc.Count = 1;
+    b.Format = static_cast<DXGI_FORMAT>(format);
+    b.Flags = static_cast<D3D12_RESOURCE_FLAGS>(flags);
+    return d.ptr->CreateCommittedResource(&h, D3D12_HEAP_FLAG_NONE, &b,
+                                          static_cast<D3D12_RESOURCE_STATES>(state), nullptr,
+                                          IID_PPV_ARGS(&output.ptr));
+}
+
+inline HRESULT MapWord(Resource r, UINT offset, UINT& value, bool write) {
+    auto desc = r.ptr->GetDesc();
+    if (desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER || UINT64(offset) + 4 > desc.Width) {
+        return E_INVALIDARG;
+    }
+    D3D12_RANGE empty{}, range{offset, SIZE_T(offset) + 4};
+    void* p = nullptr;
+    HRESULT hr = r.ptr->Map(0, write ? &empty : &range, &p);
+    if (FAILED(hr)) {
+        return hr;
+    }
+    auto* data = static_cast<BYTE*>(p) + offset;
+    if (write) {
+        memcpy(data, &value, 4);
+    } else {
+        memcpy(&value, data, 4);
+    }
+    r.ptr->Unmap(0, write ? &range : &empty);
+    return S_OK;
+}
+
+inline HRESULT WriteU32(Resource r, UINT offset, UINT value) {
+    return MapWord(r, offset, value, true);
+}
+
+inline HRESULT WriteF32(Resource r, UINT offset, float value) {
+    UINT bits;
+    memcpy(&bits, &value, 4);
+    return WriteU32(r, offset, bits);
+}
+
+inline HRESULT ReadU32(Resource r, UINT offset, UINT& value) {
+    return MapWord(r, offset, value, false);
+}
+
+inline void CopyBufferRegion(Commands c, Resource dst, UINT64 target, Resource src, UINT64 start,
+                             UINT64 bytes) {
+    c.ptr->CopyBufferRegion(dst.ptr, target, src.ptr, start, bytes);
+}
+
+inline HRESULT CopyTextureRegion(Commands c, Resource texture, Resource buffer, bool upload) {
+    auto desc = texture.ptr->GetDesc();
+    Device d;
+    auto hr = texture.ptr->GetDevice(IID_PPV_ARGS(&d.ptr));
+    if (FAILED(hr)) {
+        return hr;
+    }
+    D3D12_TEXTURE_COPY_LOCATION t{}, b{};
+    t.pResource = texture.ptr;
+    b.pResource = buffer.ptr;
+    b.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    UINT64 bytes = 0;
+    d.ptr->GetCopyableFootprints(&desc, 0, 1, 0, &b.PlacedFootprint, nullptr, nullptr, &bytes);
+    Release(d);
+    if (buffer.ptr->GetDesc().Width < bytes) {
+        return E_INVALIDARG;
+    }
+    c.ptr->CopyTextureRegion(upload ? &t : &b, 0, 0, 0, upload ? &b : &t, nullptr);
+    return S_OK;
+}
+
+inline void IASetVertexBuffers(Commands c, Resource r, UINT slot, UINT stride, UINT bytes) {
+    D3D12_VERTEX_BUFFER_VIEW v{r.ptr->GetGPUVirtualAddress(), bytes, stride};
+    c.ptr->IASetVertexBuffers(slot, 1, &v);
+}
+
+inline void IASetIndexBuffer(Commands c, Resource r, UINT format, UINT bytes) {
+    D3D12_INDEX_BUFFER_VIEW v{r.ptr->GetGPUVirtualAddress(), bytes,
+                              static_cast<DXGI_FORMAT>(format)};
+    c.ptr->IASetIndexBuffer(&v);
+}
+
+inline void DrawIndexedInstanced(Commands c, UINT count, UINT instances, UINT first, INT base,
+                                 UINT instance) {
+    c.ptr->DrawIndexedInstanced(count, instances, first, base, instance);
+}
+
+inline UINT64 GetCompletedValue(Fence f) {
+    return f.ptr->GetCompletedValue();
+}
+
+inline HRESULT SerializeMeshRootSignature(UINT srvRegister, UINT cbRegister, UINT uavRegister,
+                                          Blob& output) {
+    static auto fn = resolve<decltype(&D3D12SerializeRootSignature)>(L"d3d12.dll",
+                                                                     "D3D12SerializeRootSignature");
+    D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, srvRegister, 0, 0};
+    D3D12_ROOT_PARAMETER p[3]{};
+    p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    p[0].DescriptorTable = {1, &range};
+    p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    p[1].Descriptor.ShaderRegister = cbRegister;
+    p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    p[2].Descriptor.ShaderRegister = uavRegister;
+    D3D12_ROOT_SIGNATURE_DESC desc{3, p, 0, nullptr,
+                                   D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
+    return fn ? fn(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &output.ptr, nullptr) : E_NOTIMPL;
+}
+
+inline void SetPositionInput(PipelineDesc& state, UINT format) {
+    static const D3D12_INPUT_ELEMENT_DESC positions[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+         0}};
+    state.InputLayout = {positions, 1};
+    state.DSVFormat = static_cast<DXGI_FORMAT>(format);
+    state.DepthStencilState.DepthEnable = TRUE;
+    state.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+    state.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
+}
+
+inline void CreateDepthStencilView(Device d, Resource r, CpuHandle h) {
+    d.ptr->CreateDepthStencilView(r.ptr, nullptr, h);
+}
+
+inline void CreateShaderResourceView(Device d, Resource r, CpuHandle h) {
+    d.ptr->CreateShaderResourceView(r.ptr, nullptr, h);
+}
+
+inline void ClearDepthStencilView(Commands c, CpuHandle h, float depth) {
+    c.ptr->ClearDepthStencilView(h, D3D12_CLEAR_FLAG_DEPTH, depth, 0, 0, nullptr);
+}
+
+inline void OMSetRenderTargetsDepth(Commands c, CpuHandle color, CpuHandle depth) {
+    c.ptr->OMSetRenderTargets(1, &color, FALSE, &depth);
+}
+
+inline void SetDescriptorHeaps(Commands c, Heap h) {
+    c.ptr->SetDescriptorHeaps(1, &h.ptr);
+}
+
+inline void SetGraphicsRootDescriptorTable(Commands c, UINT slot, Heap h) {
+    c.ptr->SetGraphicsRootDescriptorTable(slot, h.ptr->GetGPUDescriptorHandleForHeapStart());
+}
+
+inline void SetGraphicsRootConstantBufferView(Commands c, UINT slot, Resource r) {
+    c.ptr->SetGraphicsRootConstantBufferView(slot, r.ptr->GetGPUVirtualAddress());
+}
+
+inline HRESULT CreateComputePipelineState(Device d, Root root, Blob cs, Pipeline& output) {
+    D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+    desc.pRootSignature = root.ptr;
+    desc.CS = {cs.ptr->GetBufferPointer(), cs.ptr->GetBufferSize()};
+    return d.ptr->CreateComputePipelineState(&desc, IID_PPV_ARGS(&output.ptr));
+}
+
+inline void SetPipelineState(Commands c, Pipeline p) {
+    c.ptr->SetPipelineState(p.ptr);
+}
+
+inline void SetComputeRootSignature(Commands c, Root r) {
+    c.ptr->SetComputeRootSignature(r.ptr);
+}
+
+inline void SetComputeRootUnorderedAccessView(Commands c, UINT slot, Resource r) {
+    c.ptr->SetComputeRootUnorderedAccessView(slot, r.ptr->GetGPUVirtualAddress());
+}
+
+inline void Dispatch(Commands c, UINT x, UINT y, UINT z) {
+    c.ptr->Dispatch(x, y, z);
+}
+} // namespace kirx_dx

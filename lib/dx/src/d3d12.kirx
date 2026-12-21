@@ -114,4 +114,52 @@ extern cpp "kirx_dx" {
     public void ClearRenderTargetView(Commands commands, CpuHandle handle, f32 red, f32 green, f32 blue, f32 alpha);
     public void IASetPrimitiveTopology(Commands commands, u32 kind);
     public void DrawInstanced(Commands commands, u32 vertices, u32 instances, u32 start, u32 first);
+    public i32 CreateBuffer(Device d, u32 heap, u64 bytes, u32 state, u32 flags, ref Resource output);
+    public i32 CreateTexture2D(Device d, u32 width, u32 height, u32 format, u32 state, u32 flags, ref Resource output);
+    public i32 WriteU32(Resource r, u32 offset, u32 value);
+    public i32 WriteF32(Resource r, u32 offset, f32 value);
+    public i32 ReadU32(Resource r, u32 offset, ref u32 value);
+    public void CopyBufferRegion(Commands c, Resource dst, u64 target, Resource src, u64 start, u64 bytes);
+    public i32 CopyTextureRegion(Commands c, Resource texture, Resource buffer, bool upload);
+    public void IASetVertexBuffers(Commands c, Resource r, u32 slot, u32 stride, u32 bytes);
+    public void IASetIndexBuffer(Commands c, Resource r, u32 format, u32 bytes);
+    public void DrawIndexedInstanced(Commands c, u32 count, u32 instances, u32 first, i32 base, u32 instance);
+    public u64 GetCompletedValue(Fence f);
+    public i32 SerializeMeshRootSignature(u32 srvRegister, u32 cbRegister, u32 uavRegister, ref Blob output);
+    public void SetPositionInput(ref PipelineDesc state, u32 format);
+    public void CreateDepthStencilView(Device d, Resource r, CpuHandle h);
+    public void CreateShaderResourceView(Device d, Resource r, CpuHandle h);
+    public void ClearDepthStencilView(Commands c, CpuHandle h, f32 depth);
+    public void OMSetRenderTargetsDepth(Commands c, CpuHandle color, CpuHandle depth);
+    public void SetDescriptorHeaps(Commands c, Heap h);
+    public void SetGraphicsRootDescriptorTable(Commands c, u32 slot, Heap h);
+    public void SetGraphicsRootConstantBufferView(Commands c, u32 slot, Resource r);
+    public i32 CreateComputePipelineState(Device d, Root root, Blob cs, ref Pipeline output);
+    public void SetPipelineState(Commands c, Pipeline p);
+    public void SetComputeRootSignature(Commands c, Root r);
+    public void SetComputeRootUnorderedAccessView(Commands c, u32 slot, Resource r);
+    public void Dispatch(Commands c, u32 x, u32 y, u32 z);
+}
+
+extern cpp {
+    public const u32 D3D12_HEAP_TYPE_UPLOAD;
+    public const u32 D3D12_HEAP_TYPE_DEFAULT;
+    public const u32 D3D12_HEAP_TYPE_READBACK;
+    public const u32 D3D12_RESOURCE_STATE_GENERIC_READ;
+    public const u32 D3D12_RESOURCE_STATE_COPY_DEST;
+    public const u32 D3D12_RESOURCE_STATE_COPY_SOURCE;
+    public const u32 D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+    public const u32 D3D12_RESOURCE_STATE_INDEX_BUFFER;
+    public const u32 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    public const u32 D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    public const u32 D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    public const u32 D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    public const u32 D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    public const u32 D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+    public const u32 DXGI_FORMAT_R32_UINT;
+    public const u32 DXGI_FORMAT_R16_UINT;
+    public const u32 DXGI_FORMAT_D32_FLOAT;
+    public const u32 D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+    public const u32 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    public const u32 D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 }

@@ -39,3 +39,12 @@ src/kirx_dx.hpp のネイティブ型・呼び出しと src/d3d12.kirx の宣言
 Windows でビルド後に `ctest --preset debug -L dx --output-on-failure` を実行してください。
 DXGI ファクトリーの作成と参照カウント操作を実行し、サンプルをビルドして WARP で1フレーム描画します。
 環境変数 `KIRX_DX_WARP_TEST=1` で同じテストを実行できます。Present とフェンスの完了後に自動終了します。表示結果は上の手順で実機確認してください。
+
+## Indexed mesh and compute
+
+[Offscreen test](../../tests/projects-dx/mesh/src/main.kirx) runs with WARP by default. On a Windows GPU run `KIRX_DX_HARDWARE=1 kirx run` from that project to select adapter 0. Expected output is 42, true, true. Verify the adapter is hardware before recording a hardware result.
+
+- CreateBuffer takes byte size, heap type, initial state and flags. WriteF32 / WriteU32 and ReadU32 map a single word at a checked byte offset. Use UPLOAD for writes and READBACK for reads. CopyBufferRegion and Transition are explicit.
+- SerializeMeshRootSignature exposes a texture SRV table, root CBV and root UAV at slots 0, 1 and 2. Bind a shader-visible heap before setting the table. Align constant buffers to 256 bytes. SetPositionInput enables float2 POSITION and LESS depth testing.
+- CopyTextureRegion uses subresource 0 and the device footprint at buffer offset 0. Allow for 256-byte row pitch alignment.
+- Keep resources, heaps, command allocator, root signature and pipelines alive until the queue signal completes. Copies of handles do not AddRef. Release each owned reference once, with the device last.
