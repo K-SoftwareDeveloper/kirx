@@ -48,8 +48,8 @@ jobs:
           git init "$root"
           git -C "$root" fetch --depth 1 https://github.com/microsoft/vcpkg.git "$baseline"
           git -C "$root" checkout --quiet FETCH_HEAD
-          "$root/bootstrap-vcpkg.sh" -disableMetrics
           mkdir -p "$VCPKG_DOWNLOADS"
+          "$root/bootstrap-vcpkg.sh" -disableMetrics
           for delay in 0 60 120; do
             sleep "$delay"
             if "$root/vcpkg" install --classic --only-downloads freetype; then
