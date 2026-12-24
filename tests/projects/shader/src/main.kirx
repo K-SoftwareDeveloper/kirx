@@ -1,0 +1,11 @@
+import shader.compiler;
+
+void main() {
+    println(compiler.load_spirv("kirx.toml").is_err()); // expect: true
+    println(compiler.load_dxil("kirx.toml").is_err()); // expect: true
+    println(compiler.load_spirv("missing.spv").is_err()); // expect: true
+    println(compiler.spirv("same.vert", "same.vert", compiler.Stage.Vertex, []).is_err()); // expect: true
+    println(compiler.dxil("same.hlsl", "same.hlsl", compiler.Stage.Fragment, "ps", []).is_err()); // expect: true
+    println(compiler.spirv("a.vert", "a.spv", compiler.Stage.Vertex, [], "./missing-glslc").is_err()); // expect: true
+    println(compiler.dxil("a.hlsl", "a.dxil", compiler.Stage.Compute, "main", [], "./missing-dxc").is_err()); // expect: true
+}

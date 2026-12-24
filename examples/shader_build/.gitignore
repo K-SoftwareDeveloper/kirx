@@ -1,0 +1,4 @@
+/target/
+/kirx.lock
+/*.spv
+/*.dxil

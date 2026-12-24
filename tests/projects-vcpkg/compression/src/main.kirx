@@ -1,0 +1,35 @@
+import compression.zstd;
+import std.io;
+
+bool same(List<u8> a, List<u8> b) {
+    if (a.len != b.len) { return false; }
+    for (int i = 0; i < a.len; i++) {
+        if (a[i] != b[i]) { return false; }
+    }
+    return true;
+}
+
+void main() {
+    List<u8> data = [0, 1, 255, 0, 128, 42];
+    auto packed = zstd.compress(data).unwrap();
+    println(same(data, zstd.decompress(packed, 6).unwrap())); // expect: true
+    println(zstd.decompress(packed, 5).is_err()); // expect: true
+    println(zstd.decompress(packed, -1).is_err()); // expect: true
+    println(zstd.decompress([], 0).is_err()); // expect: true
+    println(zstd.decompress([1, 2, 3]).is_err()); // expect: true
+    auto empty = zstd.compress([]).unwrap();
+    println(zstd.decompress(empty, 0).unwrap().len); // expect: 0
+    auto damaged = packed;
+    int last = damaged.len - 1;
+    damaged[last] = damaged[last] ^ 1u8;
+    println(zstd.decompress(damaged).is_err()); // expect: true
+    auto trailing = packed;
+    trailing.push(0);
+    println(zstd.decompress(trailing).is_err()); // expect: true
+    io.write_bytes("asset.bin", data).unwrap();
+    zstd.compress_file("asset.bin", "asset.zst").unwrap();
+    zstd.decompress_file("asset.zst", "restored.bin", 6).unwrap();
+    println(same(data, io.read_bytes("restored.bin").unwrap())); // expect: true
+    println(zstd.decompress_file("asset.zst", "restored.bin", 5).is_err()); // expect: true
+    println(same(data, io.read_bytes("restored.bin").unwrap())); // expect: true
+}

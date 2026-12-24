@@ -13,7 +13,8 @@ cd examples/dx12_triangle
 kirx run
 ```
 
-先頭のアダプターが D3D12 の機能レベル 11_0 をサポートし、d3dcompiler_47.dll が必要です。
+先頭のアダプターが D3D12 の機能レベル 11_0 と Shader Model 6.0 をサポートし、d3dcompiler_47.dll が必要です。
+同梱の DXIL を `shader.compiler.load_dxil` で読み、`d3d12.shader_blob` で空の Blob にコピーします。DXC があればサンプル内で `sh shaders/build.sh` を実行して再生成できます。
 800 × 600 のウィンドウに1フレーム描画し、フェンスの完了後、ウィンドウが閉じるまで待ちます。
 リサイズ、デバイス喪失時の復旧、アダプターの自動選択は行いません。
 

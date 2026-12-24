@@ -1,0 +1,30 @@
+import gltf.model;
+import std.io;
+
+void main() {
+    List<u8> bytes = [0,0,0,0, 0,0,0,0, 0,0,0,0,
+        0,0,128,63, 0,0,0,0, 0,0,0,0,
+        0,0,0,0, 0,0,128,63, 0,0,0,0,
+        0,0,1,0,2,0];
+    io.write_bytes("triangle.bin", bytes).unwrap();
+    auto scene = model.load("triangle.gltf").unwrap();
+    println(scene.count() == 1 && scene.vertices(0) == 3); // expect: true
+    auto v = model.Vertex{};
+    println(scene.vertex(0, 1, ref v) && v.x == 1.0); // expect: true
+    println(!scene.vertex(0, 3, ref v)); // expect: true
+    auto indices = model.index_buffer(scene, 0).unwrap();
+    println(indices.len == 3 && indices[2] == 2u32); // expect: true
+    println(scene.transform(0, 12) == 2.0 && scene.transform(0, 13) == 3.0); // expect: true
+    auto material = model.Material{};
+    println(scene.material(0, ref material) && material.r == 0.25 && material.roughness == 0.75); // expect: true
+    println(model.index_buffer(scene, 1).is_err()); // expect: true
+    println(model.load("missing.gltf").is_err()); // expect: true
+    println(model.load("kirx.toml").is_err()); // expect: true
+    auto unsupported = model.load("unsupported.gltf");
+    println(unsupported.is_err() && unsupported.unwrap_err().contains("unsupported required extension")); // expect: true
+    bytes[40] = 9;
+    io.write_bytes("triangle.bin", bytes).unwrap();
+    println(model.load("triangle.gltf").is_err()); // expect: true
+    scene.close();
+    println(scene.count()); // expect: 0
+}

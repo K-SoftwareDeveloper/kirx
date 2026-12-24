@@ -1,0 +1,62 @@
+/// FreeType のグレースケールアトラス。座標の原点は左上。
+import cpp "kirx_font.hpp";
+
+extern cpp "kirx_font" {
+    public struct Glyph {
+        i32 x;
+        i32 y;
+        i32 width;
+        i32 height;
+        i32 left;
+        i32 top;
+        i32 advance;
+        bool missing;
+    }
+    public struct Atlas {
+        bool open(string path, i32 size, i32 side);
+        bool add(u32 code, ref Glyph output);
+        i32 side() const;
+        i32 alpha(i32 x, i32 y) const;
+        void close();
+    }
+}
+
+public Result<Atlas, string> load(string path, int size, int side = 1024) {
+    auto atlas = Atlas{};
+    if (!atlas.open(path, size, side)) { return Err("font: cannot open {path} or invalid atlas size"); }
+    return Ok(atlas);
+}
+
+public Result<Glyph, string> glyph(ref Atlas atlas, char code) {
+    auto result = Glyph{};
+    if (!atlas.add(u32(code), ref result)) { return Err("font: rasterization failed or atlas full"); }
+    return Ok(result);
+}
+
+/// 1行の文字列を8ビットのマスクに合成する。baseline はベースラインのY座標。
+public Result<int, string> draw(ref Atlas atlas, List<char> characters, ref List<u8> mask,
+    int width, int height, int x, int baseline) {
+    if (width <= 0 || height <= 0 || i64(width) * i64(height) != i64(mask.len)) {
+        return Err("font: invalid target dimensions");
+    }
+    int pen = x;
+    for (auto code in characters) {
+        auto g = glyph(ref atlas, code)?;
+        for (int row = 0; row < g.height; row++) {
+            int py = baseline - g.top + row;
+            if (py >= 0 && py < height) {
+                for (int col = 0; col < g.width; col++) {
+                    int px = pen + g.left + col;
+                    if (px >= 0 && px < width) {
+                        int at = py * width + px;
+                        int a = atlas.alpha(g.x + col, g.y + row);
+                        int old = int(mask[at]);
+                        mask[at] = u8(a + (old * (255 - a) + 127) / 255);
+                    }
+                }
+            }
+        }
+        pen += g.advance;
+    }
+    return Ok(pen - x);
+}

@@ -122,6 +122,15 @@ foreach(manifest IN LISTS project_manifests)
     )
 endforeach()
 
+# ツールが揃っている場合は外部コンパイラの include と行番号付き診断も確認する。
+find_program(KIRX_TEST_DXC dxc)
+find_program(KIRX_TEST_GLSLC glslc)
+if(KIRX_TEST_DXC AND KIRX_TEST_GLSLC)
+    add_test(NAME example/shader-build
+        COMMAND kirx_snapshot_runner $<TARGET_FILE:kirx> ${PROJECT_SOURCE_DIR}/examples/shader_build)
+    set_tests_properties(example/shader-build PROPERTIES LABELS snapshot TIMEOUT 120)
+endif()
+
 # vcpkg から取得した C/C++ ライブラリを使うプロジェクト（tests/projects-vcpkg/<名前>/）。
 # kirx のビルドに vcpkg を使ったときだけ登録し、その vcpkg を使う（VCPKG_ROOT）。
 # ライブラリのソースを取得するので、ネットワークが要る（vcpkg のバイナリキャッシュにあれば要らない）。
@@ -262,5 +271,9 @@ if(WIN32)
             -DPROJECT=${PROJECT_SOURCE_DIR}/examples/dx12_triangle
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/example-dx-triangle
             -P ${CMAKE_CURRENT_SOURCE_DIR}/build_example.cmake)
-    set_tests_properties(project-dx/com project-dx/mesh example-dx/triangle PROPERTIES LABELS dx TIMEOUT 300)
+    set_tests_properties(project-dx/com example-dx/triangle PROPERTIES LABELS dx TIMEOUT 300)
+    set_tests_properties(project-dx/mesh PROPERTIES LABELS "dx;vcpkg" TIMEOUT 900)
+    if(vcpkg_root)
+        set_tests_properties(project-dx/mesh PROPERTIES ENVIRONMENT "VCPKG_ROOT=${vcpkg_root}")
+    endif()
 endif()

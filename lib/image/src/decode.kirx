@@ -1,0 +1,101 @@
+/// PNG・JPEG・Radiance HDR の読み込み。画素の原点は左上。
+import std.io;
+import std.memory;
+import cpp "kirx_image.hpp";
+
+extern cpp "kirx_image" {
+    struct Info {
+        i32 width;
+        i32 height;
+        i32 channels;
+        i32 hdr;
+    }
+    bool inspect(*const u8 data, i32 size, *Info result);
+    bool read_rgba8(*const u8 data, i32 size, *u8 output, i32 capacity, i32 width, i32 height);
+    bool read_rgba32f(*const u8 data, i32 size, *f32 output, i32 capacity, i32 width, i32 height);
+}
+
+public enum ColorSpace {
+    Srgb,
+    Linear,
+}
+
+public struct Image8 {
+    int width;
+    int height;
+    int row_bytes;
+    ColorSpace color_space;
+    List<u8> pixels;
+
+    /// Vulkan の write_words に渡すリトルエンディアン RGBA8。
+    List<u32> words() const {
+        List<u32> result = [];
+        for (int i = 0; i < pixels.len / 4; i++) {
+            int p = i * 4;
+            result.push(u32(pixels[p]) | (u32(pixels[p + 1]) << 8)
+                | (u32(pixels[p + 2]) << 16) | (u32(pixels[p + 3]) << 24));
+        }
+        return result;
+    }
+}
+
+public struct ImageFloat {
+    int width;
+    int height;
+    int row_bytes;
+    ColorSpace color_space;
+    List<f32> pixels;
+}
+
+Result<Info, string> metadata(List<u8> data, int limit, int pixel_bytes) {
+    Info info = Info{};
+    bool ok = false;
+    unsafe { ok = inspect(data.as_ptr(), data.len, &info); }
+    if (!ok) { return Err("image: invalid or unsupported header"); }
+    if (limit < 0 || i64(info.width) * i64(info.height) * i64(pixel_bytes) > i64(limit)) {
+        return Err("image: decoded size exceeds limit");
+    }
+    return Ok(info);
+}
+
+/// PNG・JPEG を RGBA8 にする。色空間の指定は画素の解釈であり、変換は行わない。
+public Result<Image8, string> rgba8(List<u8> data, ColorSpace space = ColorSpace.Srgb,
+    int limit = 268435456) {
+    Info info = metadata(data, limit, 4)?;
+    if (info.hdr != 0) { return Err("image: use rgba32f for HDR"); }
+    int count = info.width * info.height * 4;
+    List<u8> pixels = memory.aligned_buffer(count, 1, 0).unwrap();
+    bool ok = false;
+    unsafe {
+        ok = read_rgba8(data.as_ptr(), data.len, pixels.as_mut_ptr(), count, info.width, info.height);
+    }
+    if (!ok) { return Err("image: PNG or JPEG decoding failed"); }
+    return Ok(Image8{info.width, info.height, info.width * 4, space, pixels});
+}
+
+/// Radiance HDR をリニア RGBA32F にする。
+public Result<ImageFloat, string> rgba32f(List<u8> data, int limit = 268435456) {
+    Info info = metadata(data, limit, 16)?;
+    if (info.hdr == 0) { return Err("image: expected Radiance HDR"); }
+    int count = info.width * info.height * 4;
+    List<f32> pixels = [];
+    if (!pixels.reserve(count)) { return Err("image: invalid output size"); }
+    for (int i = 0; i < count; i++) { pixels.push(0.0); }
+    bool ok = false;
+    unsafe {
+        ok = read_rgba32f(data.as_ptr(), data.len, pixels.as_mut_ptr(), count, info.width, info.height);
+    }
+    if (!ok) { return Err("image: HDR decoding failed"); }
+    return Ok(ImageFloat{info.width, info.height, info.width * 16, ColorSpace.Linear, pixels});
+}
+
+public Result<Image8, string> load(string path, ColorSpace space = ColorSpace.Srgb,
+    int limit = 268435456) {
+    List<u8> data = io.read_bytes(path)?;
+    return rgba8(data, space, limit);
+}
+
+public Result<ImageFloat, string> load_hdr(string path, int limit = 268435456) {
+    List<u8> data = io.read_bytes(path)?;
+    return rgba32f(data, limit);
+}

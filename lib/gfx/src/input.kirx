@@ -1,0 +1,145 @@
+/// GLFW の入力をフレーム単位で取得する。
+import gfx.glfw;
+import cpp "gfx_input.hpp";
+
+extern cpp "kirx_input" {
+    struct PadData {
+        u8[15] buttons;
+        f32[6] axes;
+    }
+    bool read_pad(i32 id, *PadData state);
+}
+
+public enum Button {
+    A, B, X, Y, LeftBumper, RightBumper, Back, Start, Guide,
+    LeftThumb, RightThumb, Up, Right, Down, Left,
+}
+
+public enum Axis {
+    LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger,
+}
+
+int button_index(Button button) {
+    return match (button) {
+        Button.A => 0,
+        Button.B => 1,
+        Button.X => 2,
+        Button.Y => 3,
+        Button.LeftBumper => 4,
+        Button.RightBumper => 5,
+        Button.Back => 6,
+        Button.Start => 7,
+        Button.Guide => 8,
+        Button.LeftThumb => 9,
+        Button.RightThumb => 10,
+        Button.Up => 11,
+        Button.Right => 12,
+        Button.Down => 13,
+        Button.Left => 14,
+    };
+}
+
+int axis_index(Axis axis) {
+    return match (axis) {
+        Axis.LeftX => 0,
+        Axis.LeftY => 1,
+        Axis.RightX => 2,
+        Axis.RightY => 3,
+        Axis.LeftTrigger => 4,
+        Axis.RightTrigger => 5,
+    };
+}
+
+/// 軸ごとのデッドゾーン。残りの範囲を 0〜1 に引き伸ばす。
+public f32 deadzone(f32 value, f32 threshold = 0.15) {
+    if (threshold < 0.0 || threshold >= 1.0) { return 0.0; }
+    if (value > 1.0) { return 1.0; }
+    if (value < -1.0) { return -1.0; }
+    if (value > threshold) { return (value - threshold) / (1.0f32 - threshold); }
+    if (value < -threshold) { return (value + threshold) / (1.0f32 - threshold); }
+    return 0.0;
+}
+
+/// キー、マウス、ゲームパッドで共通のボタン状態。
+public struct Digital {
+    bool down = false;
+    bool pressed = false;
+    bool released = false;
+
+    void update(bool next) {
+        pressed = next && !down;
+        released = !next && down;
+        down = next;
+    }
+
+    void key(glfw.Window window, glfw.Key code) {
+        update(window.is_key_down(code));
+    }
+
+    void mouse(glfw.Window window, glfw.MouseButton code) {
+        update(window.is_mouse_down(code));
+    }
+}
+
+public struct Gamepad {
+    bool connected = false;
+    bool just_connected = false;
+    bool just_disconnected = false;
+    u32 current = 0;
+    u32 previous = 0;
+    f32[6] axes = [];
+
+    /// 切断時は押されたままのボタンも解放する。
+    void update_buttons(bool available, u32 mask) {
+        just_connected = available && !connected;
+        just_disconnected = !available && connected;
+        connected = available;
+        previous = current;
+        current = 0;
+        if (available) {
+            current = mask & 0x7fffu32;
+        } else {
+            for (int i = 0; i < 6; i++) { axes[i] = 0.0; }
+        }
+    }
+
+    /// GLFW の初期化後、poll_events の直後にメインスレッドで呼ぶ。
+    void poll(int id = 0) {
+        PadData data = PadData{};
+        bool available = false;
+        unsafe {
+            available = read_pad(id, &data);
+        }
+        u32 mask = 0;
+        if (available) {
+            for (int i = 0; i < 15; i++) {
+                if (data.buttons[i] != 0) { mask = mask | (1u32 << i); }
+            }
+            for (int i = 0; i < 6; i++) { axes[i] = data.axes[i]; }
+        }
+        update_buttons(available, mask);
+    }
+
+    bool down(Button button) const {
+        return (current & (1u32 << button_index(button))) != 0u32;
+    }
+
+    bool pressed(Button button) const {
+        u32 bit = 1u32 << button_index(button);
+        return (current & bit) != 0u32 && (previous & bit) == 0u32;
+    }
+
+    bool released(Button button) const {
+        u32 bit = 1u32 << button_index(button);
+        return (current & bit) == 0u32 && (previous & bit) != 0u32;
+    }
+
+    /// スティックは -1〜1、トリガーは 0〜1。未接続なら 0。
+    f32 axis(Axis code, f32 threshold = 0.15) const {
+        if (!connected) { return 0.0; }
+        int index = axis_index(code);
+        f32 value = axes[index];
+        if (index >= 4) { value = (value + 1.0f32) * 0.5f32; }
+        return deadzone(value, threshold);
+    }
+}

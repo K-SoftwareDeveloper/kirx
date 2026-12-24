@@ -1,0 +1,53 @@
+/// Zstandard による単一フレームの圧縮・展開。
+import std.io;
+import std.memory;
+import cpp "kirx_zstd.hpp";
+
+extern cpp "kirx_zstd" {
+    i32 bound(i32 size);
+    i32 encode(*const u8 src, i32 size, *u8 dst, i32 capacity, i32 level);
+    i32 decoded_size(*const u8 src, i32 size, i32 limit);
+    bool decode(*const u8 src, i32 size, *u8 dst, i32 capacity);
+}
+
+public Result<List<u8>, string> compress(List<u8> data, int level = 3) {
+    int capacity = bound(data.len);
+    if (capacity <= 0) { return Err("zstd: input too large"); }
+    List<u8> output = memory.aligned_buffer(capacity, 1, 0).unwrap();
+    int written = 0;
+    unsafe {
+        written = encode(data.as_ptr(), data.len, output.as_mut_ptr(), capacity, level);
+    }
+    if (written < 0) { return Err("zstd: compression failed or invalid level"); }
+    List<u8> result = [];
+    if (!result.reserve(written)) { return Err("zstd: invalid output size"); }
+    for (int i = 0; i < written; i++) { result.push(output[i]); }
+    return Ok(result);
+}
+
+/// 展開前にフレームのサイズを確認する。既定の上限は 256 MiB。
+public Result<List<u8>, string> decompress(List<u8> data, int limit = 268435456) {
+    if (limit < 0) { return Err("zstd: negative size limit"); }
+    int size = 0;
+    unsafe { size = decoded_size(data.as_ptr(), data.len, limit); }
+    if (size == -3) { return Err("zstd: decompressed size exceeds limit"); }
+    if (size == -2) { return Err("zstd: frame has no content size"); }
+    if (size < 0) { return Err("zstd: invalid or incomplete frame"); }
+    List<u8> output = memory.aligned_buffer(size, 1, 0).unwrap();
+    bool ok = false;
+    unsafe { ok = decode(data.as_ptr(), data.len, output.as_mut_ptr(), size); }
+    if (!ok) { return Err("zstd: corrupt frame"); }
+    return Ok(output);
+}
+
+public Result<void, string> compress_file(string source, string destination, int level = 3) {
+    List<u8> data = io.read_bytes(source)?;
+    List<u8> packed = compress(data, level)?;
+    return io.write_bytes(destination, packed);
+}
+
+public Result<void, string> decompress_file(string source, string destination, int limit = 268435456) {
+    List<u8> data = io.read_bytes(source)?;
+    List<u8> unpacked = decompress(data, limit)?;
+    return io.write_bytes(destination, unpacked);
+}

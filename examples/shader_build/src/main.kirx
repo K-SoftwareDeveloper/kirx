@@ -1,0 +1,14 @@
+import shader.compiler;
+
+void main() {
+    auto vertex = compiler.spirv("triangle.vert", "triangle.vert.spv", compiler.Stage.Vertex, ["include"]).unwrap();
+    auto fragment = compiler.dxil("triangle.hlsl", "triangle.ps.dxil", compiler.Stage.Fragment, "ps", ["include"]).unwrap();
+    println(vertex.len == compiler.load_spirv("triangle.vert.spv").unwrap().len); // expect: true
+    println(fragment.len == compiler.load_dxil("triangle.ps.dxil").unwrap().len); // expect: true
+    auto broken = compiler.spirv("broken.vert", "broken.spv", compiler.Stage.Vertex, ["include"]);
+    auto message = broken.unwrap_err();
+    println(message.contains("broken.vert:3:") && message.contains("unknown_position")); // expect: true
+    auto invalid = compiler.dxil("broken.hlsl", "broken.dxil", compiler.Stage.Fragment, "ps", ["include"]);
+    auto diagnostic = invalid.unwrap_err();
+    println(diagnostic.contains("broken.hlsl:3:") && diagnostic.contains("unknown_color")); // expect: true
+}

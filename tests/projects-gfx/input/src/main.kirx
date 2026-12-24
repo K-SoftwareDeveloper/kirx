@@ -1,0 +1,40 @@
+// 実機や表示サーバーを必要としない入力状態のテスト。
+import gfx.input;
+
+void main() {
+    auto key = input.Digital{};
+    key.update(true);
+    println(key.pressed && key.down && !key.released); // expect: true
+    key.update(true);
+    println(!key.pressed && key.down); // expect: true
+    key.update(false);
+    println(key.released && !key.down); // expect: true
+    key.update(false);
+    println(!key.released); // expect: true
+    auto pad = input.Gamepad{};
+    println(!pad.connected && pad.axes.len == 6); // expect: true
+    for (auto value in pad.axes) {
+        if (value != 0.0) { println("invalid initial axis"); }
+    }
+    pad.update_buttons(true, 1);
+    println(pad.just_connected && pad.pressed(input.Button.A)); // expect: true
+    pad.update_buttons(true, 1);
+    println(!pad.just_connected && pad.down(input.Button.A) && !pad.pressed(input.Button.A)); // expect: true
+    pad.update_buttons(true, 16384);
+    println(pad.released(input.Button.A) && pad.pressed(input.Button.Left)); // expect: true
+    pad.axes[0] = -0.75;
+    pad.axes[4] = -1.0;
+    println(pad.axis(input.Axis.LeftX, 0.5) == -0.5); // expect: true
+    println(pad.axis(input.Axis.LeftTrigger) == 0.0); // expect: true
+    pad.axes[5] = 1.0;
+    println(pad.axis(input.Axis.RightTrigger) == 1.0); // expect: true
+    pad.update_buttons(false, 0);
+    println(pad.just_disconnected && pad.released(input.Button.Left)); // expect: true
+    println(pad.axis(input.Axis.LeftX) == 0.0); // expect: true
+    println(pad.axes[0] == 0.0 && pad.axes[5] == 0.0); // expect: true
+    pad.update_buttons(false, 0);
+    println(!pad.just_disconnected && !pad.released(input.Button.Left)); // expect: true
+    println(input.deadzone(0.1, 0.2) == 0.0); // expect: true
+    println(input.deadzone(1.0, 0.2) == 1.0); // expect: true
+    println(input.deadzone(0.5, 1.0) == 0.0); // expect: true
+}
