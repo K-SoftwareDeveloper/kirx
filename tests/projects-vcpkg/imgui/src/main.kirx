@@ -14,6 +14,8 @@ void main() {
     println(ui.begin(640, 480, 0.016)); // expect: true
     println(ui.debug("DX12", 60.0, 2)); // expect: true
     println(ui.finish() && ui.vertices() > 0); // expect: true
+    // ImGui checks its default font choice on the third frame.
+    println(ui.begin(800, 600, 0.016) && ui.debug("Resize", 60.0, 3) && ui.finish()); // expect: true
     auto frame = panel.snapshot(ui).unwrap();
     println(frame.vertices.len > 0 && frame.vertices.len % 27 == 0); // expect: true
     println(frame.atlas.len == frame.width * frame.height); // expect: true

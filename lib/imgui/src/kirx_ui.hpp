@@ -55,6 +55,11 @@ struct Panel {
             auto& io = ImGui::GetIO();
             io.IniFilename = nullptr;
             io.LogFilename = nullptr;
+            // This panel uses pixel coordinates. Before the first begin(), ImGui
+            // would otherwise assume a Retina display on macOS and switch fonts.
+            if (!io.Fonts->AddFontDefaultBitmap()) {
+                return false;
+            }
             unsigned char* pixels{};
             int w{}, h{};
             io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
