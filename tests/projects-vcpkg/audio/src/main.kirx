@@ -1,0 +1,49 @@
+import audio.sound;
+import std.io;
+
+bool silent(List<f32> samples, int frames) {
+    if (samples.len != frames * 2) { return false; }
+    for (auto sample in samples) {
+        if (sample != 0.0) { return false; }
+    }
+    return true;
+}
+
+void main() {
+    println(sound.create(true, 0).is_err()); // expect: true
+    println(sound.create(false, 48000, 2147483647).is_err()); // expect: true
+    auto engine = sound.create(true).unwrap();
+    println(sound.play(ref engine, "missing.wav").is_err()); // expect: true
+    println(sound.mix(ref engine, 0).is_err()); // expect: true
+    println(sound.mix(ref engine, 1048577).is_err()); // expect: true
+    auto silence = sound.mix(ref engine, 32).unwrap();
+    println(silent(silence, 32)); // expect: true
+    println(silent(sound.mix(ref engine, 1).unwrap(), 1)); // expect: true
+    List<u8> wav = [82,73,70,70,44,0,0,0,87,65,86,69,102,109,116,32,
+        16,0,0,0,1,0,1,0,128,187,0,0,0,119,1,0,2,0,16,0,
+        100,97,116,97,8,0,0,0,0,64,0,64,0,64,0,64];
+    io.write_bytes("tone.wav", wav).unwrap();
+    int a = sound.play(ref engine, "tone.wav", true, 0.5).unwrap();
+    int b = sound.play(ref engine, "tone.wav", true, 0.25, true).unwrap();
+    println(a != b && engine.playing(a) && engine.playing(b)); // expect: true
+    println(engine.position(b, 1.0, 0.0, -2.0)); // expect: true
+    println(engine.listener(0.0, 0.0, 0.0)); // expect: true
+    println(engine.volume(a, 0.8) && !engine.volume(b, -1.0)); // expect: true
+    auto data = sound.mix(ref engine, 512).unwrap();
+    bool audible = false;
+    for (auto sample in data) {
+        if (sample > 0.001 || sample < -0.001) { audible = true; }
+    }
+    println(audible); // expect: true
+    println(engine.stop(a) && !engine.playing(a)); // expect: true
+    println(engine.stop(b) && !engine.stop(b)); // expect: true
+    println(silent(sound.mix(ref engine, 64).unwrap(), 64)); // expect: true
+    int once = sound.play(ref engine, "tone.wav").unwrap();
+    auto tail = sound.mix(ref engine, 1024).unwrap();
+    println(tail.len == 2048 && tail[2046] == 0.0 && tail[2047] == 0.0); // expect: true
+    println(!engine.playing(once)); // expect: true
+    println(silent(sound.mix(ref engine, 16).unwrap(), 16)); // expect: true
+    engine.close();
+    engine.close();
+    println(sound.mix(ref engine, 16).is_err()); // expect: true
+}

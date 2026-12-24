@@ -1,0 +1,113 @@
+/// shaderc の glslc と DirectX Shader Compiler のフロントエンド。
+import std.process;
+import std.io;
+import cpp "kirx_shader.hpp";
+extern cpp "kirx_shader" { string executable(string tool); }
+
+public enum Stage {
+    Vertex,
+    Fragment,
+    Compute,
+}
+
+string glsl_stage(Stage stage) {
+    return match (stage) {
+        Stage.Vertex => "vert",
+        Stage.Fragment => "frag",
+        Stage.Compute => "comp",
+    };
+}
+
+string profile(Stage stage) {
+    return match (stage) {
+        Stage.Vertex => "vs_6_0",
+        Stage.Fragment => "ps_6_0",
+        Stage.Compute => "cs_6_0",
+    };
+}
+
+public Result<List<u8>, string> load_spirv(string path) {
+    List<u8> data = io.read_bytes(path)?;
+    if (data.len < 20 || data.len % 4 != 0 || data[0] != 3 || data[1] != 2
+        || data[2] != 35 || data[3] != 7) {
+        return Err("invalid SPIR-V: {path}");
+    }
+    return Ok(data);
+}
+
+u32 word(const ref List<u8> data, int at) {
+    return u32(data[at]) | (u32(data[at + 1]) << 8) | (u32(data[at + 2]) << 16) | (u32(data[at + 3]) << 24);
+}
+
+bool dxil_container(const ref List<u8> data) {
+    if (data.len < 36 || word(data, 0) != 0x43425844u32 || word(data, 24) != u32(data.len)) { return false; }
+    u32 count = word(data, 28);
+    if (count > u32((data.len - 32) / 4)) { return false; }
+    bool found = false;
+    for (int i = 0; i < int(count); i++) {
+        u32 at = word(data, 32 + 4 * i);
+        if (at < 32u32 + 4u32 * count || at > u32(data.len - 8)) { return false; }
+        u32 size = word(data, int(at) + 4);
+        if (size > u32(data.len - 8) - at) { return false; }
+        if (word(data, int(at)) == 0x4c495844u32 && size >= 24) { found = true; }
+    }
+    return found;
+}
+
+public Result<List<u8>, string> load_dxil(string path) {
+    List<u8> data = io.read_bytes(path)?;
+    if (!dxil_container(data)) {
+        return Err("invalid DXIL container: {path}");
+    }
+    return Ok(data);
+}
+
+Result<void, string> invoke(string tool, List<string> args, string source) {
+    string program = executable(tool);
+    if (program == "") { return Err("{tool}: executable not found in PATH"); }
+    auto output = process.run(program, args, null)?;
+    if (output.0 != 0i64) {
+        string diagnostics = output.2.utf8() ?? "[stderr is not valid UTF-8]\n";
+        string stdout_text = output.1.utf8() ?? "[stdout is not valid UTF-8]\n";
+        diagnostics += stdout_text;
+        return Err("{tool}: {source} (exit {output.0})\n{diagnostics}");
+    }
+    return Ok();
+}
+
+/// GLSL を指定ファイルに事前コンパイルし、検査済みのバイト列を返す。
+public Result<List<u8>, string> spirv(string source, string output, Stage stage,
+    List<string> includes, string tool = "glslc") {
+    if (source == "" || output == "" || source == output || source.starts_with("-")) {
+        return Err("invalid shader input or output path");
+    }
+    string kind = glsl_stage(stage);
+    List<string> args = ["-fshader-stage={kind}"];
+    for (auto dir in includes) {
+        args.push("-I");
+        args.push(dir);
+    }
+    args.push("-o");
+    args.push(output);
+    args.push(source);
+    invoke(tool, args, source)?;
+    return load_spirv(output);
+}
+
+/// HLSL を Shader Model 6.0 の DXIL に変換する。
+public Result<List<u8>, string> dxil(string source, string output, Stage stage,
+    string entry, List<string> includes, string tool = "dxc") {
+    if (source == "" || output == "" || source == output || source.starts_with("-") || entry == "") {
+        return Err("invalid HLSL input, output or entry point");
+    }
+    List<string> args = ["-T", profile(stage), "-E", entry];
+    for (auto dir in includes) {
+        args.push("-I");
+        args.push(dir);
+    }
+    args.push("-Fo");
+    args.push(output);
+    args.push(source);
+    invoke(tool, args, source)?;
+    return load_dxil(output);
+}

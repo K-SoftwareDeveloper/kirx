@@ -1,0 +1,6 @@
+[package]
+name = "compression"
+version = "0.1.0"
+
+[cpp.dependencies]
+zstd = "*"

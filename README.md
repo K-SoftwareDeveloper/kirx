@@ -64,6 +64,7 @@ C++ コンパイラ（環境変数 `CXX`、なければ PATH の `clang++` → `
 - [デバッガで調べる](docs/debugging.md)
 - [エディタ（VS Code・Neovim・Helix・Emacs）](editors/README.md)
 - [サンプル: 窓と Vulkan の三角形](examples/gfx/)
+- ゲーム開発用パッケージ　[シェーダー](lib/shader/)・[画像](lib/image/)・[フォント](lib/font/)・[音声](lib/audio/)・[入力例](examples/gfx/window/src/main.kirx)・[glTF](lib/gltf/)・[ImGui](lib/imgui/)・[圧縮](lib/compression/)
 - [言語仕様](docs/spec.md)
 - [技術スタック](docs/tech-stack.md)
 - [実装タスク](docs/tasks.md)

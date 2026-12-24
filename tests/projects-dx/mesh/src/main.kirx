@@ -1,4 +1,6 @@
 import dx.d3d12;
+import shader.compiler;
+import imgui.panel;
 import cpp "adapter.hpp";
 extern cpp { bool use_hardware(); }
 
@@ -118,6 +120,52 @@ void main() {
     d3d12.Transition(commands, color, d3d12.D3D12_RESOURCE_STATE_RENDER_TARGET, src);
     check(d3d12.CopyTextureRegion(commands, color, pixels, false));
 
+    auto ui = panel.create().unwrap();
+    for (int tick = 0; tick < 2; tick++) {
+        if (!ui.pointer(80.0, 80.0, false, false, 0.0) || !ui.begin(400, 240, 0.016) ||
+            !ui.debug("Direct3D 12", 60.0, tick + 1) || !ui.finish()) { check(-1); }
+    }
+    auto frame = panel.snapshot(ui).unwrap();
+    ui.close();
+    auto ui_vs = d3d12.Blob{};
+    auto ui_ps = d3d12.Blob{};
+    check(d3d12.shader_blob(compiler.load_dxil("shaders/panel.vs.dxil").unwrap(), ref ui_vs));
+    check(d3d12.shader_blob(compiler.load_dxil("shaders/panel.ps.dxil").unwrap(), ref ui_ps));
+    auto ui_state = d3d12.DefaultPipeline(root, ui_vs, ui_ps, format);
+    d3d12.SetPanelInput(ref ui_state);
+    auto ui_pipeline = d3d12.Pipeline{};
+    check(d3d12.CreateGraphicsPipelineState(device, ui_state, ref ui_pipeline));
+    auto ui_vertices = d3d12.Resource{};
+    auto ui_upload = d3d12.Resource{};
+    auto ui_readback = d3d12.Resource{};
+    auto atlas = d3d12.Resource{};
+    auto ui_heap = d3d12.Heap{};
+    auto host = d3d12.D3D12_HEAP_TYPE_UPLOAD;
+    auto readable = d3d12.D3D12_RESOURCE_STATE_GENERIC_READ;
+    check(d3d12.CreateBuffer(device, host, u64(frame.vertices.len) * 4u64, readable, 0, ref ui_vertices));
+    // ImGui's default atlas has a power-of-two width. DX12 requires a 256-byte row pitch.
+    if (frame.width % 64 != 0) { check(-1); }
+    check(d3d12.CreateBuffer(device, host, u64(frame.atlas.len) * 4u64, readable, 0, ref ui_upload));
+    check(d3d12.CreateBuffer(device, d3d12.D3D12_HEAP_TYPE_READBACK, 16384, dst, 0, ref ui_readback));
+    check(d3d12.write_words(ui_vertices, frame.vertices));
+    check(d3d12.write_words(ui_upload, frame.atlas));
+    check(d3d12.CreateTexture2D(device, u32(frame.width), u32(frame.height), format, dst, 0, ref atlas));
+    check(d3d12.CopyTextureRegion(commands, atlas, ui_upload, true));
+    d3d12.Transition(commands, atlas, dst, d3d12.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    check(d3d12.CreateDescriptorHeap(device, d3d12.HeapDesc{Type: d3d12.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+        NumDescriptors: 1, Flags: d3d12.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE}, ref ui_heap));
+    d3d12.CreateShaderResourceView(device, atlas, d3d12.GetCPUDescriptorHandleForHeapStart(ui_heap));
+    d3d12.Transition(commands, color, src, d3d12.D3D12_RESOURCE_STATE_RENDER_TARGET);
+    d3d12.SetPipelineState(commands, ui_pipeline);
+    d3d12.SetDescriptorHeaps(commands, ui_heap);
+    d3d12.SetGraphicsRootDescriptorTable(commands, 0, ui_heap);
+    d3d12.OMSetRenderTargets(commands, rtv);
+    d3d12.ClearRenderTargetView(commands, rtv, 0.0, 0.0, 0.0, 1.0);
+    d3d12.IASetVertexBuffers(commands, ui_vertices, 0, 36, u32(frame.vertices.len) * 4u32);
+    d3d12.DrawInstanced(commands, u32(frame.vertices.len / 9), 1, 0, 0);
+    d3d12.Transition(commands, color, d3d12.D3D12_RESOURCE_STATE_RENDER_TARGET, src);
+    check(d3d12.CopyTextureRegion(commands, color, ui_readback, false));
+
     d3d12.SetPipelineState(commands, compute);
     d3d12.SetComputeRootSignature(commands, root);
     d3d12.SetComputeRootUnorderedAccessView(commands, 2, storage);
@@ -140,7 +188,19 @@ void main() {
     println(word == 0xff00ff00u32); // expect: true
     check(d3d12.ReadU32(pixels, 0, ref word));
     println(word == 0xff000000u32); // expect: true
+    check(d3d12.ReadU32(ui_readback, 0, ref word));
+    println(word == 0xff000000u32); // expect: true
+    check(d3d12.ReadU32(ui_readback, 8320, ref word));
+    println((word & 0xffffffu32) != 0u32); // expect: true
     auto remaining_commands = d3d12.Release(ref commands);
+    auto remaining_ui_heap = d3d12.Release(ref ui_heap);
+    auto remaining_atlas = d3d12.Release(ref atlas);
+    auto remaining_ui_readback = d3d12.Release(ref ui_readback);
+    auto remaining_ui_upload = d3d12.Release(ref ui_upload);
+    auto remaining_ui_vertices = d3d12.Release(ref ui_vertices);
+    auto remaining_ui_pipeline = d3d12.Release(ref ui_pipeline);
+    auto remaining_ui_ps = d3d12.Release(ref ui_ps);
+    auto remaining_ui_vs = d3d12.Release(ref ui_vs);
     auto remaining_allocator = d3d12.Release(ref allocator);
     auto remaining_compute = d3d12.Release(ref compute);
     auto remaining_pipeline = d3d12.Release(ref pipeline);

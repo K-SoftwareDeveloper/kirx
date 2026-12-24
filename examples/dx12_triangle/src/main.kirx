@@ -1,3 +1,4 @@
+import shader.compiler;
 import dx.d3d12;
 import cpp "window.hpp";
 
@@ -53,8 +54,8 @@ void main() {
     auto signature = d3d12.Blob{};
     auto root = d3d12.Root{};
     auto pipeline = d3d12.Pipeline{};
-    check(d3d12.Compile("float4 vs(uint i:SV_VertexID):SV_Position \{ float2 p[3]=\{float2(0,.8),float2(.7,-.7),float2(-.7,-.7)\}; return float4(p[i],0,1); \}", "vs", "vs_5_0", ref vs));
-    check(d3d12.Compile("float4 ps(float4 p:SV_Position):SV_Target \{ return float4(p.x/800,p.y/600,.9,1); \}", "ps", "ps_5_0", ref ps));
+    check(d3d12.shader_blob(compiler.load_dxil("shaders/triangle.vs.dxil").unwrap(), ref vs));
+    check(d3d12.shader_blob(compiler.load_dxil("shaders/triangle.ps.dxil").unwrap(), ref ps));
     check(d3d12.SerializeEmptyRootSignature(0, ref signature));
     check(d3d12.CreateRootSignature(device, signature, ref root));
     auto state = d3d12.DefaultPipeline(root, vs, ps, format);
