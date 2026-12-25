@@ -1,0 +1,29 @@
+import std.memory;
+import font.text;
+
+void main() {
+    println(text.load("missing-font.otf", 32).is_err()); // expect: true
+    println(text.load("kirx.toml", 32).is_err()); // expect: true
+    println(text.load("kirx.toml", 0).is_err()); // expect: true
+    auto atlas = text.Atlas{};
+    println(text.glyph(ref atlas, '日').is_err()); // expect: true
+    List<u8> pixels = [];
+    println(text.draw(ref atlas, ['A'], ref pixels, 8, 8, 0, 6).is_err()); // expect: true
+    atlas.close();
+    atlas.close();
+    println(atlas.side()); // expect: 0
+
+    auto face = text.load("sample.otf", 24, 256).unwrap();
+    for (auto code in ['日','本','語','A','7',char(1114111)]) {
+        auto g = text.glyph(ref face, code).unwrap();
+        if (g.missing != (code == char(1114111)) || g.advance <= 0) { println("wrong glyph"); }
+        List<u8> mask = memory.aligned_buffer(32 * 32, 1, 0).unwrap();
+        int advance = text.draw(ref face, [code], ref mask, 32, 32, 0, 25).unwrap();
+        bool ink = false;
+        for (auto pixel in mask) { if (pixel > 0) { ink = true; } }
+        if (!ink || advance != g.advance) { println("bad glyph pixels"); }
+    }
+    auto tiny = text.load("sample.otf", 48, 8).unwrap();
+    println(text.glyph(ref tiny, '日').is_err()); // expect: true
+    face.close();
+}

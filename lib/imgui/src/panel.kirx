@@ -1,0 +1,49 @@
+/// Dear ImGui のコンテキスト、入力、フレーム生成。
+import cpp "kirx_ui.hpp";
+
+extern cpp "kirx_ui" {
+    public struct Panel {
+        bool open();
+        bool pointer(f32 x, f32 y, bool left, bool right, f32 wheel);
+        bool input(string text);
+        bool begin(i32 width, i32 height, f32 seconds);
+        bool debug(string label, f32 fps, i32 draws);
+        bool finish();
+        i32 vertices() const;
+        i32 words() const;
+        bool dimensions(ref i32 width, ref i32 height) const;
+        bool copy_frame(*u32 dest, i32 count, *u32 atlas, i32 size) const;
+        bool capture_mouse() const;
+        void close();
+    }
+}
+
+public Result<Panel, string> create() {
+    auto ui = Panel{};
+    if (!ui.open()) { return Err("imgui: context or font initialization failed"); }
+    return Ok(ui);
+}
+
+public struct Frame {
+    List<u32> vertices;
+    List<u32> atlas;
+    int width;
+    int height;
+}
+
+/// finish 後のパネルを GPU 転送用に複製する。次の begin や close の後も使用可能。
+public Result<Frame, string> snapshot(Panel ui) {
+    int w = 0;
+    int h = 0;
+    int n = ui.words();
+    if (n <= 0 || !ui.dimensions(ref w, ref h)) { return Err("imgui: no panel to draw"); }
+    List<u32> vertices = [];
+    List<u32> atlas = [];
+    if (!vertices.reserve(n) || !atlas.reserve(w * h)) { return Err("imgui: frame too large"); }
+    for (int i = 0; i < n; i++) { vertices.push(0); }
+    for (int i = 0; i < w * h; i++) { atlas.push(0); }
+    bool ok = false;
+    unsafe { ok = ui.copy_frame(vertices.as_mut_ptr(), n, atlas.as_mut_ptr(), w * h); }
+    if (!ok) { return Err("imgui: cannot copy frame"); }
+    return Ok(Frame{vertices, atlas, w, h});
+}

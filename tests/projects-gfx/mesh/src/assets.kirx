@@ -1,0 +1,104 @@
+// オフスクリーン描画に使用する glTF と PNG のテストデータ。
+import gltf.model;
+import image.decode;
+import std.io;
+
+public struct Upload {
+    List<u32> geometry;
+    List<u32> texture;
+}
+
+// glTF の FLOAT アクセサ用に 0.0 または 1.0 をリトルエンディアンで書く。
+void coordinate(ref List<u8> bytes, u8 value) {
+    bytes.push(0);
+    bytes.push(0);
+    if (value == 0) {
+        bytes.push(0);
+        bytes.push(0);
+    } else {
+        bytes.push(128);
+        bytes.push(63);
+    }
+}
+
+Result<void, string> fixtures() {
+    List<u8> corners = [
+        0,0,0, 1,0,0, 1,1,0, 0,1,0,
+        0,0,1, 1,0,1, 1,1,1, 0,1,1
+    ];
+    List<u8> indices = [
+        0,1,2, 0,2,3, 4,6,5, 4,7,6,
+        0,4,5, 0,5,1, 1,5,6, 1,6,2,
+        2,6,7, 2,7,3, 3,7,4, 3,4,0
+    ];
+    List<u8> bytes = [];
+    for (auto value in corners) { coordinate(ref bytes, value); }
+    for (int i = 0; i < 8; i++) {
+        coordinate(ref bytes, corners[i * 3]);
+        coordinate(ref bytes, corners[i * 3 + 1]);
+    }
+    for (auto value in indices) {
+        bytes.push(value);
+        bytes.push(0);
+    }
+    if (bytes.len != 232) { return Err("invalid cube buffer size"); }
+    io.write_bytes("cube.bin", bytes)?;
+    // 2x2 RGBA8。緑成分の平均は 128 になる。
+    List<u8> png = [
+        137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,
+        0,0,0,2,0,0,0,2,8,6,0,0,0,114,182,13,36,
+        0,0,0,23,73,68,65,84,120,156,99,96,80,96,248,207,
+        144,0,196,12,11,128,196,3,134,255,0,43,116,5,253,
+        114,226,73,134,0,0,0,0,73,69,78,68,174,66,96,130
+    ];
+    io.write_bytes("cube.png", png)?;
+    return Ok();
+}
+
+bool binary_coordinate(f32 value) {
+    return value == 0.0 || value == 1.0;
+}
+
+public Result<Upload, string> load() {
+    fixtures()?;
+    auto scene = model.load("cube.gltf")?;
+    if (scene.count() != 1 || scene.vertices(0) != 8 || scene.indices(0) != 36) {
+        return Err("unexpected cube geometry");
+    }
+    List<u32> geometry = [];
+    for (int i = 0; i < 8; i++) {
+        auto v = model.Vertex{};
+        if (!scene.vertex(0, i, ref v)) { return Err("missing cube vertex"); }
+        if (!binary_coordinate(v.x) || !binary_coordinate(v.y) || !binary_coordinate(v.z)) {
+            return Err("unexpected cube position");
+        }
+        // mesh.vert は頂点の xy を UV として使用する。
+        if (v.u != v.x || v.v != v.y) { return Err("unexpected cube UV"); }
+        geometry.push(u32(v.x));
+        geometry.push(u32(v.y));
+        geometry.push(u32(v.z));
+    }
+    auto indices = model.index_buffer(scene, 0)?;
+    for (auto index in indices) {
+        if (index >= 8u32) { return Err("invalid cube index"); }
+        geometry.push(index);
+    }
+    // インデックスなしの間接描画用に最初の面を展開する。
+    for (int i = 0; i < 6; i++) {
+        int start = int(indices[i]) * 3;
+        for (int k = 0; k < 3; k++) { geometry.push(geometry[start + k]); }
+    }
+    if (geometry.len != 78) { return Err("unexpected vertex upload size"); }
+    string path = scene.texture(0);
+    if (path == "") { return Err("missing base color texture"); }
+    auto image = decode.load(path, decode.ColorSpace.Linear, 16)?;
+    if (image.width != 2 || image.height != 2 || image.row_bytes != 8) {
+        return Err("unexpected texture dimensions");
+    }
+    auto words = image.words();
+    if (words.len != 4 || words[0] != 0xff002000u32 || words[1] != 0xff006000u32
+        || words[2] != 0xff00a000u32 || words[3] != 0xff00e000u32) {
+        return Err("unexpected decoded RGBA8 pixels");
+    }
+    return Ok(Upload{geometry, words});
+}

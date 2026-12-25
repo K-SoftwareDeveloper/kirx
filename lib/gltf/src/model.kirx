@@ -1,0 +1,56 @@
+/// glTF 2.0 の静的三角形メッシュを読み込む。
+import cpp "kirx_gltf.hpp";
+
+extern cpp "kirx_gltf" {
+    public struct Vertex {
+        f32 x;
+        f32 y;
+        f32 z;
+        f32 nx;
+        f32 ny;
+        f32 nz;
+        f32 u;
+        f32 v;
+    }
+    public struct Material {
+        f32 r;
+        f32 g;
+        f32 b;
+        f32 a;
+        f32 metallic;
+        f32 roughness;
+    }
+    public struct Model {
+        bool open(string path);
+        string error() const;
+        i32 count() const;
+        i32 vertices(i32 part) const;
+        i32 indices(i32 part) const;
+        bool vertex(i32 part, i32 at, ref Vertex output) const;
+        bool index(i32 part, i32 at, ref u32 output) const;
+        bool material(i32 part, ref Material output) const;
+        string texture(i32 part) const;
+        f32 transform(i32 part, i32 at) const;
+        void close();
+    }
+}
+
+public Result<Model, string> load(string path) {
+    auto result = Model{};
+    if (!result.open(path)) {
+        string message = result.error();
+        return Err("glTF: {path}: {message}");
+    }
+    return Ok(result);
+}
+
+public Result<List<u32>, string> index_buffer(Model source, int part) {
+    if (part < 0 || part >= source.count()) { return Err("glTF: invalid primitive"); }
+    List<u32> output = [];
+    for (int i = 0; i < source.indices(part); i++) {
+        u32 value = 0;
+        if (!source.index(part, i, ref value)) { return Err("glTF: invalid index"); }
+        output.push(value);
+    }
+    return Ok(output);
+}

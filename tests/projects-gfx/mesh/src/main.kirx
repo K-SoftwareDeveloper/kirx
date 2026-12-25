@@ -2,7 +2,9 @@
 import gfx.raw.vk;
 import gfx.vk_calls;
 import gfx.vk_handles;
-import std.io;
+import shader.compiler;
+import imgui.panel;
+import assets;
 
 u32 vulkan13() => (1u32 << 22) | (3u32 << 12);
 u32 width() => 64;
@@ -26,7 +28,7 @@ int memory_type(vk.VkPhysicalDeviceMemoryProperties props, u32 allowed, u32 flag
 }
 
 Result<vk_handles.ShaderModule, string> create_shader(vk_handles.Device device, string path) {
-    List<u8> bytes = io.read_bytes(path)?;
+    List<u8> bytes = compiler.load_spirv(path)?;
     if (bytes.len == 0 || bytes.len % 4 != 0) {
         return Err("invalid SPIR-V size: {path}");
     }
@@ -43,10 +45,12 @@ Result<vk_handles.ShaderModule, string> create_shader(vk_handles.Device device, 
 }
 
 Result<vk_handles.Pipeline, string> create_pipeline(vk_handles.Device device,
-    vk_handles.PipelineLayout layout, u32 format) {
-    vk_handles.ShaderModule vertex = create_shader(device, "shaders/mesh.vert.spv")?;
+    vk_handles.PipelineLayout layout, u32 format, bool panel_pass = false) {
+    string name = "mesh";
+    if (panel_pass) { name = "panel"; }
+    vk_handles.ShaderModule vertex = create_shader(device, "shaders/{name}.vert.spv")?;
     defer vk_calls.vkDestroyShaderModule(device, vertex);
-    vk_handles.ShaderModule fragment = create_shader(device, "shaders/mesh.frag.spv")?;
+    vk_handles.ShaderModule fragment = create_shader(device, "shaders/{name}.frag.spv")?;
     defer vk_calls.vkDestroyShaderModule(device, fragment);
 
     List<vk_calls.ShaderStage> stages = [
@@ -83,11 +87,30 @@ Result<vk_handles.Pipeline, string> create_pipeline(vk_handles.Device device,
     };
     vk_handles.Pipeline pipeline = vk_handles.Pipeline{};
     auto rendering = vk_calls.PipelineRendering{color_formats: [format], depth_format: vk.VK_FORMAT_D32_SFLOAT};
+    u32 stride = 12;
+    u32 depth_enabled = 1;
+    List<vk.VkVertexInputAttributeDescription> attributes = [
+        vk.VkVertexInputAttributeDescription{format: vk.VK_FORMAT_R32G32B32_UINT}
+    ];
+    if (panel_pass) {
+        stride = 36;
+        depth_enabled = 0;
+        attributes = [
+            vk.VkVertexInputAttributeDescription{format: vk.VK_FORMAT_R32G32_SFLOAT},
+            vk.VkVertexInputAttributeDescription{location: 1, offset: 8, format: vk.VK_FORMAT_R32G32_SFLOAT},
+            vk.VkVertexInputAttributeDescription{location: 2, offset: 16, format: vk.VK_FORMAT_R8G8B8A8_UNORM},
+            vk.VkVertexInputAttributeDescription{location: 3, offset: 20, format: vk.VK_FORMAT_R32G32B32A32_SFLOAT}
+        ];
+        channels.blendEnable = 1;
+        channels.srcColorBlendFactor = vk.VK_BLEND_FACTOR_SRC_ALPHA;
+        channels.dstColorBlendFactor = vk.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        channels.srcAlphaBlendFactor = vk.VK_BLEND_FACTOR_ONE;
+        channels.dstAlphaBlendFactor = vk.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    }
     i32 result = vk_calls.vkCreateGraphicsPipeline(device, info, stages, layout, vk_handles.RenderPass{}, "main",
         input, assembly, [viewport], [area], raster, samples, blend, [channels], ref pipeline, rendering,
-        [vk.VkVertexInputBindingDescription{stride: 12}],
-        [vk.VkVertexInputAttributeDescription{format: vk.VK_FORMAT_R32G32B32_UINT}],
-        vk.VkPipelineDepthStencilStateCreateInfo{depthTestEnable: 1, depthWriteEnable: 1, depthCompareOp: vk.VK_COMPARE_OP_LESS});
+        [vk.VkVertexInputBindingDescription{stride: stride}], attributes,
+        vk.VkPipelineDepthStencilStateCreateInfo{depthTestEnable: depth_enabled, depthWriteEnable: depth_enabled, depthCompareOp: vk.VK_COMPARE_OP_LESS});
     if (result != vk.VK_SUCCESS && !pipeline.is_empty()) {
         vk_calls.vkDestroyPipeline(device, pipeline);
     }
@@ -144,10 +167,12 @@ struct Context {
         return Buffer{b, memory};
     }
 
-    Image image(u32 side, u32 levels, u32 format, u32 usage, u32 aspect) const {
+    Image image(u32 side, u32 levels, u32 format, u32 usage, u32 aspect, u32 rows = 0) const {
+        u32 actual_rows = side;
+        if (rows != 0) { actual_rows = rows; }
         auto img = vk_handles.Image{};
         auto info = vk.VkImageCreateInfo{imageType: vk.VK_IMAGE_TYPE_2D, format: format,
-            extent: vk.VkExtent3D{width: side, height: side, depth: 1}, mipLevels: levels,
+            extent: vk.VkExtent3D{width: side, height: actual_rows, depth: 1}, mipLevels: levels,
             arrayLayers: 1, samples: vk.VK_SAMPLE_COUNT_1_BIT, usage: usage};
         require(vk_calls.vkCreateImage(device, info, ref img));
         auto req = vk.VkMemoryRequirements{};
@@ -172,10 +197,12 @@ void transition(vk_handles.CommandBuffer c, Image image, u32 before, u32 after, 
         0, [], [], [vk_calls.ImageBarrier{barrier, image.handle}]);
 }
 
-vk.VkBufferImageCopy region(u32 side, u64 offset) {
+vk.VkBufferImageCopy region(u32 side, u64 offset, u32 rows = 0) {
+    u32 actual_rows = side;
+    if (rows != 0) { actual_rows = rows; }
     return vk.VkBufferImageCopy{bufferOffset: offset,
         imageSubresource: vk.VkImageSubresourceLayers{aspectMask: vk.VK_IMAGE_ASPECT_COLOR_BIT, layerCount: 1},
-        imageExtent: vk.VkExtent3D{width: side, height: side, depth: 1}};
+        imageExtent: vk.VkExtent3D{width: side, height: actual_rows, depth: 1}};
 }
 
 void main() {
@@ -241,20 +268,14 @@ void main() {
     vk_calls.vkGetPhysicalDeviceMemoryProperties(physical, ref props);
     auto ctx = Context{device, props};
 
-    // Eight uint3 corners followed by 36 indices. The first face is the quad.
-    List<u32> mesh = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1,
-        0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2,
-        2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0];
-    // Expand the same two triangles for the non-indexed indirect comparison.
-    for (int j = 24; j < 30; j++) {
-        int start = int(mesh[j]) * 3;
-        for (int k = 0; k < 3; k++) { mesh.push(mesh[start + k]); }
-    }
+    // glTF の頂点・インデックスと、マテリアルが参照する PNG を転送する。
+    auto upload = assets.load().expect("glTF and PNG upload data");
+    println(upload.geometry.len == 78 && upload.texture.len == 4); // expect: true
     auto staging = ctx.buffer(328, vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
     defer staging.destroy(device);
     println(vk_calls.write_words(device, staging.memory, 0xffffffffffffffffu64, [0]) == vk.VK_ERROR_MEMORY_MAP_FAILED); // expect: true
-    require(vk_calls.write_words(device, staging.memory, 0, mesh));
-    require(vk_calls.write_words(device, staging.memory, 312, [0xff002000, 0xff006000, 0xff00a000, 0xff00e000]));
+    require(vk_calls.write_words(device, staging.memory, 0, upload.geometry));
+    require(vk_calls.write_words(device, staging.memory, 312, upload.texture));
     auto geometry = ctx.buffer(312, vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT | vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
         vk.VK_BUFFER_USAGE_INDEX_BUFFER_BIT, false);
     defer geometry.destroy(device);
@@ -269,7 +290,7 @@ void main() {
     require(vk_calls.write_words(device, indirect.memory, 0, args.words()));
     auto plain = vk_calls.DrawIndirectCommand{vertexCount: 6, instanceCount: 1};
     require(vk_calls.write_words(device, indirect.memory, 20, plain.words()));
-    auto readback = ctx.buffer(4u64 * image_bytes(), vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+    auto readback = ctx.buffer(5u64 * image_bytes(), vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
     defer readback.destroy(device);
     u32 aspect = vk.VK_IMAGE_ASPECT_COLOR_BIT;
     u32 z = vk.VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -280,6 +301,22 @@ void main() {
     defer color.destroy(device);
     auto depth = ctx.image(64, 1, vk.VK_FORMAT_D32_SFLOAT, vk.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, z);
     defer depth.destroy(device);
+    auto ui = panel.create().unwrap();
+    for (int tick = 0; tick < 2; tick++) {
+        if (!ui.pointer(80.0, 80.0, false, false, 0.0) || !ui.begin(400, 240, 0.016) ||
+            !ui.debug("Vulkan", 60.0, tick + 1) || !ui.finish()) { require(-1); }
+    }
+    auto frame = panel.snapshot(ui).unwrap();
+    ui.close();
+    auto ui_vertices = ctx.buffer(4u64 * u64(frame.vertices.len), vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
+    defer ui_vertices.destroy(device);
+    require(vk_calls.write_words(device, ui_vertices.memory, 0, frame.vertices));
+    auto ui_upload = ctx.buffer(4u64 * u64(frame.atlas.len), vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+    defer ui_upload.destroy(device);
+    require(vk_calls.write_words(device, ui_upload.memory, 0, frame.atlas));
+    auto atlas = ctx.image(u32(frame.width), 1, format, vk.VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        vk.VK_IMAGE_USAGE_SAMPLED_BIT, aspect, u32(frame.height));
+    defer atlas.destroy(device);
     auto sampler = vk_handles.Sampler{};
     require(vk_calls.vkCreateSampler(device, vk.VkSamplerCreateInfo{maxLod: 1.0}, ref sampler));
     defer vk_calls.vkDestroySampler(device, sampler);
@@ -296,9 +333,9 @@ void main() {
     ], ref set_layout));
     defer vk_calls.vkDestroyDescriptorSetLayout(device, set_layout);
     auto pool = vk_handles.DescriptorPool{};
-    require(vk_calls.vkCreateDescriptorPool(device, vk.VkDescriptorPoolCreateInfo{maxSets: 1}, [
-        vk.VkDescriptorPoolSize{type: ub, descriptorCount: 1}, vk.VkDescriptorPoolSize{type: tex, descriptorCount: 1},
-        vk.VkDescriptorPoolSize{type: ssbo, descriptorCount: 1}], ref pool));
+    require(vk_calls.vkCreateDescriptorPool(device, vk.VkDescriptorPoolCreateInfo{maxSets: 2}, [
+        vk.VkDescriptorPoolSize{type: ub, descriptorCount: 2}, vk.VkDescriptorPoolSize{type: tex, descriptorCount: 2},
+        vk.VkDescriptorPoolSize{type: ssbo, descriptorCount: 2}], ref pool));
     defer vk_calls.vkDestroyDescriptorPool(device, pool);
     auto descriptors = vk_handles.DescriptorSet{};
     require(vk_calls.vkAllocateDescriptorSet(device, pool, set_layout, ref descriptors));
@@ -307,12 +344,17 @@ void main() {
     vk_calls.update_image(device, descriptors, 1, sampler, texture.view, sampled);
     vk_calls.update_buffer(device, descriptors, 2, ssbo, positions.handle, 0, 8);
 
+    auto ui_set = vk_handles.DescriptorSet{};
+    require(vk_calls.vkAllocateDescriptorSet(device, pool, set_layout, ref ui_set));
+    vk_calls.update_image(device, ui_set, 1, sampler, atlas.view, sampled);
     auto layout = vk_handles.PipelineLayout{};
     require(vk_calls.vkCreatePipelineLayout(device, vk.VkPipelineLayoutCreateInfo{}, ref layout,
         [set_layout], [vk.VkPushConstantRange{stageFlags: vs, size: 4}]));
     defer vk_calls.vkDestroyPipelineLayout(device, layout);
     auto pipeline = create_pipeline(device, layout, format).unwrap();
     defer vk_calls.vkDestroyPipeline(device, pipeline);
+    auto ui_pipeline = create_pipeline(device, layout, format, true).unwrap();
+    defer vk_calls.vkDestroyPipeline(device, ui_pipeline);
     auto cs = create_shader(device, "shaders/mesh.comp.spv").unwrap();
     defer vk_calls.vkDestroyShaderModule(device, cs);
     auto compute = vk_handles.Pipeline{};
@@ -328,6 +370,9 @@ void main() {
     u32 undef = vk.VK_IMAGE_LAYOUT_UNDEFINED;
     u32 src = vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     u32 dst = vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    transition(c, atlas, undef, dst, aspect, 0);
+    vk_calls.vkCmdCopyBufferToImage(c, ui_upload.handle, atlas.handle, dst, [region(u32(frame.width), 0, u32(frame.height))]);
+    transition(c, atlas, dst, sampled, aspect, 0);
     transition(c, texture, undef, dst, aspect, 0);
     vk_calls.vkCmdCopyBufferToImage(c, staging.handle, texture.handle, dst, [region(2, 312)]);
     transition(c, texture, dst, src, aspect, 0);
@@ -357,7 +402,7 @@ void main() {
     u32 gp = vk.VK_PIPELINE_BIND_POINT_GRAPHICS;
     u32 previous = undef;
     u32 previous_z = undef;
-    for (int pass = 0; pass < 4; pass++) {
+    for (int pass = 0; pass < 5; pass++) {
         transition(c, color, previous, attachment, aspect, 0);
         transition(c, depth, previous_z, depth_layout, z, 0);
         previous_z = depth_layout;
@@ -372,7 +417,12 @@ void main() {
         vk_calls.vkCmdBindVertexBuffers(c, 0, geometry.handle, 0);
         vk_calls.vkCmdBindIndexBuffer(c, geometry.handle, 96, vk.VK_INDEX_TYPE_UINT32);
         vk_calls.vkCmdBindDescriptorSets(c, gp, layout, 0, descriptors);
-        if (pass == 0 || pass == 3) {
+        if (pass == 4) {
+            vk_calls.vkCmdBindPipeline(c, gp, ui_pipeline);
+            vk_calls.vkCmdBindVertexBuffers(c, 0, ui_vertices.handle, 0);
+            vk_calls.vkCmdBindDescriptorSets(c, gp, layout, 0, ui_set);
+            vk_calls.vkCmdDraw(c, u32(frame.vertices.len / 9), 1, 0, 0);
+        } else if (pass == 0 || pass == 3) {
             vk_calls.vkCmdPushConstants(c, layout, vs, 0, [0]);
             if (pass == 0) {
                 vk_calls.vkCmdDrawIndexed(c, 6, 1, 0, 0, 0);
@@ -407,11 +457,12 @@ void main() {
     require(vk_calls.vkWaitSemaphores(device, timeline, 1, 10000000000u64));
     require(vk_calls.vkWaitForFences(device, [fence], vk.VK_TRUE, 10000000000u64));
     List<u32> pixels = [];
-    for (int j = 0; j < 16384; j++) { pixels.push(0); }
+    for (int j = 0; j < 20480; j++) { pixels.push(0); }
     require(vk_calls.read_words(device, readback.memory, 0, ref pixels));
     println(pixels[0] == 0xff000000u32 && pixels[2080] == 0xff008000u32); // expect: true
     println(pixels[6160] == 0xff008000u32 && pixels[6192] == 0xff008000u32); // expect: true
     println(pixels[6176] == 0xff000000u32); // expect: true
+    println(pixels[16384] == 0xff000000u32 && (pixels[16384 + 2080] & 0xffffffu32) != 0u32); // expect: true
     bool match_pixels = true;
     for (int j = 0; j < 4096; j++) {
         if (pixels[j] != pixels[j + 12288]) { match_pixels = false; }

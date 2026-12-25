@@ -1,0 +1,40 @@
+/// miniaudio の再生エンジン。オフライン時はステレオ f32 を返す。
+import cpp "kirx_audio.hpp";
+
+extern cpp "kirx_audio" {
+    public struct Engine {
+        bool open(bool offline, i32 rate, i32 device);
+        i32 play(string path, bool loop, f32 volume, bool spatial);
+        bool stop(i32 id);
+        bool volume(i32 id, f32 value);
+        bool position(i32 id, f32 x, f32 y, f32 z);
+        bool listener(f32 x, f32 y, f32 z);
+        bool playing(i32 id) const;
+        bool render(*f32 output, i32 frames);
+        void close();
+    }
+}
+
+public Result<Engine, string> create(bool offline = false, int rate = 48000, int device = -1) {
+    auto engine = Engine{};
+    if (!engine.open(offline, rate, device)) { return Err("audio: cannot initialize device or invalid sample rate"); }
+    return Ok(engine);
+}
+
+public Result<int, string> play(ref Engine engine, string path, bool loop = false,
+    f32 volume = 1.0, bool spatial = false) {
+    int id = engine.play(path, loop, volume, spatial);
+    if (id == 0) { return Err("audio: cannot play {path}"); }
+    return Ok(id);
+}
+
+public Result<List<f32>, string> mix(ref Engine engine, int frames) {
+    if (frames <= 0 || frames > 1048576) { return Err("audio: invalid frame count"); }
+    List<f32> samples = [];
+    if (!samples.reserve(frames * 2)) { return Err("audio: output allocation failed"); }
+    for (int i = 0; i < frames * 2; i++) { samples.push(0.0); }
+    bool ok = false;
+    unsafe { ok = engine.render(samples.as_mut_ptr(), frames); }
+    if (!ok) { return Err("audio: offline rendering failed"); }
+    return Ok(samples);
+}

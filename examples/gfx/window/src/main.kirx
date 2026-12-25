@@ -1,39 +1,40 @@
-// 窓を開き、キーとマウスを読む（同梱の gfx ライブラリ。docs/spec.md §11.4）。
-// 窓には OpenGL の文脈を作り、毎回背景を塗って swap_buffers で窓に出す。
-// Esc か窓を閉じると終わる。
+// Space、左クリック、ゲームパッドの A で同じ操作を行う。
 import gfx.glfw;
+import gfx.input;
 
 void main() {
-    // 窓のシステムを選ぶときは platform を glfw.Platform.X11 / glfw.Platform.Wayland にする
-    glfw.InitOptions init = glfw.InitOptions{platform: glfw.Platform.Any};
-    glfw.Glfw g = glfw.Glfw.init(init).expect("cannot initialize GLFW");
-    // api を glfw.ClientApi.None にすると OpenGL の文脈を作らない（Vulkan で描くとき）
+    glfw.Glfw g = glfw.Glfw.init().expect("cannot initialize GLFW");
     glfw.WindowOptions options = glfw.WindowOptions{api: glfw.ClientApi.OpenGL};
-    glfw.Window w = g.open_window(640, 480, "kirx window", options).expect("cannot open the window");
-    println("Press Esc to quit. Press Space to show the window size and cursor position");
-    bool was_down = false;
+    glfw.Window w = g.open_window(640, 480, "kirx input", options).expect("cannot open the window");
+    println("Space / left click / gamepad A: activate. Esc / Start: quit.");
+    auto pad = input.Gamepad{};
+    auto action = input.Digital{};
+    auto escape = input.Digital{};
     while (!w.should_close()) {
         g.poll_events();
-        if (w.is_key_down(glfw.Key.Escape)) {
+        pad.poll();
+        escape.key(w, glfw.Key.Escape);
+        if (escape.pressed || pad.pressed(input.Button.Start)) {
             w.set_should_close(true);
         }
-        bool down = w.is_key_down(glfw.Key.Space);
-        if (down && !was_down) {
+        if (pad.just_connected) { println("Gamepad connected"); }
+        if (pad.just_disconnected) { println("Gamepad disconnected"); }
+        action.update(w.is_key_down(glfw.Key.Space) || w.is_mouse_down(glfw.MouseButton.Left)
+            || pad.down(input.Button.A));
+        if (action.pressed) {
             (int, int) size = w.size();
             (f64, f64) cursor = w.cursor_pos();
             println("window {size.0}x{size.1}, cursor ({cursor.0}, {cursor.1})");
+            w.set_title("Active");
         }
-        was_down = down;
-        if (w.is_mouse_down(glfw.MouseButton.Left)) {
-            w.set_title("clicking");
+        if (action.released) { w.set_title("kirx input"); }
+        f32 x = pad.axis(input.Axis.LeftX);
+        if (w.is_key_down(glfw.Key.A)) { x = -1.0; }
+        if (w.is_key_down(glfw.Key.D)) { x = 1.0; }
+        if (action.down) {
+            w.clear(0.3f32 + x * 0.2f32, 0.5, 0.8);
         } else {
-            w.set_title("kirx window");
-        }
-        // 描いて窓に出す（vsync なので、画面の更新に合わせて待つ）
-        if (down) {
-            w.clear(0.2, 0.3, 0.5);
-        } else {
-            w.clear(0.1, 0.1, 0.12);
+            w.clear(0.2f32 + x * 0.15f32, 0.1, 0.15);
         }
         w.swap_buffers();
     }

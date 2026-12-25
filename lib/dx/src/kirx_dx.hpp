@@ -5,6 +5,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <cstdint>
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -202,6 +203,29 @@ inline HRESULT Compile(const char* source, const char* entry, const char* target
               : E_NOTIMPL;
 }
 
+inline HRESULT ShaderBlob(const std::uint8_t* data, int size, Blob& out) {
+    if (!data || size <= 0 || out.ptr) return E_INVALIDARG;
+    static auto fn = resolve<decltype(&D3DCreateBlob)>(L"d3dcompiler_47.dll", "D3DCreateBlob");
+    if (!fn) return E_NOTIMPL;
+    auto hr = fn(static_cast<SIZE_T>(size), &out.ptr);
+    if (SUCCEEDED(hr)) memcpy(out.ptr->GetBufferPointer(), data, static_cast<SIZE_T>(size));
+    return hr;
+}
+
+inline HRESULT WriteWords(Resource r, const std::uint32_t* words, int count) {
+    if (!r.ptr || !words || count <= 0) return E_INVALIDARG;
+    auto desc = r.ptr->GetDesc();
+    if (desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER || static_cast<UINT64>(count) > desc.Width / 4)
+        return E_INVALIDARG;
+    D3D12_RANGE empty{}, written{0, static_cast<SIZE_T>(count) * 4};
+    void* dest = nullptr;
+    auto hr = r.ptr->Map(0, &empty, &dest);
+    if (FAILED(hr)) return hr;
+    memcpy(dest, words, written.End);
+    r.ptr->Unmap(0, &written);
+    return S_OK;
+}
+
 using PipelineDesc = D3D12_GRAPHICS_PIPELINE_STATE_DESC;
 
 inline PipelineDesc DefaultPipeline(Root root, Blob vs, Blob ps, UINT format) {
@@ -397,6 +421,20 @@ inline HRESULT SerializeMeshRootSignature(UINT srvRegister, UINT cbRegister, UIN
     return fn ? fn(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &output.ptr, nullptr) : E_NOTIMPL;
 }
 
+inline void SetPanelInput(PipelineDesc& state) {
+    static const D3D12_INPUT_ELEMENT_DESC elements[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 8, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 20, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    };
+    state.InputLayout = {elements, 4};
+    auto& blend = state.BlendState.RenderTarget[0];
+    blend.BlendEnable = TRUE;
+    blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+    blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+    blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+}
 inline void SetPositionInput(PipelineDesc& state, UINT format) {
     static const D3D12_INPUT_ELEMENT_DESC positions[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,

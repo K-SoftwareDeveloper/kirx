@@ -24,7 +24,43 @@ permissions:
   contents: read
 
 jobs:
+  # 各 OS・コンパイラのジョブが同時に FreeType を取得すると配布元から HTTP 429 が返る。
+  # 同じ baseline のアーカイブを共有し、取得に失敗したときだけ間隔を空ける。
+  font-sources:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: sources
+        with:
+          enableCrossOsArchive: true
+          path: .ci-downloads/*.tar.gz
+          key: font-sources-${{ hashFiles('vcpkg.json', 'lib/font/kirx.toml') }}
+      - name: Download font sources with vcpkg
+        if: steps.sources.outputs.cache-hit != 'true'
+        env:
+          VCPKG_DOWNLOADS: ${{ github.workspace }}/.ci-downloads
+        run: |
+          baseline=$(jq -r '."builtin-baseline"' vcpkg.json)
+          root="$RUNNER_TEMP/vcpkg"
+          git init "$root"
+          git -C "$root" fetch --depth 1 https://github.com/microsoft/vcpkg.git "$baseline"
+          git -C "$root" checkout --quiet FETCH_HEAD
+          mkdir -p "$VCPKG_DOWNLOADS"
+          "$root/bootstrap-vcpkg.sh" -disableMetrics
+          for delay in 0 60 120; do
+            sleep "$delay"
+            if "$root/vcpkg" install --classic --only-downloads freetype; then
+              test -f "$VCPKG_DOWNLOADS"/freetype-*.tar.gz
+              exit 0
+            fi
+          done
+          exit 1
+
   build-and-test:
+    needs: font-sources
     name: ${{ matrix.compiler.name }} / ${{ matrix.preset }}
     runs-on: ubuntu-24.04
 
@@ -73,6 +109,11 @@ jobs:
           "$CXX" --version
 
       # vcpkg.json の builtin-baseline と同じコミットの vcpkg を使う
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          enableCrossOsArchive: true
+          path: .ci-downloads/*.tar.gz
+          key: font-sources-${{ hashFiles('vcpkg.json', 'lib/font/kirx.toml') }}
       - name: Set up vcpkg
         run: |
           baseline=$(jq -r '."builtin-baseline"' vcpkg.json)
@@ -80,13 +121,14 @@ jobs:
           git -C "$VCPKG_ROOT" fetch --depth 1 https://github.com/microsoft/vcpkg.git "$baseline"
           git -C "$VCPKG_ROOT" checkout --quiet FETCH_HEAD
           "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
-          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$VCPKG_ROOT/downloads"
+          if [ -d .ci-downloads ]; then mv .ci-downloads/*.tar.gz "$VCPKG_ROOT/downloads/"; fi
 
       - name: Cache vcpkg packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-${{ matrix.compiler.name }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-${{ runner.os }}-${{ matrix.compiler.name }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'lib/*/kirx.toml') }}
           restore-keys: |
             vcpkg-${{ runner.os }}-${{ matrix.compiler.name }}-
 
@@ -127,6 +169,7 @@ jobs:
 
   # macOS（Apple Silicon）。Xcode の Apple Clang でビルドする
   macos:
+    needs: font-sources
     name: macos / apple-clang / debug
     runs-on: macos-15
 
@@ -154,6 +197,11 @@ jobs:
           ninja --version
           "$CXX" --version
 
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          enableCrossOsArchive: true
+          path: .ci-downloads/*.tar.gz
+          key: font-sources-${{ hashFiles('vcpkg.json', 'lib/font/kirx.toml') }}
       - name: Set up vcpkg
         run: |
           baseline=$(jq -r '."builtin-baseline"' vcpkg.json)
@@ -161,13 +209,14 @@ jobs:
           git -C "$VCPKG_ROOT" fetch --depth 1 https://github.com/microsoft/vcpkg.git "$baseline"
           git -C "$VCPKG_ROOT" checkout --quiet FETCH_HEAD
           "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
-          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$VCPKG_ROOT/downloads"
+          if [ -d .ci-downloads ]; then mv .ci-downloads/*.tar.gz "$VCPKG_ROOT/downloads/"; fi
 
       - name: Cache vcpkg packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-apple-clang-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-${{ runner.os }}-apple-clang-${{ hashFiles('vcpkg.json', 'lib/*/kirx.toml') }}
           restore-keys: |
             vcpkg-${{ runner.os }}-apple-clang-
 
@@ -197,6 +246,7 @@ jobs:
 
   # Windows。MSYS2 の UCRT64 の GCC でビルドする（vcpkg は x64-mingw-static。CMakeLists.txt）
   windows:
+    needs: font-sources
     name: windows / mingw-clang / debug
     runs-on: windows-2025
 
@@ -254,6 +304,11 @@ jobs:
           gcc --version
           cmake --version
 
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          enableCrossOsArchive: true
+          path: .ci-downloads/*.tar.gz
+          key: font-sources-${{ hashFiles('vcpkg.json', 'lib/font/kirx.toml') }}
       - name: Set up vcpkg
         run: |
           baseline=$(jq -r '."builtin-baseline"' vcpkg.json)
@@ -261,13 +316,14 @@ jobs:
           git -C "$VCPKG_ROOT" fetch --depth 1 https://github.com/microsoft/vcpkg.git "$baseline"
           git -C "$VCPKG_ROOT" checkout --quiet FETCH_HEAD
           (cd "$VCPKG_ROOT" && cmd //c bootstrap-vcpkg.bat -disableMetrics)
-          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$VCPKG_ROOT/downloads"
+          if [ -d .ci-downloads ]; then mv .ci-downloads/*.tar.gz "$VCPKG_ROOT/downloads/"; fi
 
       - name: Cache vcpkg packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-mingw-clang-${{ hashFiles('vcpkg.json', 'triplets/*.cmake') }}
+          key: vcpkg-${{ runner.os }}-mingw-clang-${{ hashFiles('vcpkg.json', 'triplets/*.cmake', 'lib/*/kirx.toml') }}
           restore-keys: |
             vcpkg-${{ runner.os }}-mingw-clang-
 

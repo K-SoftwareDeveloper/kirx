@@ -1,0 +1,33 @@
+import image.decode;
+import std.io;
+import cpp "fixtures.hpp";
+
+extern cpp "image_test" {
+    bool make_fixtures();
+}
+
+void main() {
+    println(make_fixtures()); // expect: true
+    auto png = decode.load("fixture.png", decode.ColorSpace.Linear).unwrap();
+    println(png.width == 2 && png.height == 2 && png.row_bytes == 8); // expect: true
+    println(png.pixels.len == 16 && png.color_space == decode.ColorSpace.Linear); // expect: true
+    auto words = png.words();
+    println(words.len == 4 && words[0] == 0xff002000u32 && words[1] == 0xff006000u32); // expect: true
+    println(words[2] == 0xff00a000u32 && words[3] == 0xff00e000u32); // expect: true
+    auto jpeg = decode.load("fixture.jpg").unwrap();
+    println(jpeg.width == 1 && jpeg.height == 1 && jpeg.pixels[3] == 255); // expect: true
+    println(jpeg.pixels[0] > 245 && jpeg.color_space == decode.ColorSpace.Srgb); // expect: true
+    auto hdr = decode.load_hdr("fixture.hdr").unwrap();
+    println(hdr.row_bytes == 16 && hdr.pixels.len == 4); // expect: true
+    println(hdr.pixels[0] == 2.0 && hdr.pixels[1] == 1.0 && hdr.pixels[2] == 0.5); // expect: true
+    println(hdr.pixels[3] == 1.0); // expect: true
+    println(decode.rgba8([]).is_err()); // expect: true
+    println(decode.rgba8([137, 80, 78, 71, 13, 10, 26, 10]).is_err()); // expect: true
+    println(decode.rgba8([255, 216, 255]).is_err()); // expect: true
+    println(decode.load("fixture.png", decode.ColorSpace.Srgb, 15).is_err()); // expect: true
+    println(decode.load_hdr("fixture.hdr", 15).is_err()); // expect: true
+    println(decode.load_hdr("fixture.png").is_err()); // expect: true
+    println(decode.load("fixture.hdr").is_err()); // expect: true
+    auto bytes = io.read_bytes("fixture.png").unwrap();
+    println(decode.rgba8(bytes, decode.ColorSpace.Srgb, 16).unwrap().pixels.len); // expect: 16
+}

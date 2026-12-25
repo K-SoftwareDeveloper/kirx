@@ -126,6 +126,9 @@ extern cpp "kirx_dx" {
     public void DrawIndexedInstanced(Commands c, u32 count, u32 instances, u32 first, i32 base, u32 instance);
     public u64 GetCompletedValue(Fence f);
     public i32 SerializeMeshRootSignature(u32 srvRegister, u32 cbRegister, u32 uavRegister, ref Blob output);
+    i32 ShaderBlob(*const u8 data, i32 size, ref Blob output);
+    i32 WriteWords(Resource r, *const u32 data, i32 count);
+    public void SetPanelInput(ref PipelineDesc state);
     public void SetPositionInput(ref PipelineDesc state, u32 format);
     public void CreateDepthStencilView(Device d, Resource r, CpuHandle h);
     public void CreateShaderResourceView(Device d, Resource r, CpuHandle h);
@@ -162,4 +165,12 @@ extern cpp {
     public const u32 D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
     public const u32 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     public const u32 D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+}
+
+public i32 shader_blob(List<u8> data, ref Blob output) {
+    unsafe { return ShaderBlob(data.as_ptr(), data.len, ref output); }
+}
+
+public i32 write_words(Resource r, List<u32> words) {
+    unsafe { return WriteWords(r, words.as_ptr(), words.len); }
 }

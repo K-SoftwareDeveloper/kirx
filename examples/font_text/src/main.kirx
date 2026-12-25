@@ -1,0 +1,14 @@
+import font.text;
+import std.memory;
+import std.io;
+
+void main() {
+    auto atlas = text.load("NotoSansCJKjp-Regular.otf", 32, 512).unwrap();
+    List<u8> mask = memory.aligned_buffer(320 * 64, 1, 0).unwrap();
+    int advance = text.draw(ref atlas, ['日', '本', '語', ' ', 'K', 'I', 'R', 'X', '0', '7'], ref mask, 320, 64, 4, 44).unwrap();
+    println(advance);
+    auto missing = text.glyph(ref atlas, char(1114111)).unwrap();
+    println(missing.missing);
+    io.write_bytes("text.alpha", mask).unwrap();
+    atlas.close();
+}
