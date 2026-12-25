@@ -70,7 +70,8 @@
 </header>
 <div class="release-layout">
 <nav class="versions" aria-label="バージョン">
-<a href="#v0.6.0">v0.6.0<span>最新</span></a>
+<a href="#v0.7.0">v0.7.0<span>最新</span></a>
+<a href="#v0.6.0">v0.6.0</a>
 <a href="#v0.5.0">v0.5.0</a>
 <a href="#v0.4.0">v0.4.0</a>
 <a href="#v0.3.6">v0.3.6</a>
@@ -84,6 +85,21 @@
 <a href="#v0.1.0">v0.1.0</a>
 </nav>
 <article class="prose" aria-live="polite">
+<section id="v0.7.0">
+<div class="version-meta"><strong>v0.7.0</strong><time datetime="2026-12-25">2026-12-25</time></div>
+<h2>ゲーム用アセットの読み込みと入力・音声・デバッグ表示</h2>
+<ul>
+<li><code>shader.compiler</code> で GLSL から SPIR-V、HLSL から DXIL を生成できます。コンパイルエラーには元のファイル名と行番号が表示されます。</li>
+<li><code>image.decode</code> で PNG・JPEG を RGBA8、HDR を RGBA32F として読み込めます。</li>
+<li><code>font.text</code> で日本語と英数字のグリフを計測し、アトラスにまとめて描画できます。</li>
+<li><code>audio.sound</code> で BGM のループ再生、効果音の同時再生、音量と音源位置の調整ができます。デバイスを使わないオフライン処理にも対応しました。</li>
+<li><code>gfx.input</code> でキーやボタンの押下・解放、ゲームパッドの接続・切断を検出できます。スティックのデッドゾーンも設定できます。</li>
+<li><code>gltf.model</code> で glTF 2.0 と GLB の静的メッシュ、ノード変換、マテリアルを読み込めます。外部の PNG を使って立方体を描く Vulkan の例を追加しました。</li>
+<li><code>imgui.panel</code> でフレームレートや描画回数を表示できます。Vulkan と DirectX 12 の描画例を追加しました。Windows では WARP で検証し、物理 GPU では未検証です。</li>
+<li><code>compression.zstd</code> でバイト列やファイルを圧縮・展開できます。展開後のサイズに上限を設定できます。</li>
+</ul>
+<a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/v0.7.0">GitHub でソースを見る ↗</a>
+</section>
 <section id="v0.6.0">
 <div class="version-meta"><strong>v0.6.0</strong><time datetime="2026-12-21">2026-12-21</time></div>
 <h2>Vulkan と DirectX 12 でメッシュを描画</h2>
