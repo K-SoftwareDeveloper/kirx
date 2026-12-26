@@ -89,3 +89,46 @@ python3 tools/benchmarks/profile.py
 ```
 
 この検査は計測有効・無効時の所要時間、実行ファイルサイズ、スレッド別記録、ピーク、確保・解放の対応を確認する。
+
+## GPU デバッグ
+
+Vulkan の補助 API は `lib/gfx/src/gfx_debug.hpp` にある。volk の初期化後、インスタンス作成前に拡張とレイヤーを設定する。既存のウィンドウ用拡張を配列に残す。
+
+```cpp
+std::vector<const char*> layers;
+kirx_gfx_debug::Options options{.labels = true, .validation = true};
+VkResult result = kirx_gfx_debug::configure(options, extensions, layers);
+if (result != VK_SUCCESS) { return result; }
+info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
+info.ppEnabledExtensionNames = extensions.data();
+info.enabledLayerCount = static_cast<std::uint32_t>(layers.size());
+info.ppEnabledLayerNames = layers.data();
+```
+
+デバイス作成後にデバッグ関数を解決する。記録中のコマンドバッファで描画区間を囲む。
+
+```cpp
+kirx_gfx_debug::Debug debug{device, options.labels};
+if (debug.available()) {
+    debug.name(VK_OBJECT_TYPE_PIPELINE, pipeline, "Triangle pipeline");
+}
+{
+    kirx_gfx_debug::Debug::Event event{debug, commands, "Triangle pass"};
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    vkCmdDraw(commands, 3, 1, 0, 0);
+}
+```
+
+RenderDoc で実行ファイルとプロジェクトの作業ディレクトリを指定し、フレームをキャプチャする。Event Browser の `Triangle pass` を開き、Draw の Pipeline State とリソース名を確認する。検証レイヤーがない場合は Vulkan SDK の導入を確認するか、`validation` だけを無効にする。
+
+DX12 は `lib/dx/src/kirx_dx_debug.hpp` を使う。Windows の Graphics Tools を導入し、デバイスを作る前に `kirx_dx_debug::enable(true)` の HRESULT を検査する。
+
+```cpp
+kirx_dx_debug::name(backbuffer, L"Frame backbuffer");
+{
+    kirx_dx_debug::Event event{commands, "Triangle pass"};
+    commands->DrawInstanced(3, 1, 0, 0);
+}
+```
+
+PIX の GPU Capture で対象のフレームを取得し、イベント一覧の `Triangle pass` とバックバッファを確認する。これらの補助 API は C++ 相互運用側で明示的に使用する。通常の描画経路ではデバッグレイヤーを自動で有効にしない。
