@@ -653,10 +653,87 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
             flags.push_back(std::move(flag));
         }
     }
+    std::vector<std::string> link_options;
+    const auto invalid_option = [](std::string message) {
+        return std::unexpected{diag::Diagnostic::error(diag::Code::CxxCompileFailed,
+                                                       std::move(message))};
+    };
+    const std::string lto_mode = env_value("KIRX_LTO").value_or("0");
+    const std::string pgo = env_value("KIRX_PGO").value_or("off");
     const std::string release_debug = env_value("KIRX_RELEASE_DEBUG").value_or("0");
+    if ((lto_mode != "0" && lto_mode != "1") ||
+        (release_debug != "0" && release_debug != "1") ||
+        (pgo != "off" && pgo != "generate" && pgo != "use")) {
+        return invalid_option("Expected KIRX_LTO=0|1, KIRX_RELEASE_DEBUG=0|1 and "
+                              "KIRX_PGO=off|generate|use");
+    }
+    const bool lto = lto_mode == "1";
+    const bool optimizing = lto || pgo != "off";
+    if ((optimizing || release_debug == "1") && (!build.release || build.llvm_clang)) {
+        return invalid_option("KIRX_LTO, KIRX_PGO and KIRX_RELEASE_DEBUG require "
+                              "a Release project build using the C++ backend");
+    }
     if (release_debug == "1") {
         flags.emplace_back("-g");
         flags.emplace_back("-fno-omit-frame-pointer");
+    }
+    const std::string compiler_name =
+        std::filesystem::path{compiler.compiler}.filename().string();
+    const bool clang = compiler_name.find("clang++") != std::string::npos;
+    const bool gcc = compiler_name.find("g++") != std::string::npos && !clang;
+    if (optimizing && !clang && !gcc) {
+        return invalid_option("Select clang++ or g++ explicitly with CXX for LTO/PGO");
+    }
+    const auto add_both = [&](const std::string& option) {
+        flags.push_back(option);
+        link_options.push_back(option);
+    };
+    if (lto) {
+        add_both(clang ? "-flto=thin" : "-flto=auto");
+    }
+    if (pgo != "off") {
+        const auto profile_dir = std::filesystem::absolute(target / "kirx-pgo", ec);
+        if (ec) {
+            return invalid_option("Cannot resolve the PGO directory: " + ec.message());
+        }
+        const std::string directory = profile_dir.generic_string();
+        if (directory.find(';') != std::string::npos) {
+            return invalid_option("PGO paths cannot contain a semicolon");
+        }
+        if (pgo == "generate") {
+            std::filesystem::create_directories(profile_dir, ec);
+            if (ec) {
+                return invalid_option("Cannot create the PGO directory: " + ec.message());
+            }
+            if (clang) {
+                add_both("-fprofile-instr-generate=" + directory + "/%m-%p.profraw");
+            } else {
+                add_both("-fprofile-generate=" + directory);
+                flags.emplace_back("-fprofile-update=atomic");
+            }
+        } else if (clang) {
+            const auto data = profile_dir / "default.profdata";
+            if (!std::filesystem::is_regular_file(data, ec)) {
+                return invalid_option("Missing PGO data. Merge .profraw files with "
+                                      "llvm-profdata into " + data.generic_string());
+            }
+            add_both("-fprofile-instr-use=" + data.generic_string());
+        } else {
+            bool found = false;
+            for (auto it = std::filesystem::recursive_directory_iterator{profile_dir, ec};
+                 !ec && it != std::filesystem::recursive_directory_iterator{}; it.increment(ec)) {
+                if (it->path().extension() == ".gcda" && it->is_regular_file(ec)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found || ec) {
+                return invalid_option("Missing GCC .gcda files. Build with KIRX_PGO=generate "
+                                      "and run a training workload first");
+            }
+            add_both("-fprofile-use=" + directory);
+            flags.emplace_back("-Werror=missing-profile");
+        }
     }
     std::vector<std::string> configure{
         cmake->string(),
@@ -683,8 +760,14 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
         configure.push_back("-DCMAKE_CXX_COMPILER_LAUNCHER=" + launcher);
     }
     const std::string_view linker = fast_linker();
-    std::vector<std::string> link_options;
-    if (!linker.empty()) {
+    if (lto && clang) {
+#if !defined(__APPLE__)
+        if (!find_in_path("ld.lld")) {
+            return invalid_option("Clang LTO requires ld.lld on this platform");
+        }
+        link_options.emplace_back("-fuse-ld=lld");
+#endif
+    } else if (!(lto && gcc) && !linker.empty()) {
         link_options.push_back(std::format("-fuse-ld={}", linker));
     }
     if constexpr (platform::kOs == platform::Os::Windows) {
