@@ -1,5 +1,7 @@
 #pragma once
 
+#include "kirx/profile.hpp"
+
 #include <cstdint>
 #include <tuple>
 
@@ -16,6 +18,7 @@ struct CowStats {
         if (payload != 0) {
             ++copies;
             bytes += payload;
+            profile::cow(payload);
         }
     }
 

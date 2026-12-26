@@ -15,6 +15,7 @@ set(KIRX_RT_HEADERS
     kirx/generic.hpp
     kirx/int.hpp
     kirx/io.hpp
+    kirx/job_system.hpp
     kirx/json.hpp
     kirx/json_value.hpp
     kirx/lang.hpp
@@ -23,7 +24,9 @@ set(KIRX_RT_HEADERS
     kirx/map.hpp
     kirx/panic.hpp
     kirx/parse_float.hpp
+    kirx/pointer.hpp
     kirx/process.hpp
+    kirx/profile.hpp
     kirx/rc.hpp
     kirx/result.hpp
     kirx/runtime.hpp
@@ -31,6 +34,7 @@ set(KIRX_RT_HEADERS
     kirx/stdlib.hpp
     kirx/string.hpp
     kirx/text_math.hpp
+    kirx/thread.hpp
     kirx/unique.hpp
     kirx/view.hpp
 )

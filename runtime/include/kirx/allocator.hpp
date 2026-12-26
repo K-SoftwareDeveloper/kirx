@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kirx/panic.hpp"
+#include "kirx/profile.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -31,13 +32,18 @@ struct Allocator {
             bytes > std::numeric_limits<std::size_t>::max() - (alignment - 1)) {
             return nullptr;
         }
+        void* result = nullptr;
         if (resource) {
-            return resource->allocate(bytes, alignment);
+            result = resource->allocate(bytes, alignment);
+        } else if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
+            result = ::operator new(bytes, std::nothrow);
+        } else {
+            result = ::operator new(bytes, std::align_val_t{alignment}, std::nothrow);
         }
-        if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
-            return ::operator new(bytes, std::nothrow);
+        if (result) {
+            profile::allocated(bytes);
         }
-        return ::operator new(bytes, std::align_val_t{alignment}, std::nothrow);
+        return result;
     }
 
     void deallocate(void* ptr, std::size_t bytes, std::size_t alignment) const noexcept {
@@ -51,6 +57,7 @@ struct Allocator {
         } else {
             ::operator delete(ptr, std::align_val_t{alignment});
         }
+        profile::freed(bytes);
     }
 
     // 生バイト専用。失敗時は元の領域を呼び出し側が引き続き所有する。
