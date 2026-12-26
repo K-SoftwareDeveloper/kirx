@@ -5,6 +5,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <semaphore>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -151,4 +154,79 @@ TEST_CASE("thread: pending await suspends until the producer publishes", "[runti
     producer->complete([] { return 40; });
     REQUIRE(result->ready());
     CHECK(kirx::rt::ThreadHandle<int>{result}.join() == 42);
+}
+
+TEST_CASE("thread: job dependencies and shutdown", "[runtime][thread]") {
+    std::atomic<int> sum{0};
+    std::atomic<int> observed{0};
+    {
+        kirx::rt::JobSystem pool{2};
+        auto a = pool.submit([&] { sum.fetch_add(20); });
+        auto b = pool.submit([&] { sum.fetch_add(22); });
+        auto joined = pool.submit([&] { observed.store(sum.load()); }, {a, b});
+        pool.wait(joined);
+        CHECK(observed.load() == 42);
+        for (int i = 0; i < 256; ++i) {
+            pool.submit([&] { sum.fetch_add(1); }, {joined});
+        }
+    }
+    CHECK(sum.load() == 298);
+}
+
+TEST_CASE("thread: nested jobs and arena reset", "[runtime][thread]") {
+    kirx::rt::JobSystem pool{1};
+    CHECK(pool.worker_arena() == nullptr);
+    int total = 0;
+    bool reset = false;
+    pool.wait(pool.submit([&] {
+        auto* arena = pool.worker_arena();
+        if (!arena) { return; }
+        auto* ptr = arena->allocate(32, 8);
+        if (!ptr) { return; }
+        pool.parallel_for(17, [&](std::size_t i) { total += static_cast<int>(i); });
+        arena->deallocate(ptr, 32, 8);
+    }));
+    pool.wait(pool.submit([&] {
+        auto* arena = pool.worker_arena();
+        reset = arena && arena->used() == 0;
+    }));
+    CHECK(total == 136);
+    CHECK(reset);
+}
+
+TEST_CASE("thread: work stealing and worker arenas", "[runtime][thread]") {
+    kirx::rt::JobSystem pool{2};
+    std::binary_semaphore finished{0};
+    bool stolen = false;
+    bool distinct = false;
+    pool.wait(pool.submit([&] {
+        auto* parent = pool.worker_arena();
+        auto child = pool.submit([&, parent] {
+            auto* local = pool.worker_arena();
+            distinct = parent && local && parent != local;
+            finished.release();
+        });
+        stolen = finished.try_acquire_for(std::chrono::seconds{5});
+        pool.wait(child);
+    }));
+    CHECK(stolen);
+    CHECK(distinct);
+}
+
+TEST_CASE("thread: concurrent submissions", "[runtime][thread]") {
+    kirx::rt::JobSystem pool{4};
+    std::atomic<int> total{0};
+    const auto run = [&] {
+        for (int i = 0; i < 32; ++i) {
+            pool.parallel_for(64, [&](std::size_t) { total.fetch_add(1); });
+        }
+    };
+    std::thread a{run};
+    std::thread b{run};
+    std::thread c{run};
+    run();
+    a.join();
+    b.join();
+    c.join();
+    CHECK(total.load() == 8192);
 }

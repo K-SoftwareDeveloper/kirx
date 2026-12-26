@@ -18,6 +18,7 @@
 // 標準ライブラリが例外を投げる場面では std::abort する）。
 #pragma once
 
+#include "kirx/job_system.hpp"
 #include "kirx/lang.hpp"
 #include "kirx/list.hpp"
 #include "kirx/panic.hpp"
@@ -497,115 +498,8 @@ R thread_scope(F&& f) {
 
 namespace detail {
 
-// 0 から count - 1 までの番号の仕事を、プールのスレッドと呼んだスレッドで分けて行う。
-class ThreadPool {
-public:
-    ThreadPool() {
-        const unsigned n = std::max(1U, std::thread::hardware_concurrency()) - 1;
-        for (unsigned i = 0; i < n; ++i) {
-            workers_.emplace_back([this] { work(); });
-        }
-    }
-
-    ThreadPool(const ThreadPool&) = delete;
-    ThreadPool(ThreadPool&&) = delete;
-    ThreadPool& operator=(const ThreadPool&) = delete;
-    ThreadPool& operator=(ThreadPool&&) = delete;
-
-    ~ThreadPool() {
-        {
-            const std::scoped_lock lock{mutex_};
-            stop_ = true;
-        }
-        ready_.notify_all();
-        for (std::thread& worker : workers_) {
-            worker.join();
-        }
-    }
-
-    [[nodiscard]] std::size_t thread_count() const noexcept { return workers_.size() + 1; }
-
-    // body(0) ... body(count - 1) を行い、すべて終わるまで待つ。呼んだスレッドも仕事をするので、
-    // プールのスレッドの中から呼んでも（入れ子でも）止まらない。
-    void run(std::size_t count, const std::function<void(std::size_t)>& body) {
-        if (count == 0) {
-            return;
-        }
-        if (count == 1 || workers_.empty()) {
-            for (std::size_t i = 0; i < count; ++i) {
-                body(i);
-            }
-            return;
-        }
-        auto job = std::make_shared<Job>(body, count);
-        {
-            const std::scoped_lock lock{mutex_};
-            jobs_.push_back(job);
-        }
-        ready_.notify_all();
-        job->work();
-        std::unique_lock lock{job->mutex};
-        job->finished.wait(lock, [&] { return job->done.load() == count; });
-    }
-
-private:
-    struct Job {
-        Job(const std::function<void(std::size_t)>& b, std::size_t n) : body(b), count(n) {}
-
-        // 残りの番号を取って行う。
-        void work() {
-            while (true) {
-                const std::size_t i = next.fetch_add(1);
-                if (i >= count) {
-                    return;
-                }
-                body(i);
-                if (done.fetch_add(1) + 1 == count) {
-                    const std::scoped_lock lock{mutex};
-                    finished.notify_all();
-                }
-            }
-        }
-
-        // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
-        const std::function<void(std::size_t)>& body;
-        std::size_t count;
-        std::atomic<std::size_t> next = 0;
-        std::atomic<std::size_t> done = 0;
-        std::mutex mutex;
-        std::condition_variable finished;
-    };
-
-    void work() {
-        while (true) {
-            std::shared_ptr<Job> job;
-            {
-                std::unique_lock lock{mutex_};
-                ready_.wait(lock, [&] {
-                    // 番号の残っていない仕事は捨てる
-                    while (!jobs_.empty() && jobs_.front()->next.load() >= jobs_.front()->count) {
-                        jobs_.pop_front();
-                    }
-                    return stop_ || !jobs_.empty();
-                });
-                if (stop_) {
-                    return;
-                }
-                job = jobs_.front();
-            }
-            job->work();
-        }
-    }
-
-    std::vector<std::thread> workers_;
-    std::mutex mutex_;
-    std::condition_variable ready_;
-    std::deque<std::shared_ptr<Job>> jobs_;
-    bool stop_ = false;
-};
-
-inline ThreadPool& thread_pool() {
-    static ThreadPool pool;
+inline JobSystem& thread_pool() {
+    static JobSystem pool{std::thread::hardware_concurrency()};
     return pool;
 }
 
@@ -615,11 +509,11 @@ inline void parallel_chunks(std::size_t n,
     if (n == 0) {
         return;
     }
-    ThreadPool& pool = thread_pool();
+    JobSystem& pool = thread_pool();
     const std::size_t chunks = std::min(n, pool.thread_count() * 4);
     const std::size_t size = (n + chunks - 1) / chunks;
     const std::size_t count = (n + size - 1) / size;
-    pool.run(count, [&](std::size_t c) { body(c * size, std::min(n, (c + 1) * size)); });
+    pool.parallel_for(count, [&](std::size_t c) { body(c * size, std::min(n, (c + 1) * size)); });
 }
 
 } // namespace detail
