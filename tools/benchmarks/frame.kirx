@@ -1,0 +1,19 @@
+public i64 simulate(i64 seed, int count) noalloc {
+    i64 state = seed;
+    for (int i in 0..count) {
+        state = (state * 48271 + i64(i)) % 2147483647;
+    }
+    return state;
+}
+
+public i64 visible(i64 seed, int count) noalloc {
+    i64 total = 0;
+    for (int i in 0..count) {
+        i64 x = (seed + i64(i) * 37) % 4096;
+        i64 y = (seed + i64(i) * 53) % 2048;
+        if (x < 1920 && y < 1080) {
+            total += 1;
+        }
+    }
+    return total;
+}
