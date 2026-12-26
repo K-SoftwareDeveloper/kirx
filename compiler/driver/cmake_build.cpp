@@ -653,6 +653,11 @@ std::expected<bool, diag::Diagnostic> build_project(const ProjectBuild& build,
             flags.push_back(std::move(flag));
         }
     }
+    const std::string release_debug = env_value("KIRX_RELEASE_DEBUG").value_or("0");
+    if (release_debug == "1") {
+        flags.emplace_back("-g");
+        flags.emplace_back("-fno-omit-frame-pointer");
+    }
     std::vector<std::string> configure{
         cmake->string(),
         "-S",
