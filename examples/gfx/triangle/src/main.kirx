@@ -2,10 +2,44 @@
 import gfx.glfw;
 import gfx.vulkan;
 import shader.compiler;
+import std.io;
+import cpp "reload.hpp";
 
-vulkan.Shader load_shader(vulkan.Gpu gpu, string path) {
-    List<u8> spirv = compiler.load_spirv(path).expect("cannot load {path} (run this from the project directory)");
-    return gpu.create_shader(spirv).expect("cannot create the shader");
+extern cpp {
+    bool kirx_triangle_reload_enabled();
+    bool kirx_triangle_changed();
+}
+
+Result<vulkan.Shader, string> load_shader(vulkan.Gpu gpu, string path) {
+    List<u8> spirv = compiler.load_spirv(path)?;
+    return gpu.create_shader(spirv);
+}
+
+Result<vulkan.Color, string> load_background() {
+    List<u8> data = io.read_bytes("background.rgb")?;
+    string preset = data.utf8() ?? "";
+    if (preset.trim() == "dark") {
+        return Ok(vulkan.Color{0.08, 0.08, 0.12});
+    }
+    if (preset.trim() == "blue") {
+        return Ok(vulkan.Color{0.04, 0.12, 0.32});
+    }
+    if (preset.trim() == "light") {
+        return Ok(vulkan.Color{0.75, 0.78, 0.85});
+    }
+    return Err("background.rgb must contain dark, blue or light");
+}
+
+Result<void, string> reload(vulkan.Gpu gpu, vulkan.Swapchain swapchain,
+    ref vulkan.Pipeline pipeline, ref vulkan.Color background) {
+    vulkan.Color next_background = load_background()?;
+    vulkan.Shader vertex = load_shader(gpu, "shaders/triangle.vert.spv")?;
+    vulkan.Shader fragment = load_shader(gpu, "shaders/triangle.frag.spv")?;
+    vulkan.Pipeline next_pipeline = swapchain.create_pipeline(vertex, fragment)?;
+    // 失敗する可能性のある処理をすべて終えてから、描画状態をまとめて交換する。
+    pipeline = next_pipeline;
+    background = next_background;
+    return Ok();
 }
 
 void main() {
@@ -14,15 +48,25 @@ void main() {
     glfw.Window w = g.open_window(800, 600, "triangle", options).expect("cannot open the window");
     vulkan.Gpu gpu = vulkan.Gpu.create_for_window(g, w, "triangle").expect("cannot use Vulkan");
     println("GPU: {gpu.device_name()}");
-    vulkan.Shader vertex = load_shader(gpu, "shaders/triangle.vert.spv");
-    vulkan.Shader fragment = load_shader(gpu, "shaders/triangle.frag.spv");
+    vulkan.Shader vertex = load_shader(gpu, "shaders/triangle.vert.spv").expect("cannot load vertex shader");
+    vulkan.Shader fragment = load_shader(gpu, "shaders/triangle.frag.spv").expect("cannot load fragment shader");
     vulkan.Swapchain swapchain = gpu.create_swapchain().expect("cannot create the swapchain");
     vulkan.Pipeline pipeline = swapchain.create_pipeline(vertex, fragment).expect("cannot create the pipeline");
     vulkan.Color background = vulkan.Color{0.08, 0.08, 0.12};
+    bool hot_reload = kirx_triangle_reload_enabled();
     while (!w.should_close()) {
         g.poll_events();
         if (w.is_key_down(glfw.Key.Escape)) {
             w.set_should_close(true);
+        }
+        if (hot_reload && kirx_triangle_changed()) {
+            Result<void, string> result = reload(gpu, swapchain, ref pipeline, ref background);
+            if (result.is_err()) {
+                string message = result.unwrap_err();
+                io.eprintln("reload failed, keeping the previous frame state: {message}");
+            } else {
+                println("reloaded shaders and background");
+            }
         }
         swapchain.render(background, (vulkan.Frame frame) => frame.draw(pipeline, 3))
             .expect("drawing failed");
