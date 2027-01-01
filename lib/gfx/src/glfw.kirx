@@ -22,6 +22,7 @@
 /// 窓のシステム（X11 / Wayland）は InitOptions.platform で選べる（GLFW 3.4 から）。Wayland では、
 /// 一度も描いていない窓は画面に出ない。生の層は gfx.raw.glfw。
 import cpp "gfx_glfw.h";
+import cpp "gfx_debug_options.hpp";
 
 import gfx.raw.glfw;
 
@@ -30,6 +31,7 @@ extern cpp {
     i32 kirx_gfx_glfw_select_platform(i32 platform);
     i32 kirx_gfx_glfw_platform();
     void kirx_gfx_gl_clear(f32 r, f32 g, f32 b, f32 a);
+    bool kirx_gfx_debug_labels_supported();
 }
 
 /// 窓のシステム。
@@ -68,7 +70,7 @@ public struct WindowOptions {
     /// 文脈のバージョン（例: 3 と 3 で 3.3）。0 なら GLFW に任せる。
     int context_major = 0;
     int context_minor = 0;
-    /// OpenGL の core プロファイルにするなら true（context_major が 3 以上のとき）。
+    /// OpenGL の core プロファイルにするなら true（glfwWindowHint）。
     bool core_profile = false;
     /// swap_buffers で画面の更新を待つ（垂直同期。glfwSwapInterval(1)）なら true。
     bool vsync = true;
@@ -235,7 +237,7 @@ public class Glfw {
         }
     }
 
-    /// 窓を開く。options.api が None 以外なら、その文脈を作って今の文脈にする。
+    /// 窓を開く。options.api が None 以外なら、その文脈を今の文脈にする。
     public Result<Window, string> open_window(int width, int height, string title,
         WindowOptions options = WindowOptions{}) {
         *glfw.GLFWwindow handle = null;
@@ -318,6 +320,7 @@ public class Glfw {
     }
 
     /// 窓に描くために要る Vulkan のインスタンスの拡張の名前。
+    /// KIRX_GPU_DEBUG=1 なら、利用できる場合にデバッグ用拡張も追加する。
     public List<string> vulkan_extensions() const {
         List<string> names = [];
         u32 count = 0;
@@ -325,6 +328,9 @@ public class Glfw {
             **const u8 list = glfw.glfwGetRequiredInstanceExtensions(&count);
             for (u32 i = 0; i < count; i++) {
                 names.push((*(list + i)).read_c_string());
+            }
+            if (kirx_gfx_debug_labels_supported() && !names.contains("VK_EXT_debug_utils")) {
+                names.push("VK_EXT_debug_utils");
             }
         }
         return names;
@@ -434,7 +440,7 @@ public class Window {
     /// この窓の文脈を、このスレッドの今の文脈にする（glfwMakeContextCurrent）。窓を開いたときに
     /// 一度呼んでいるので、窓を 1 つしか使わないなら呼ばなくてよい。文脈がなければ何もしない。
     public void make_context_current() {
-        if (client_api == ClientApi.None) {
+        if (!has_context()) {
             return;
         }
         unsafe {
@@ -445,7 +451,7 @@ public class Window {
     /// 描いたものを窓に出す（glfwSwapBuffers）。ループの最後で呼ぶ。文脈がなければ何もしない
     /// （Vulkan で描くときは gfx.vulkan の Swapchain が窓に出す）。
     public void swap_buffers() {
-        if (client_api == ClientApi.None) {
+        if (!has_context()) {
             return;
         }
         unsafe {
