@@ -109,7 +109,7 @@ jobs:
           "$CXX" --version
 
       # vcpkg.json の builtin-baseline と同じコミットの vcpkg を使う
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           enableCrossOsArchive: true
           path: .ci-downloads/*.tar.gz
@@ -197,7 +197,7 @@ jobs:
           ninja --version
           "$CXX" --version
 
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           enableCrossOsArchive: true
           path: .ci-downloads/*.tar.gz
@@ -304,7 +304,7 @@ jobs:
           gcc --version
           cmake --version
 
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           enableCrossOsArchive: true
           path: .ci-downloads/*.tar.gz
