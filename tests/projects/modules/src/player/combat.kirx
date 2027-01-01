@@ -1,0 +1,27 @@
+import util::text { dot };
+
+impl Player.combat {
+    pub fn damage(amount: int) {
+        .hp -= amount;
+    }
+
+    pub fn damage_squared(amount: int) {
+        .hp -= dot(amount);
+    }
+
+    pub const fn parameter_shadow(dot: int) -> int => dot + 1;
+
+    pub const fn local_shadow(amount: int) -> int {
+        int dot = dot(amount);
+        return dot + 2;
+    }
+
+    pub const fn nested_shadow(amount: int) -> int {
+        int result = 0;
+        if amount > 0 {
+            int dot = amount + 3;
+            result = dot;
+        }
+        return result + dot(amount);
+    }
+};

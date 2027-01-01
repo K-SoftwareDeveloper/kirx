@@ -1,0 +1,47 @@
+// fn 宣言、名前を先に書く値引数、従来の変数宣言と参照渡し
+fn add(a: int, b: int) -> int {
+    return a + b;
+}
+
+fn square(x: int) -> int => x * x;
+
+fn show(x: int) => println(x);
+
+fn increase(ref int value, amount: int = 1) {
+    value += amount;
+}
+
+fn read_value(const ref int value) -> int => value;
+
+fn identity<T>(value: T) -> T => value;
+
+fn apply(f: fn(int) -> int, x: int) -> int => f(x);
+
+fn sum(
+    a: int,
+    b: int,
+) -> int => a + b;
+
+// 従来の関数宣言、型を先に書く引数、関数型との共存
+int old_add(int a, int b) => a + b;
+fn compatible(int a, int b) -> int => old_add(a, b);
+fn(int) -> int make_adder(int n) => (int x) => x + n;
+
+fn main() {
+    int x = 10;
+    const int bonus = 5;
+    auto result = add(x, 20);
+    println(result);                         // expect: 30
+    increase(ref x);
+    println(read_value(x));                  // expect: 11
+    increase(ref x, amount: bonus);
+    println(x);                              // expect: 16
+    show(square(4));                         // expect: 16
+    println(identity<int>(42));              // expect: 42
+    println(identity("kirx"));               // expect: kirx
+    fn(int) -> int transform = square;
+    println(apply(transform, 7));            // expect: 49
+    println(sum(2, 3));                      // expect: 5
+    println(compatible(3, 4));               // expect: 7
+    println(make_adder(2)(8));               // expect: 10
+}

@@ -266,19 +266,10 @@ public:
         }
     }
 
-    ast::File parse_file() {
-        std::vector<ast::ImportDecl> imports;
-        std::vector<ast::CppInclude> cpp_includes;
-        while (at(TokenKind::KwImport)) {
-            if (at_cpp_import()) {
-                if (const std::optional<ast::CppInclude> include = parse_cpp_import()) {
-                    cpp_includes.push_back(*include);
-                }
-                continue;
-            }
-            imports.push_back(parse_import());
-        }
-        merge_qualified_names(imports);
+#include "parser/modern.inc"
+
+    ast::File parse_declarations(const std::vector<ast::ImportDecl>& imports,
+                                 const std::vector<ast::CppInclude>& cpp_includes) {
         std::vector<ast::Decl*> decls;
         while (!at(TokenKind::Eof)) {
             if (at(TokenKind::KwImport)) {
@@ -970,9 +961,16 @@ private:
         }
     }
 
-    // `型 名前 (` / `型 名前<T> (` の並び（関数の宣言の始まり）。offset 番目のトークンから調べる。
+    // `fn 名前` は関数宣言。`fn(` は従来の関数型として読む。
+    [[nodiscard]] bool starts_fn_declaration(std::size_t offset = 0) const {
+        return peek(offset).is(TokenKind::KwFn) && peek(offset + 1).is(TokenKind::Identifier);
+    }
+
+    // `fn 名前<T>(` と、従来の `型 名前<T>(` を認識する。
     [[nodiscard]] bool looks_like_function_start(std::size_t offset = 0) const {
-        const std::optional<std::size_t> n = type_length_at(offset);
+        const std::optional<std::size_t> n = starts_fn_declaration(offset)
+                                                 ? std::optional<std::size_t>{1}
+                                                 : type_length_at(offset);
         if (!n || !peek(offset + *n).is(TokenKind::Identifier)) {
             return false;
         }
@@ -1198,8 +1196,7 @@ private:
         }
     }
 
-    // 次の宣言らしいところ（`{ ... }` の外にある `型 名前 (` か `struct` /
-    // `class`）まで読み飛ばす。
+    // 次の関数宣言や型宣言の始まりまで読み飛ばす。
     void skip_to_decl_boundary() {
         std::size_t depth = 0;
         while (!at(TokenKind::Eof)) {
@@ -1240,13 +1237,17 @@ private:
     // 宣言
     // -----------------------------------------------------------------------
 
-    // `型 名前 ( 引数, ... ) { ... }`。looks_like_function_start() のときに呼ぶ。
-    // 本体の `{` がなければ、本体を空とみなして次の宣言まで読み飛ばす。
-    // トップレベルの関数。`unsafe` を読んだ後なら begin はその位置で、is_unsafe は true。
+    // `fn 名前(引数) -> 型` と `型 名前(引数)` を同じ関数宣言に変換する。
+    // `unsafe` を読んだ後なら begin はその位置で、is_unsafe は true。
     ast::FunctionDecl* parse_function(std::optional<std::uint32_t> begin = std::nullopt,
                                       bool is_unsafe = false) {
         const std::uint32_t start = begin.value_or(peek().span.begin);
-        ast::TypeExpr* return_type = parse_type();
+        ast::TypeExpr* return_type = nullptr;
+        if (starts_fn_declaration()) {
+            advance(); // `fn`。戻り値の型は引数の後ろで読む。
+        } else {
+            return_type = parse_type();
+        }
         const ast::Identifier name = identifier(advance());
         const std::span<ast::TypeParam> type_params = parse_type_params();
         ast::FunctionModifiers modifiers;
@@ -1296,21 +1297,51 @@ private:
         return arena_.copy(params);
     }
 
+    // `fn` 宣言の値引数 `名前: 型`。参照や従来の型前置引数は parse_param に任せる。
+    ast::Param parse_fn_param() {
+        if (!at(TokenKind::Identifier) || !peek(1).is(TokenKind::Colon)) {
+            return parse_param();
+        }
+        const ast::Identifier name = identifier(advance());
+        const std::uint32_t begin = name.span.begin;
+        advance(); // `:`
+        ast::TypeExpr* type = parse_type();
+        ast::Expr* default_value = nullptr;
+        if (ast::isa<ast::ErrorTypeExpr>(*type)) {
+            skip_to_param_boundary();
+        } else if (eat(TokenKind::Equal)) {
+            default_value = parse_expr();
+        }
+        return {
+            .type = type,
+            .name = name,
+            .default_value = default_value,
+            .is_ref = false,
+            .is_const_ref = false,
+            .is_escaping = false,
+            .span = span_from(begin),
+        };
+    }
+
     // 関数の名前の後ろ（`(` から本体の終わりまで）。今のトークンは `(`。
-    // 引数の後ろの `const` も読む（メソッドでないのに書いたときのエラーは意味解析で報告する）。
+    // `fn` 宣言では return_type が nullptr で、引数の後ろに戻り値の型を書く。
     ast::FunctionDecl* parse_function_rest(std::uint32_t begin, ast::TypeExpr* return_type,
                                            ast::Identifier name, ast::FunctionModifiers modifiers,
                                            std::span<ast::TypeParam> type_params = {}) {
+        const bool fn_declaration = return_type == nullptr;
         const Span open = peek().span;
         advance(); // `(`（呼び出し側で確認済み）
 
         std::vector<ast::Param> params;
         if (!at(TokenKind::RParen)) {
             do {
-                params.push_back(parse_param());
-            } while (eat(TokenKind::Comma));
+                params.push_back(fn_declaration ? parse_fn_param() : parse_param());
+            } while (eat(TokenKind::Comma) && !(fn_declaration && at(TokenKind::RParen)));
         }
         expect_closing(TokenKind::RParen, open);
+        if (fn_declaration) {
+            return_type = eat(TokenKind::Arrow) ? parse_type() : void_type_at(after_prev());
+        }
         if (eat(TokenKind::KwConst)) {
             modifiers.is_const = true;
         }

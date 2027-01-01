@@ -232,9 +232,26 @@ public:
 
     [[nodiscard]] std::string_view name() const { return decl_->name().name; }
 
-    // メソッドなら、それを持つ struct。トップレベルの関数なら nullptr。
-    [[nodiscard]] const Struct* owner() const { return owner_; }
+    // メンバの可視性と名前解決に使う所有型。
+    // ジェネリックな struct の init は型推論のため自由関数に展開される。
+    // 生成時に関数名と戻り値の型へ同じ init キーワードの位置を割り当てる。
+    // 通常の関数では名前と戻り値の型が別のトークンになるため、内部名だけで
+    // 非公開メンバへのアクセス権を得ることはできない。
+    [[nodiscard]] const Struct* owner() const {
+        if (owner_ != nullptr) {
+            return owner_;
+        }
+        if (return_type_.as_struct() == nullptr || !is_generic() ||
+            !name().starts_with("kirxModernInit_") || decl_->return_type() == nullptr ||
+            decl_->name().span.size() != 4 ||
+            decl_->name().span != decl_->return_type()->span() ||
+            !ast::isa<ast::GenericTypeExpr>(*decl_->return_type())) {
+            return nullptr;
+        }
+        return return_type_.as_struct();
+    }
 
+    // 呼び出し規約と this の有無は元の宣言の種類で判定する。
     [[nodiscard]] bool is_method() const { return owner_ != nullptr; }
 
     // static メソッドなら true。

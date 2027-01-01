@@ -21,17 +21,10 @@
 namespace kirx::lsp {
 namespace {
 
-bool contains(source::Span span, std::uint32_t offset) {
-    return span.begin <= offset && offset < span.end;
-}
-
-// ホバーした先。いちばん内側（範囲のいちばん狭いもの）を残す。
 struct Hit {
     source::Span span;
-    // 名前の指すもの（宣言の形を出す）。なければ式の型を出す。
     std::optional<sema::Symbol> symbol;
     const sema::EnumCase* enum_case = nullptr;
-    // 型を出す式。
     const ast::Expr* expr = nullptr;
 };
 
@@ -186,11 +179,10 @@ std::string describe(const sema::Symbol& symbol) {
         symbol);
 }
 
-// AST をたどって、offset にあるものを探す。
 class Finder {
 public:
-    Finder(const sema::Analysis& analysis, std::uint32_t offset)
-        : analysis_(analysis), offset_(offset) {}
+    Finder(const sema::Analysis& analysis, source::FileId file, std::uint32_t offset)
+        : analysis_(analysis), file_(file), offset_(offset) {}
 
     [[nodiscard]] const std::optional<Hit>& hit() const { return hit_; }
 
@@ -201,8 +193,12 @@ public:
     }
 
 private:
+    [[nodiscard]] bool contains(source::Span span) const {
+        return span.file == file_ && span.begin <= offset_ && offset_ < span.end;
+    }
+
     void record(Hit hit) {
-        if (!contains(hit.span, offset_)) {
+        if (!contains(hit.span)) {
             return;
         }
         if (!hit_ || hit.span.size() <= hit_->span.size()) {
@@ -258,12 +254,19 @@ private:
     }
 
     void decl(const ast::Decl* decl) {
-        if (decl == nullptr || !contains(decl->span(), offset_)) {
+        if (decl == nullptr) {
             return;
         }
-        if (const auto* fn = ast::dyn_cast<ast::FunctionDecl>(decl)) {
-            function(*fn);
-        } else if (const auto* sd = ast::dyn_cast<ast::StructDecl>(decl)) {
+        // impl は型宣言の範囲外や別の構成ファイルにも置ける。
+        if (const auto* sd = ast::dyn_cast<ast::StructDecl>(decl)) {
+            for (const ast::FunctionDecl* method : sd->methods()) {
+                if (method != nullptr && contains(method->span())) {
+                    function(*method);
+                }
+            }
+            if (!contains(sd->span())) {
+                return;
+            }
             const sema::Struct* st = struct_of(*sd);
             if (st != nullptr) {
                 name(sd->name(), sema::Symbol{st});
@@ -283,11 +286,13 @@ private:
                 }
                 expr(field.default_value);
             }
-            for (const ast::FunctionDecl* method : sd->methods()) {
-                if (method != nullptr && contains(method->span(), offset_)) {
-                    function(*method);
-                }
-            }
+            return;
+        }
+        if (!contains(decl->span())) {
+            return;
+        }
+        if (const auto* fn = ast::dyn_cast<ast::FunctionDecl>(decl)) {
+            function(*fn);
         } else if (const auto* ed = ast::dyn_cast<ast::EnumDecl>(decl)) {
             const sema::Enum* e = enum_of(*ed);
             if (e == nullptr) {
@@ -308,7 +313,7 @@ private:
     }
 
     void stmt(const ast::Stmt* stmt) {
-        if (stmt == nullptr || !contains(stmt->span(), offset_)) {
+        if (stmt == nullptr || !contains(stmt->span())) {
             return;
         }
         if (const auto* block = ast::dyn_cast<ast::BlockStmt>(stmt)) {
@@ -363,7 +368,7 @@ private:
     }
 
     void pattern(const ast::Pattern* pattern) {
-        if (pattern == nullptr || !contains(pattern->span(), offset_)) {
+        if (pattern == nullptr || !contains(pattern->span())) {
             return;
         }
         if (const auto* np = ast::dyn_cast<ast::NamePattern>(pattern)) {
@@ -388,10 +393,9 @@ private:
     }
 
     void expr(const ast::Expr* expr) {
-        if (expr == nullptr || !contains(expr->span(), offset_)) {
+        if (expr == nullptr || !contains(expr->span())) {
             return;
         }
-        // どの式も、まず式全体の型の候補にする（中にもっと狭いものがあればそちらが残る）
         if (analysis_.type_of(*expr)) {
             record({
                 .span = expr->span(),
@@ -432,7 +436,6 @@ private:
                     .expr = nullptr,
                 });
             } else if (analysis_.type_of(*me)) {
-                // 組み込みのメンバ（`xs.len` など）は型だけ
                 record({
                     .span = me->member().span,
                     .symbol = std::nullopt,
@@ -442,7 +445,6 @@ private:
             }
         } else if (const auto* call = ast::dyn_cast<ast::CallExpr>(expr)) {
             this->expr(call->callee());
-            // `Shape.Circle(1.0)` のケースの名前
             if (const sema::EnumCase* c = analysis_.enum_case_of(*call)) {
                 source::Span name_span = call->callee()->span();
                 if (const auto* callee = ast::dyn_cast<ast::MemberExpr>(call->callee())) {
@@ -523,6 +525,7 @@ private:
 
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     const sema::Analysis& analysis_;
+    source::FileId file_;
     std::uint32_t offset_;
     std::optional<Hit> hit_;
 };
@@ -535,9 +538,10 @@ std::optional<HoverInfo> hover(const driver::ProgramAnalysis& program, source::F
         return std::nullopt;
     }
     const sema::Analysis& analysis = *program.analysis;
-    Finder finder{analysis, offset};
+    Finder finder{analysis, file, offset};
+    const auto owner = program.arena.syntax.owner_file(file);
     for (const sema::ModuleInput& module : program.modules) {
-        if (module.file != nullptr && module.file->file == file) {
+        if (module.file != nullptr && module.file->file == owner) {
             finder.file(*module.file);
         }
     }
@@ -550,6 +554,33 @@ std::optional<HoverInfo> hover(const driver::ProgramAnalysis& program, source::F
         markdown = describe(*hit->enum_case);
     } else if (hit->symbol) {
         markdown = describe(*hit->symbol);
+        const auto* fn = std::get_if<const sema::Function*>(&*hit->symbol);
+        if (fn != nullptr && *fn != nullptr &&
+            program.arena.syntax.generated_methods.contains(&(*fn)->decl())) {
+            const auto internal = (*fn)->name();
+            std::string visible;
+            if (internal == "kirxModernInit" || internal.starts_with("kirxModernInit_")) {
+                visible = "init";
+            } else if (const auto* st = (*fn)->owner()) {
+                for (const auto& group : program.arena.syntax.groups) {
+                    if (group.owner.span != st->decl().name().span) {
+                        continue;
+                    }
+                    const auto prefix = std::format("kirxGroup{}_{}_", group.name.name.size(),
+                                                    group.name.name);
+                    if (internal.starts_with(prefix)) {
+                        visible = std::format("{}.{}", group.name.name,
+                                              internal.substr(prefix.size()));
+                        break;
+                    }
+                }
+            }
+            if (!visible.empty()) {
+                if (const auto at = markdown.find(internal); at != std::string::npos) {
+                    markdown.replace(at, internal.size(), visible);
+                }
+            }
+        }
     }
     if (markdown.empty() && hit->expr != nullptr) {
         if (const auto type = analysis.type_of(*hit->expr)) {

@@ -1,0 +1,53 @@
+class Player {
+    int hp = 100;
+    int stamina = 80;
+};
+
+impl Player.combat {
+    pub fn damage(amount: int) {
+        .hp -= amount;
+    }
+    pub fn reset() {
+        .hp = 100;
+    }
+    pub const fn value() -> int => .hp;
+};
+
+impl Player.motion {
+    pub fn reset() {
+        .stamina = 50;
+    }
+    pub const fn value() -> int => .stamina;
+};
+
+impl Player {
+    pub fn hit() {
+        .combat.damage(5);
+    }
+};
+
+class Stats {
+    public Player combat;
+};
+
+fn obtain(ref int count, player: Player) -> Player {
+    count += 1;
+    return player;
+}
+
+fn main() {
+    Player p = Player();
+    int calls = 0;
+    obtain(ref calls, p).combat.damage(30);
+    println(calls); // expect: 1
+    println(p.combat.value()); // expect: 70
+    p.hit();
+    println(p.combat.value()); // expect: 65
+    p.motion.reset();
+    println(p.motion.value()); // expect: 50
+    p.combat.reset();
+    println(p.combat.value()); // expect: 100
+    Stats other = Stats(p);
+    other.combat.hit();
+    println(p.combat.value()); // expect: 95
+}

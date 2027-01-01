@@ -33,9 +33,6 @@
 namespace kirx::lsp {
 namespace {
 
-// --- クライアントから来た JSON を、止まらずに読むための関数 ---------------------------------
-
-// obj のメンバ key。obj がオブジェクトでないか、key がなければ nullptr。
 const Json* member(const Json& obj, const char* key) {
     if (!obj.is_object()) {
         return nullptr;
@@ -81,7 +78,16 @@ std::optional<Position> position_member(const Json& obj, const char* key) {
     return Position{.line = *line, .character = *character};
 }
 
-// --- 送り返すメッセージ ----------------------------------------------------------------
+bool completion_context_supported(const Json& params) {
+    const Json* value = &params;
+    for (const char* key : {"capabilities", "textDocument", "completion", "contextSupport"}) {
+        value = member(*value, key);
+        if (value == nullptr) {
+            return false;
+        }
+    }
+    return value->is_boolean() && value->get<bool>();
+}
 
 Json response(const Json& id, Json result) {
     return Json::object({{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}});
@@ -112,7 +118,6 @@ Json range_json(const LineIndex& index, source::Span span, PositionEncoding enco
     });
 }
 
-// textDocument と position を持つ要求の引数。
 struct PositionParams {
     std::string_view uri;
     Position position;
@@ -128,7 +133,6 @@ std::optional<PositionParams> position_params(const Json& params) {
     return PositionParams{.uri = *uri, .position = *position};
 }
 
-// ソースの範囲を、LSP の Location（URI と範囲）に直す。ファイルごとの行の索引を覚えておく。
 class Locations {
 public:
     Locations(const source::SourceManager& sources, PositionEncoding encoding)
@@ -157,7 +161,6 @@ private:
     std::map<source::FileId, LineIndex> indexes_;
 };
 
-// name が名前（識別子）として正しく、予約語でなければ true。
 bool is_valid_name(std::string_view name) {
     if (name.empty() || (name.front() >= '0' && name.front() <= '9')) {
         return false;
@@ -189,7 +192,6 @@ Json document_symbol_json(const DocumentSymbol& symbol, Locations& locations) {
     return item;
 }
 
-// id として正しい値（数か文字列）か。
 bool is_valid_id(const Json& id) {
     return id.is_number_integer() || id.is_string();
 }
@@ -211,8 +213,6 @@ std::vector<Json> Server::handle(const Json& message) {
     const auto method = string_member(message, "method");
     const Json* id = member(message, "id");
     if (!method) {
-        // id があって method がないのはクライアントからの応答。サーバーからは要求を
-        // 送らないので、応答が来ることはない。来ても無視する
         if (id == nullptr || !is_valid_id(*id)) {
             out.push_back(error_response(nullptr, ErrorCode::InvalidRequest,
                                          i18n::tr("method がないメッセージ")));
@@ -307,7 +307,6 @@ void Server::handle_notification(std::string_view method, const Json& params,
         return;
     }
     if (state_ != State::Running) {
-        // initialize の前と shutdown の後の通知は捨てる（LSP の決まり）
         return;
     }
     if (method == "textDocument/didOpen") {
@@ -323,11 +322,9 @@ void Server::handle_notification(std::string_view method, const Json& params,
             analyze(uri, true, out);
         }
     }
-    // initialized、$/cancelRequest、didSave などは今のところすることがない
 }
 
 Json Server::initialize(const Json& params) {
-    // クライアントが UTF-8 の位置を扱えるなら UTF-8 にする（変換がいらない）
     encoding_ = PositionEncoding::Utf16;
     const Json* general = member(params, "capabilities");
     general = general != nullptr ? member(*general, "general") : nullptr;
@@ -342,8 +339,13 @@ Json Server::initialize(const Json& params) {
 
     const Json sync = Json::object({
         {"openClose", true},
-        {"change", 1}, // Full: 変更のたびに全文を送ってもらう
+        {"change", 1},
     });
+    // 型注釈や名前付き引数のコロンと自動補完を区別できる場合に登録する。
+    Json triggers = Json::array({"."});
+    if (completion_context_supported(params)) {
+        triggers.push_back(":");
+    }
     const Json capabilities = Json::object({
         {"positionEncoding", encoding_ == PositionEncoding::Utf8 ? "utf-8" : "utf-16"},
         {"textDocumentSync", sync},
@@ -354,7 +356,7 @@ Json Server::initialize(const Json& params) {
         {"documentHighlightProvider", true},
         {"documentSymbolProvider", true},
         {"renameProvider", Json::object({{"prepareProvider", true}})},
-        {"completionProvider", Json::object({{"triggerCharacters", Json::array({"."})}})},
+        {"completionProvider", Json::object({{"triggerCharacters", std::move(triggers)}})},
     });
     const Json server_info = Json::object({
         {"name", "kirx"},
@@ -403,11 +405,9 @@ std::string Server::did_change(const Json& params) {
         }
         const Json* range = member(change, "range");
         if (range == nullptr) {
-            // 全文
             document.text = std::string{*text};
             continue;
         }
-        // 範囲の置き換え（全文同期を求めているので普通は来ないが、来たら受け付ける）
         const auto start = position_member(*range, "start");
         const auto end = position_member(*range, "end");
         if (!start || !end) {
@@ -428,10 +428,7 @@ std::string Server::did_change(const Json& params) {
 
 std::string Server::did_close(const Json& params) {
     const Json* doc = member(params, "textDocument");
-    if (doc == nullptr) {
-        return {};
-    }
-    const auto uri = string_member(*doc, "uri");
+    const auto uri = doc != nullptr ? string_member(*doc, "uri") : std::nullopt;
     if (!uri) {
         return {};
     }
@@ -446,7 +443,6 @@ std::string Server::did_close(const Json& params) {
 void Server::analyze(const std::string& uri, bool closed, std::vector<Json>& out) {
     const auto path = uri_to_path(uri);
     if (!path) {
-        // file でない URI（保存していない新しいファイルなど）は解析しない
         return;
     }
     std::map<std::filesystem::path, std::string> open;
@@ -459,7 +455,6 @@ void Server::analyze(const std::string& uri, bool closed, std::vector<Json>& out
     std::set<std::string>& sent = published_[result.key];
 
     if (closed && result.key == std::filesystem::path{*path}.lexically_normal().string()) {
-        // 単独のファイルを閉じた: 診断を消し、結果も捨てる
         for (const std::string& old : sent) {
             out.push_back(publish_diagnostics(old, Json::array()));
         }
@@ -502,13 +497,11 @@ Json Server::formatting(const Json& id, const Json& params) {
     }
     const auto formatted = format::format_source(sources.file(*file), diagnostics);
     if (!formatted) {
-        // 字句・構文のエラーがあれば整形しない（エラーは診断で見えている）
         return response(id, nullptr);
     }
     if (*formatted == document->text) {
         return response(id, Json::array());
     }
-    // ファイル全体を置き換える編集を 1 つ返す
     const LineIndex index{document->text};
     const Position end =
         index.position(static_cast<std::uint32_t>(document->text.size()), encoding_);
@@ -524,19 +517,27 @@ std::optional<Server::Located> Server::locate(std::string_view uri) const {
     if (!path) {
         return std::nullopt;
     }
-    const std::string wanted = std::filesystem::path{*path}.lexically_normal().string();
-    // そのファイルを含む最後の解析の結果から探す
+    const auto wanted = std::filesystem::path{*path}.lexically_normal();
     for (const auto& [key, snapshot] : snapshots_) {
         if (!snapshot.program || !snapshot.sources) {
             continue;
         }
-        for (const auto& module : snapshot.program->modules) {
-            if (module.file == nullptr) {
-                continue;
+        const auto find_file = [&](source::FileId id) -> const source::SourceFile* {
+            const auto& file = snapshot.sources->file(id);
+            return std::filesystem::path{file.path()}.lexically_normal() == wanted ? &file
+                                                                                   : nullptr;
+        };
+        // part は独立したモジュールを持たず、親の AST に結合されている。
+        for (const auto& part : snapshot.program->arena.syntax.part_owners) {
+            if (const auto* file = find_file(part.first)) {
+                return Located{.snapshot = &snapshot, .file = file};
             }
-            const source::SourceFile& file = snapshot.sources->file(module.file->file);
-            if (std::filesystem::path{file.path()}.lexically_normal().string() == wanted) {
-                return Located{.snapshot = &snapshot, .file = &file};
+        }
+        for (const auto& module : snapshot.program->modules) {
+            if (module.file != nullptr) {
+                if (const auto* file = find_file(module.file->file)) {
+                    return Located{.snapshot = &snapshot, .file = file};
+                }
             }
         }
     }
@@ -643,7 +644,6 @@ Json Server::document_highlight(const Json& id, const Json& params) {
         if (o->span.file == located->file->id()) {
             result.push_back(Json::object({
                 {"range", range_json(line_index, o->span, encoding_)},
-                // 1: Text（読み書きの区別はまだしない）
                 {"kind", 1},
             }));
         }
@@ -663,11 +663,14 @@ Json Server::document_symbol(const Json& id, const Json& params) {
     }
     Json result = Json::array();
     Locations locations{*located->snapshot->sources, encoding_};
-    for (const auto& module : located->snapshot->program->modules) {
-        if (module.file == nullptr || module.file->file != located->file->id()) {
+    const auto& program = *located->snapshot->program;
+    const auto file = located->file->id();
+    const auto owner = program.arena.syntax.owner_file(file);
+    for (const auto& module : program.modules) {
+        if (module.file == nullptr || module.file->file != owner) {
             continue;
         }
-        for (const DocumentSymbol& symbol : document_symbols(*module.file, located->file->text())) {
+        for (const auto& symbol : document_symbols(*module.file, located->file->text(), file)) {
             result.push_back(document_symbol_json(symbol, locations));
         }
         break;
@@ -677,13 +680,11 @@ Json Server::document_symbol(const Json& id, const Json& params) {
 
 namespace {
 
-// 名前を変えられるか確かめる。変えられなければ、その理由。
 std::optional<std::string> rename_problem(const driver::ProgramAnalysis& program,
                                           const SymbolIndex& index, const Occurrence& hit) {
     if (is_extern_target(hit.target)) {
         return std::string{i18n::tr("`extern cpp` で宣言したものは名前を変えられない")};
     }
-    // 入口のパッケージ（自分のプロジェクト）のファイルだけを書き換える
     std::set<source::FileId> own_files;
     for (std::size_t i = 0; i < program.modules.size(); ++i) {
         const auto& module = program.modules.at(i);
@@ -693,7 +694,8 @@ std::optional<std::string> rename_problem(const driver::ProgramAnalysis& program
         }
     }
     for (const Occurrence* o : index.references(hit.target)) {
-        if (!own_files.contains(o->span.file)) {
+        // 構成ファイルの所属パッケージは親モジュールから判定する。
+        if (!own_files.contains(program.arena.syntax.owner_file(o->span.file))) {
             return std::string{i18n::tr("ほかのパッケージで宣言したものは名前を変えられない")};
         }
     }
@@ -722,9 +724,13 @@ Json Server::prepare_rename(const Json& id, const Json& params) {
     if (const auto problem = rename_problem(*located->snapshot->program, index, *hit)) {
         return error_response(id, ErrorCode::RequestFailed, *problem);
     }
+    const auto text = located->file->text();
+    const auto placeholder = hit->span.begin <= hit->span.end && hit->span.end <= text.size()
+                                 ? std::string{text.substr(hit->span.begin, hit->span.size())}
+                                 : std::string{target_name(hit->target)};
     return response(id, Json::object({
                             {"range", range_json(line_index, hit->span, encoding_)},
-                            {"placeholder", std::string{target_name(hit->target)}},
+                            {"placeholder", placeholder},
                         }));
 }
 
@@ -777,11 +783,21 @@ Json Server::completion(const Json& id, const Json& params) {
     if (!located) {
         return response(id, Json::array());
     }
-    const LineIndex line_index{located->file->text()};
+    const std::string_view text = located->file->text();
+    const LineIndex line_index{text};
+    const auto offset = line_index.offset(request->position, encoding_);
+    if (const auto* context = member(params, "context");
+        context != nullptr && integer_member(*context, "triggerKind") == 2 &&
+        string_member(*context, "triggerCharacter") == ":") {
+        // 最初のコロン、型注釈、名前付き引数では自動補完を出さない。
+        if (offset < 2 || text.substr(offset - 2, 2) != "::" ||
+            (offset >= 3 && text[offset - 3] == ':')) {
+            return response(id, Json::array());
+        }
+    }
     Json result = Json::array();
     for (const CompletionItem& item :
-         complete(*located->snapshot->program, located->file->id(), located->file->text(),
-                  line_index.offset(request->position, encoding_))) {
+         complete(*located->snapshot->program, located->file->id(), text, offset)) {
         Json json = Json::object({{"label", item.label}, {"kind", static_cast<int>(item.kind)}});
         if (!item.detail.empty()) {
             json.emplace("detail", item.detail);
@@ -796,7 +812,6 @@ int run(std::istream& in, std::ostream& out) {
     while (true) {
         auto body = read_message(in);
         if (!body) {
-            // exit を受け取らないうちに入力が終わった、またはヘッダが壊れていて続けられない
             return 1;
         }
         const Json message = Json::parse(*body, nullptr, false);

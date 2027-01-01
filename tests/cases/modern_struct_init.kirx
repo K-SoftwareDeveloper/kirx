@@ -1,0 +1,24 @@
+struct Point {
+    int x;
+    int y;
+};
+
+impl Point {
+    pub init(.x, .y = 4);
+    pub const fn sum() -> int => .x + .y;
+};
+
+impl Point.motion {
+    pub fn shift(dx: int) {
+        .x += dx;
+    }
+};
+
+fn main() {
+    Point a = Point(3);
+    Point b = Point(y: 10, x: 2);
+    println(a.sum()); // expect: 7
+    println(b.sum()); // expect: 12
+    a.motion.shift(5);
+    println(a.sum()); // expect: 12
+}

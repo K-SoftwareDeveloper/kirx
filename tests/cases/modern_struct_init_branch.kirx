@@ -1,0 +1,51 @@
+// 必須フィールドの代入を分岐の合流点で検査する。
+struct Health {
+    int value;
+    int maximum = 100;
+    int? previous;
+};
+
+impl Health {
+    pub init(amount: int) {
+        if amount < 0 {
+            .value = 0;
+        } else {
+            if amount > .maximum {
+                .value = .maximum;
+            } else {
+                .value = amount;
+            }
+        }
+        .previous = .value;
+        .value += 1;
+    }
+};
+
+struct Bounds {
+    int low;
+    int high;
+};
+
+impl Bounds {
+    pub init(.low, width: int) {
+        int end = .low + width;
+        if end < .low {
+            .high = .low;
+        } else {
+            .high = end;
+        }
+    }
+};
+
+fn main() {
+    Health a = Health(-3);
+    Health b = Health(25);
+    Health c = Health(120);
+    println(a.value);             // expect: 1
+    println(b.value);             // expect: 26
+    println(c.value);             // expect: 101
+    println(b.previous ?? -1);    // expect: 25
+    Bounds range = Bounds(4, 7);
+    println(range.low);           // expect: 4
+    println(range.high);          // expect: 11
+}

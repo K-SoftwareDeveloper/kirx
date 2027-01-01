@@ -1,36 +1,29 @@
-// M7 のサンプル: `kirx new shop` で作ったプロジェクトを、複数のモジュールに分けた
-//
-//   src/main.kirx              入口
-//   src/report.kirx            表示（module report）
-//   src/stock/item.kirx        商品（module stock.item）
-//   src/stock/inventory.kirx   在庫（module stock.inventory）
-//
-// `kirx run` でビルドして実行する。
+// M7 のサンプル。モジュールと enum は ::、値のメンバは . を使う。
 import report;
-import stock.item { Item, Category };
-import stock.inventory { Inventory };
+import stock::item { Item, Category };
+import stock::inventory { Inventory };
 
-void main() {
+fn main() {
     Inventory inv = Inventory();
-    inv.add(Item{"apple", Category.Food, 120, 10});
-    inv.add(Item{"hammer", Category.Tool, 1500, 2});
-    inv.add(Item{"dictionary", Category.Book, 3000, 1});
-    inv.add(Item{"bread", Category.Food, 200, 5});
+    inv.add(Item{"apple", Category::Food, 120, 10});
+    inv.add(Item{"hammer", Category::Tool, 1500, 2});
+    inv.add(Item{"dictionary", Category::Book, 3000, 1});
+    inv.add(Item{"bread", Category::Food, 200, 5});
 
-    report.print_all(inv);
+    report::print_all(inv);
     // expect: apple      食品 120円 x 10
     // expect: hammer     道具 1500円 x 2
     // expect: dictionary 本 3000円 x 1
     // expect: bread      食品 200円 x 5
     // expect: 在庫の合計: 8200円
 
-    println(report.sell_message(inv.sell("apple", 3)));   // expect: 売れた: 360円
-    println(report.sell_message(inv.sell("hammer", 5)));   // expect: hammer は残り 2 個しかない
-    println(report.sell_message(inv.sell("orange", 1)));   // expect: orange は扱っていない
+    println(report::sell_message(inv.sell("apple", 3)));   // expect: 売れた: 360円
+    println(report::sell_message(inv.sell("hammer", 5)));   // expect: hammer は残り 2 個しかない
+    println(report::sell_message(inv.sell("orange", 1)));   // expect: orange は扱っていない
 
-    if (Item apple = inv.find("apple")) {
+    if Item apple = inv.find("apple") {
         println("apple の残り: {apple.stock}");            // expect: apple の残り: 7
     }
-    println("食品は {inv.count_of(Category.Food)} 種類");  // expect: 食品は 2 種類
+    println("食品は {inv.count_of(Category::Food)} 種類");  // expect: 食品は 2 種類
     println("在庫の合計: {inv.total_value()}円");          // expect: 在庫の合計: 7840円
 }

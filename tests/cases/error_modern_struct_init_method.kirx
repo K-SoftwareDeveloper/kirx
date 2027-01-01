@@ -1,0 +1,22 @@
+// すべての経路で必須フィールドが初期化される前に実体を使えない。
+struct Counter {
+    int value;
+};
+
+impl Counter {
+    pub init(start: int) {
+        if start > 0 {
+            .value = start;
+        }
+        .increment(); // expect-error: E0310
+    }
+
+    fn increment() {
+        .value += 1;
+    }
+};
+
+fn main() {
+    Counter counter = Counter(0);
+    println(counter.value);
+}

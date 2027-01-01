@@ -1,0 +1,9 @@
+class Player {
+    int hp = 100;
+};
+
+impl Player {
+    pub init(.missing); // expect-error: E0204
+};
+
+fn main() {}

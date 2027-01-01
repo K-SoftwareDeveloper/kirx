@@ -1,0 +1,33 @@
+// struct の初期化ブロックと、初期化後の値の変更。
+struct Point {
+    int x;
+    int y;
+};
+
+impl Point {
+    pub init(.x, .y) {
+        .x += 1;
+        .y += 2;
+    }
+};
+
+struct Size {
+    int width;
+    int height;
+};
+
+impl Size {
+    pub init(side: int) {
+        .width = side;
+        .height = side;
+    }
+};
+
+fn main() {
+    Point p = Point(3, 4);
+    println(p.x);                // expect: 4
+    println(p.y);                // expect: 6
+    Size s = Size(12);
+    println(s.width);            // expect: 12
+    println(s.height);           // expect: 12
+}

@@ -1,0 +1,64 @@
+// 分岐で必須フィールドを初期化した後に、同じ実体のメソッドを呼ぶ。
+struct Health {
+    int value;
+    int maximum = 100;
+};
+
+impl Health {
+    pub init(amount: int) {
+        if amount < 0 {
+            .value = 0;
+        } else {
+            .value = amount;
+        }
+        .clamp();
+        .value += 1;
+    }
+
+    fn clamp() {
+        if .value > .maximum {
+            .value = .maximum;
+        }
+    }
+};
+
+struct Point {
+    int x;
+};
+
+struct Counter {
+    int value;
+};
+
+impl Counter {
+    pub init(start: int) {
+        .value = start;
+        .value = .twice() + .value;
+    }
+
+    const fn twice() -> int => .value * 2;
+
+    pub fn advance() {
+        while .value < 10 {
+            .value += 1;
+        }
+        .value += Point{x: 2}.x;
+        for auto i in 0..2 {
+            .value += i;
+        }
+        .value += 1;
+    }
+};
+
+fn main() {
+    Health a = Health(-2);
+    Health b = Health(25);
+    Health c = Health(120);
+    println(a.value);          // expect: 1
+    println(b.value);          // expect: 26
+    println(c.value);          // expect: 101
+    Counter counter = Counter(2);
+    println(counter.value);    // expect: 6
+    counter.advance();
+    println(counter.value);    // expect: 14
+}

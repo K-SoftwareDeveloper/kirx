@@ -936,6 +936,14 @@ TEST_CASE("lsp: 補完", "[lsp]") {
     CHECK(labels(complete("Color.")) == std::vector<std::string>{"Red", "Green"});
     CHECK(has_label(complete("math."), "sqrt"));
     CHECK(labels(complete("Vec2.")) == std::vector<std::string>{"zero"});
+    CHECK(has_label(complete("math::"), "sqrt"));
+    CHECK(has_label(complete("math::sq"), "sqrt"));
+    CHECK(labels(complete("Vec2::")) == std::vector<std::string>{"zero"});
+    CHECK(labels(complete("Color::")) == std::vector<std::string>{"Red", "Green"});
+    CHECK_FALSE(has_label(complete("v::"), "length"));
+    CHECK(has_label(complete(""), "impl"));
+    CHECK(has_label(complete(""), "pub"));
+    CHECK(has_label(complete(""), "part"));
 
     // 名前の補完: 前に宣言した変数、トップレベルの宣言、キーワード（後の変数は出ない）
     const Json names = complete("");

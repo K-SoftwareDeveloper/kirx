@@ -273,14 +273,17 @@ TEST_CASE("C スタイルの for", "[parser]") {
                                         "  (expr x))");
 }
 
-TEST_CASE("範囲 for と auto", "[parser]") {
+TEST_CASE("範囲 for と auto の構文解析", "[parser]") {
     CHECK(stmt("for (int i in 0..n) x;") == "(for-in int i (.. 0 n)\n"
                                             "  (expr x))");
     CHECK(stmt("for (auto s in xs) {}") == "(for-in auto s xs\n"
                                            "  (block))");
     CHECK(stmt("for (List<int> v in vs) {}") == "(for-in List<int> v vs\n"
                                                 "  (block))");
-    CHECK(parse("void f() { for auto s in xs {} }")->codes().at(0) == Code::ExpectedToken);
+    CHECK(stmt("for auto s in xs {}") == stmt("for (auto s in xs) {}"));
+    CHECK(stmt("for int i in 0..n { f(i); }") == stmt("for (int i in 0..n) { f(i); }"));
+    CHECK(parse("void f() { for int i = 0; i < 3; i++ {} }")->codes() ==
+          std::vector{Code::ExpectedToken});
     CHECK(!parse("auto g() => 1;")->codes().empty());
     CHECK(parse("void f() { int x = a..b; }")->codes().size() == 1);
     CHECK(stmt("auto y = 2;") == "(var auto y 2)");
@@ -496,14 +499,19 @@ TEST_CASE("`(` の中のエラーは `)` まで読み飛ばし、本体は読む
                                         "  (expr y))");
 }
 
-TEST_CASE("if / while の条件の `(` の書き忘れは 1 回だけ報告する", "[parser]") {
-    auto p = parse("void f() { if x > 0 { y; } }");
+TEST_CASE("ブロックを伴う if / while は条件の括弧を省略できる", "[parser]") {
+    CHECK(stmt("if x > 0 { y; }") == stmt("if (x > 0) { y; }"));
+    CHECK(stmt("while x > 0 { x--; }") == stmt("while (x > 0) { x--; }"));
+    CHECK(stmt("if (x + 1) > y { f(); }") == stmt("if ((x + 1) > y) { f(); }"));
+    CHECK(stmt("if int n = value { f(n); }") == stmt("if (int n = value) { f(n); }"));
+    auto p = parse("void f() { if x > 0 y; }");
     REQUIRE(p->codes() == std::vector{Code::ExpectedToken});
     CHECK_THAT(p->rendered(), ContainsSubstring("`if` の条件は `(` と `)` で囲む"));
-    CHECK(ast::dump(p->body_stmt()) == "(if (> x 0)\n"
-                                       "  (block\n"
-                                       "    (expr y))\n"
-                                       "  _)");
+    CHECK(ast::dump(p->body_stmt()) == stmt("if (x > 0) y;"));
+    auto q = parse("void f() { while x > 0 x--; }");
+    REQUIRE(q->codes() == std::vector{Code::ExpectedToken});
+    CHECK_THAT(q->rendered(), ContainsSubstring("`while` の条件は `(` と `)` で囲む"));
+    CHECK(ast::dump(q->body_stmt()) == stmt("while (x > 0) x--;"));
 }
 
 TEST_CASE("for の `(` の中のエラーは本体を読み飛ばさない", "[parser]") {
@@ -686,8 +694,7 @@ TEST_CASE("メンバの参照と struct のリテラル", "[parser][struct]") {
     CHECK(expr("Vec2{}.len()") == "(call (. (new Vec2) len))");
     CHECK(expr("f(Vec2{x: 1})") == "(call f (new Vec2 x: 1))");
     // `(` のない条件の後ろの `{` は本体として読む
-    auto p = parse("void f() { if x { return; } }");
-    CHECK(p->codes() == std::vector{Code::ExpectedToken});
+    auto p = parse_ok("void f() { if x { return; } }");
     CHECK(ast::dump(p->body_stmt(0)) == "(if x\n  (block\n    (return))\n  _)");
 }
 
@@ -933,7 +940,7 @@ TEST_CASE("ラムダ", "[parser][lambda]") {
                                      "    (expr (call f)))\n"
                                      "  _)");
     // 括弧のない条件の中の `(y) {` はラムダにしない
-    CHECK(!parse("void f() { if x == (y) { g(); } }")->codes().empty());
+    CHECK(stmt("if x == (y) { g(); }") == stmt("if (x == (y)) { g(); }"));
     // 引数の名前がない
     CHECK(!parse("void f() { auto g = (List<int>) => 1; }")->codes().empty());
 }

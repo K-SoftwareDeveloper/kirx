@@ -1,6 +1,7 @@
 #include "lsp/completion.hpp"
 
 #include "ast/ast.hpp"
+#include "ast/modern.hpp"
 #include "driver/compile.hpp"
 #include "sema/sema.hpp"
 #include "sema/stdlib.hpp"
@@ -11,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -23,32 +25,30 @@
 namespace kirx::lsp {
 namespace {
 
-// 予約語のうち、今書けるもの（`panic`・`self`・`case`・`default` はまだ使えないので出さない）。
-constexpr std::array<std::string_view, 36> kKeywords{
-    "auto",      "break",   "class",  "const",    "continue", "defer",     "else",   "enum",
-    "escaping",  "extern",  "false",  "fn",       "for",      "if",        "import", "in",
-    "interface", "match",   "null",   "override", "private",  "protected", "public", "ref",
-    "return",    "shared",  "static", "struct",   "super",    "this",      "true",   "unique",
-    "unsafe",    "virtual", "weak",   "while",
+constexpr std::array<std::string_view, 42> kKeywords{
+    "auto", "break", "class", "const", "continue", "defer", "else", "enum",
+    "escaping", "extern", "false", "fn", "for", "if", "import", "in",
+    "interface", "match", "null", "override", "private", "protected", "public", "ref",
+    "return", "shared", "static", "struct", "super", "this", "true", "unique",
+    "unsafe", "virtual", "weak", "while", "pub", "impl", "init", "drop", "part", "as",
 };
 
 constexpr std::array<std::string_view, 27> kBuiltinTypes{
-    "void", "bool", "char", "string", "int", "uint",   "float", "double", "i8",
-    "i16",  "i32",  "i64",  "isize",  "u8",  "u16",    "u32",   "u64",    "usize",
-    "f32",  "f64",  "List", "Map",    "Set", "Result", "Mutex", "Atomic", "Channel",
+    "void", "bool", "char", "string", "int", "uint", "float", "double", "i8",
+    "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize",
+    "f32", "f64", "List", "Map", "Set", "Result", "Mutex", "Atomic", "Channel",
 };
 
 bool is_name_byte(char c) {
     const auto u = static_cast<unsigned char>(c);
-    return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == '_' ||
-           u >= 0x80;
+    return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') ||
+           (u >= '0' && u <= '9') || u == '_' || u >= 0x80;
 }
 
 bool is_space(char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
-// offset の直前の名前の始まり。
 std::uint32_t name_start(std::string_view text, std::uint32_t offset) {
     while (offset > 0 && is_name_byte(text.at(offset - 1))) {
         --offset;
@@ -56,23 +56,29 @@ std::uint32_t name_start(std::string_view text, std::uint32_t offset) {
     return offset;
 }
 
-bool contains(source::Span span, std::uint32_t offset) {
-    return span.begin <= offset && offset <= span.end;
+std::uint32_t skip_space(std::string_view text, std::uint32_t offset) {
+    while (offset > 0 && is_space(text.at(offset - 1))) {
+        --offset;
+    }
+    return offset;
+}
+
+bool contains(source::Span span, source::FileId file, std::uint32_t offset) {
+    return span.file == file && span.begin <= offset && offset <= span.end;
 }
 
 std::string type_name(sema::Type type) {
     return std::string{type.name()};
 }
 
-// `(i32 a, i32 b) -> i32`
 std::string function_detail(const sema::Function& fn) {
     std::string params;
     for (const sema::Variable* param : fn.params()) {
-        if (!params.empty()) {
-            params += ", ";
-        }
         if (param == nullptr) {
             continue;
+        }
+        if (!params.empty()) {
+            params += ", ";
         }
         if (param->is_const_ref()) {
             params += "const ref ";
@@ -93,11 +99,6 @@ std::string function_detail(const sema::Function& fn) {
     return detail;
 }
 
-// `f64(f64)` のような標準ライブラリの型の書き方を、そのまま補足にする。
-std::string native_detail(const sema::NativeFunction& fn) {
-    return std::string{fn.signature};
-}
-
 CompletionKind struct_kind(const sema::Struct& st) {
     if (st.is_interface()) {
         return CompletionKind::Interface;
@@ -114,18 +115,14 @@ public:
         items_.push_back({.label = std::string{label}, .kind = kind, .detail = std::move(detail)});
     }
 
-    void add_function(const sema::Function& fn, bool is_method) {
-        CompletionKind kind = is_method ? CompletionKind::Method : CompletionKind::Function;
-        if (fn.decl().is_constant()) {
-            kind = CompletionKind::Constant;
-        }
+    void add_function(const sema::Function& fn, bool method) {
+        const auto kind = fn.decl().is_constant() ? CompletionKind::Constant
+                          : method ? CompletionKind::Method : CompletionKind::Function;
         add(fn.name(), kind, function_detail(fn));
     }
 
     void add_struct(const sema::Struct& st) { add(st.name(), struct_kind(st)); }
-
     void add_enum(const sema::Enum& e) { add(e.name(), CompletionKind::Enum); }
-
     std::vector<CompletionItem> take() { return std::move(items_); }
 
 private:
@@ -133,9 +130,6 @@ private:
     std::vector<CompletionItem> items_;
 };
 
-// --- `.` の左の式を探す ---------------------------------------------------------------------
-
-// 式 expr の子（式と文）を順に渡す。
 template <typename ExprFn, typename StmtFn>
 void for_each_child(const ast::Expr* expr, const ExprFn& on_expr, const StmtFn& on_stmt) {
     if (const auto* me = ast::dyn_cast<ast::MemberExpr>(expr)) {
@@ -195,167 +189,84 @@ void for_each_child(const ast::Expr* expr, const ExprFn& on_expr, const StmtFn& 
     }
 }
 
-// 終わりが end の式のうち、いちばん狭いもの。
-class EndFinder {
-public:
-    explicit EndFinder(std::uint32_t end) : end_(end) {}
-
-    [[nodiscard]] const ast::Expr* found() const { return found_; }
-
-    void decl(const ast::Decl* decl) {
-        if (decl == nullptr || !contains(decl->span(), end_)) {
-            return;
-        }
-        if (const auto* fn = ast::dyn_cast<ast::FunctionDecl>(decl)) {
-            function(*fn);
-        } else if (const auto* sd = ast::dyn_cast<ast::StructDecl>(decl)) {
-            for (const ast::FieldDecl& field : sd->fields()) {
-                expr(field.default_value);
-            }
-            for (const ast::FunctionDecl* method : sd->methods()) {
-                if (method != nullptr) {
-                    function(*method);
-                }
-            }
-        }
-    }
-
-private:
-    void function(const ast::FunctionDecl& fn) {
-        if (!contains(fn.span(), end_)) {
-            return;
-        }
-        for (const ast::Param& param : fn.params()) {
-            expr(param.default_value);
-        }
-        stmt(fn.body());
-    }
-
-    void stmt(const ast::Stmt* stmt) {
-        if (stmt == nullptr || !contains(stmt->span(), end_)) {
-            return;
-        }
-        if (const auto* block = ast::dyn_cast<ast::BlockStmt>(stmt)) {
-            for (const ast::Stmt* s : block->stmts()) {
-                this->stmt(s);
-            }
-        } else if (const auto* es = ast::dyn_cast<ast::ExprStmt>(stmt)) {
-            expr(es->expr());
-        } else if (const auto* var = ast::dyn_cast<ast::VarDeclStmt>(stmt)) {
-            expr(var->init());
-        } else if (const auto* is = ast::dyn_cast<ast::IfStmt>(stmt)) {
-            expr(is->cond());
-            this->stmt(is->then_branch());
-            this->stmt(is->else_branch());
-        } else if (const auto* ws = ast::dyn_cast<ast::WhileStmt>(stmt)) {
-            expr(ws->cond());
-            this->stmt(ws->body());
-        } else if (const auto* fs = ast::dyn_cast<ast::ForStmt>(stmt)) {
-            this->stmt(fs->init());
-            expr(fs->cond());
-            expr(fs->step());
-            this->stmt(fs->body());
-        } else if (const auto* fi = ast::dyn_cast<ast::ForInStmt>(stmt)) {
-            expr(fi->iterable());
-            expr(fi->range_end());
-            this->stmt(fi->body());
-        } else if (const auto* rs = ast::dyn_cast<ast::ReturnStmt>(stmt)) {
-            expr(rs->value());
-        } else if (const auto* ds = ast::dyn_cast<ast::DeferStmt>(stmt)) {
-            this->stmt(ds->body());
-        } else if (const auto* us = ast::dyn_cast<ast::UnsafeStmt>(stmt)) {
-            this->stmt(us->body());
-        }
-    }
-
-    void expr(const ast::Expr* expr) {
-        if (expr == nullptr || !contains(expr->span(), end_)) {
-            return;
-        }
-        if (expr->span().end == end_ && !ast::isa<ast::ErrorExpr>(*expr) &&
-            (found_ == nullptr || expr->span().size() <= found_->span().size())) {
-            found_ = expr;
-        }
-        for_each_child(
-            expr, [this](const ast::Expr* child) { this->expr(child); },
-            [this](const ast::Stmt* child) { this->stmt(child); });
-    }
-
-    std::uint32_t end_;
-    const ast::Expr* found_ = nullptr;
-};
-
-// --- その位置で使える変数を集める ---------------------------------------------------------
-
+// 型本体の範囲外や構成ファイルにある impl も、メソッド自身の位置で判定する。
 class ScopeWalker {
 public:
-    ScopeWalker(const sema::Analysis& analysis, std::uint32_t offset)
-        : analysis_(analysis), offset_(offset) {}
+    ScopeWalker(const sema::Analysis& analysis, source::FileId file, std::uint32_t offset)
+        : analysis_(analysis), file_(file), offset_(offset) {}
 
-    // 内側（後に宣言したもの）ほど後ろ。
-    [[nodiscard]] const std::vector<const sema::Variable*>& variables() const { return vars_; }
+    const std::vector<const sema::Variable*>& variables() const { return vars_; }
+    const sema::Function* function() const { return function_; }
+    const ast::Expr* found() const { return found_; }
 
-    [[nodiscard]] const sema::Function* function() const { return function_; }
-
-    void decl(const ast::Decl* decl) {
-        if (decl == nullptr || !contains(decl->span(), offset_)) {
+    void decl(const ast::Decl* declaration) {
+        if (declaration == nullptr) {
             return;
         }
-        if (const auto* fn = ast::dyn_cast<ast::FunctionDecl>(decl)) {
-            function(*fn);
-        } else if (const auto* sd = ast::dyn_cast<ast::StructDecl>(decl)) {
-            for (const ast::FunctionDecl* method : sd->methods()) {
-                if (method != nullptr && contains(method->span(), offset_)) {
-                    function(*method);
+        if (const auto* fn = ast::dyn_cast<ast::FunctionDecl>(declaration)) {
+            visit_function(*fn);
+        } else if (const auto* sd = ast::dyn_cast<ast::StructDecl>(declaration)) {
+            for (const auto& field : sd->fields()) {
+                expr(field.default_value);
+            }
+            for (const auto* method : sd->methods()) {
+                if (method != nullptr) {
+                    visit_function(*method);
                 }
             }
         }
     }
 
 private:
+    bool at(source::Span span) const { return contains(span, file_, offset_); }
+
     void add(const sema::Variable* var) {
         if (var != nullptr) {
             vars_.push_back(var);
         }
     }
 
-    void function(const ast::FunctionDecl& decl) {
-        function_ = analysis_.function_of(decl);
+    void visit_function(const ast::FunctionDecl& fn) {
+        if (!at(fn.span())) {
+            return;
+        }
+        function_ = analysis_.function_of(fn);
         if (function_ != nullptr) {
-            for (const sema::Variable* param : function_->params()) {
+            for (const auto* param : function_->params()) {
                 add(param);
             }
         }
-        for (const ast::Param& param : decl.params()) {
+        for (const auto& param : fn.params()) {
             expr(param.default_value);
         }
-        stmt(decl.body());
+        stmt(fn.body());
     }
 
-    void stmt(const ast::Stmt* stmt) {
-        if (stmt == nullptr || !contains(stmt->span(), offset_)) {
+    void stmt(const ast::Stmt* node) {
+        if (node == nullptr || !at(node->span())) {
             return;
         }
-        if (const auto* block = ast::dyn_cast<ast::BlockStmt>(stmt)) {
-            for (const ast::Stmt* s : block->stmts()) {
-                if (s == nullptr || s->span().begin >= offset_) {
-                    break;
+        if (const auto* block = ast::dyn_cast<ast::BlockStmt>(node)) {
+            for (const auto* child : block->stmts()) {
+                if (child == nullptr || child->span().file != file_ ||
+                    child->span().begin > offset_) {
+                    continue;
                 }
-                if (const auto* var = ast::dyn_cast<ast::VarDeclStmt>(s);
+                if (const auto* var = ast::dyn_cast<ast::VarDeclStmt>(child);
                     var != nullptr && var->span().end <= offset_) {
                     add(analysis_.variable_of(*var));
                 }
-                this->stmt(s);
+                stmt(child);
             }
-        } else if (const auto* es = ast::dyn_cast<ast::ExprStmt>(stmt)) {
+        } else if (const auto* es = ast::dyn_cast<ast::ExprStmt>(node)) {
             expr(es->expr());
-        } else if (const auto* var = ast::dyn_cast<ast::VarDeclStmt>(stmt)) {
+        } else if (const auto* var = ast::dyn_cast<ast::VarDeclStmt>(node)) {
             expr(var->init());
-        } else if (const auto* is = ast::dyn_cast<ast::IfStmt>(stmt)) {
+        } else if (const auto* is = ast::dyn_cast<ast::IfStmt>(node)) {
             expr(is->cond());
             if (is->binding() != nullptr && is->then_branch() != nullptr &&
-                contains(is->then_branch()->span(), offset_)) {
-                const sema::Variable* bound = analysis_.variable_of(*is->binding());
+                at(is->then_branch()->span())) {
+                const auto* bound = analysis_.variable_of(*is->binding());
                 if (bound == nullptr) {
                     if (const auto* binding = analysis_.if_binding_of(*is)) {
                         bound = binding->var;
@@ -363,22 +274,22 @@ private:
                 }
                 add(bound);
             }
-            this->stmt(is->then_branch());
-            this->stmt(is->else_branch());
-        } else if (const auto* ws = ast::dyn_cast<ast::WhileStmt>(stmt)) {
+            stmt(is->then_branch());
+            stmt(is->else_branch());
+        } else if (const auto* ws = ast::dyn_cast<ast::WhileStmt>(node)) {
             expr(ws->cond());
-            this->stmt(ws->body());
-        } else if (const auto* fs = ast::dyn_cast<ast::ForStmt>(stmt)) {
+            stmt(ws->body());
+        } else if (const auto* fs = ast::dyn_cast<ast::ForStmt>(node)) {
             if (const auto* init = ast::dyn_cast<ast::VarDeclStmt>(fs->init());
                 init != nullptr && init->span().end <= offset_) {
                 add(analysis_.variable_of(*init));
             }
-            this->stmt(fs->init());
+            stmt(fs->init());
             expr(fs->cond());
             expr(fs->step());
-            this->stmt(fs->body());
-        } else if (const auto* fi = ast::dyn_cast<ast::ForInStmt>(stmt)) {
-            if (fi->body() != nullptr && contains(fi->body()->span(), offset_)) {
+            stmt(fs->body());
+        } else if (const auto* fi = ast::dyn_cast<ast::ForInStmt>(node)) {
+            if (fi->body() != nullptr && at(fi->body()->span())) {
                 if (const auto* vars = analysis_.for_in_of(*fi)) {
                     add(vars->var);
                     if (fi->value_name()) {
@@ -388,13 +299,13 @@ private:
             }
             expr(fi->iterable());
             expr(fi->range_end());
-            this->stmt(fi->body());
-        } else if (const auto* rs = ast::dyn_cast<ast::ReturnStmt>(stmt)) {
+            stmt(fi->body());
+        } else if (const auto* rs = ast::dyn_cast<ast::ReturnStmt>(node)) {
             expr(rs->value());
-        } else if (const auto* ds = ast::dyn_cast<ast::DeferStmt>(stmt)) {
-            this->stmt(ds->body());
-        } else if (const auto* us = ast::dyn_cast<ast::UnsafeStmt>(stmt)) {
-            this->stmt(us->body());
+        } else if (const auto* ds = ast::dyn_cast<ast::DeferStmt>(node)) {
+            stmt(ds->body());
+        } else if (const auto* us = ast::dyn_cast<ast::UnsafeStmt>(node)) {
+            stmt(us->body());
         }
     }
 
@@ -402,144 +313,204 @@ private:
         if (const auto* np = ast::dyn_cast<ast::NamePattern>(pattern)) {
             add(analysis_.pattern_var_of(*np));
         } else if (const auto* cp = ast::dyn_cast<ast::CasePattern>(pattern)) {
-            for (const ast::Pattern* arg : cp->args()) {
+            for (const auto* arg : cp->args()) {
                 pattern_vars(arg);
             }
         }
     }
 
-    void expr(const ast::Expr* expr) {
-        if (expr == nullptr || !contains(expr->span(), offset_)) {
+    void expr(const ast::Expr* node) {
+        if (node == nullptr || !at(node->span())) {
             return;
         }
-        if (const auto* le = ast::dyn_cast<ast::LambdaExpr>(expr)) {
+        if (node->span().end == offset_ && !ast::isa<ast::ErrorExpr>(*node) &&
+            (found_ == nullptr || node->span().size() <= found_->span().size())) {
+            found_ = node;
+        }
+        if (const auto* le = ast::dyn_cast<ast::LambdaExpr>(node)) {
             if (const auto* info = analysis_.lambda_of(*le)) {
-                for (const sema::Variable* param : info->params) {
+                for (const auto* param : info->params) {
                     add(param);
                 }
             }
-            this->expr(le->body_expr());
+            expr(le->body_expr());
             stmt(le->body_block());
             return;
         }
-        if (const auto* mx = ast::dyn_cast<ast::MatchExpr>(expr)) {
-            this->expr(mx->subject());
-            for (const ast::MatchArm& arm : mx->arms()) {
-                if (contains(arm.span, offset_)) {
+        if (const auto* mx = ast::dyn_cast<ast::MatchExpr>(node)) {
+            expr(mx->subject());
+            for (const auto& arm : mx->arms()) {
+                if (at(arm.span)) {
                     pattern_vars(arm.pattern);
-                    this->expr(arm.value);
+                    expr(arm.value);
                     stmt(arm.block);
                 }
             }
             return;
         }
-        for_each_child(
-            expr, [this](const ast::Expr* child) { this->expr(child); },
-            [this](const ast::Stmt* child) { this->stmt(child); });
+        for_each_child(node, [this](const auto* child) { expr(child); },
+                       [this](const auto* child) { stmt(child); });
     }
 
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     const sema::Analysis& analysis_;
+    source::FileId file_;
     std::uint32_t offset_;
     std::vector<const sema::Variable*> vars_;
     const sema::Function* function_ = nullptr;
+    const ast::Expr* found_ = nullptr;
 };
-
-// --- 候補を作る -----------------------------------------------------------------------------
 
 class Completer {
 public:
     Completer(const driver::ProgramAnalysis& program, source::FileId file)
-        : analysis_(*program.analysis) {
+        : analysis_(*program.analysis), syntax_(program.arena.syntax), file_id_(file) {
+        const auto owner = syntax_.owner_file(file);
         for (std::size_t i = 0; i < program.modules.size(); ++i) {
-            const sema::ModuleInput& input = program.modules.at(i);
-            if (input.file != nullptr && input.file->file == file) {
+            const auto& input = program.modules.at(i);
+            if (input.file != nullptr && input.file->file == owner) {
                 module_ = static_cast<std::uint32_t>(i);
                 input_ = &input;
+                break;
             }
         }
     }
 
-    [[nodiscard]] const ast::File* file() const {
-        return input_ != nullptr ? input_->file : nullptr;
+    const ast::File* file() const { return input_ == nullptr ? nullptr : input_->file; }
+
+    ScopeWalker walk(std::uint32_t offset) const {
+        ScopeWalker scope{analysis_, file_id_, offset};
+        if (file() != nullptr) {
+            for (const auto* decl : file()->decls) {
+                scope.decl(decl);
+            }
+        }
+        return scope;
     }
 
-    // `.` の後。dot は `.` の位置。
-    std::vector<CompletionItem> members(std::string_view text, std::uint32_t dot) {
+    std::vector<CompletionItem> members(std::string_view text, std::uint32_t separator,
+                                        bool scoped) {
         Items items;
         if (file() == nullptr) {
             return items.take();
         }
-        std::uint32_t end = dot;
-        const bool optional_chain = end > 0 && text.at(end - 1) == '?';
-        if (optional_chain) {
+        const auto context = walk(separator);
+        current_ = context.function();
+        auto end = separator;
+        const bool optional = !scoped && end > 0 && text.at(end - 1) == '?';
+        if (optional) {
             --end;
         }
-        while (end > 0 && is_space(text.at(end - 1))) {
-            --end;
-        }
-        // import したモジュールの別名（`math.`、`vec.`）
-        const std::uint32_t word = name_start(text, end);
-        if (word < end && (word == 0 || text.at(word - 1) != '.') &&
-            module_members(text.substr(word, end - word), items)) {
+        end = skip_space(text, end);
+        const auto word = name_start(text, end);
+        const auto name = text.substr(word, end - word);
+        const auto before = skip_space(text, word);
+        const bool after_member = before > 0 && text.at(before - 1) == '.';
+        const bool after_scope = before >= 2 && text.substr(before - 2, 2) == "::";
+        if (!name.empty() && !after_member && !after_scope && module_members(name, items)) {
             return items.take();
         }
-        EndFinder finder{end};
-        for (const ast::Decl* decl : file()->decls) {
-            finder.decl(decl);
-        }
-        const ast::Expr* object = finder.found();
-        if (object == nullptr) {
-            return items.take();
-        }
-        // 型の名前なら static メンバか enum のケース
-        if (const auto* ne = ast::dyn_cast<ast::NameExpr>(object)) {
-            if (const auto symbol = analysis_.symbol_of(*ne)) {
-                if (const auto* const* st = std::get_if<const sema::Struct*>(&*symbol)) {
-                    static_members(**st, items);
-                    return items.take();
+        if (!scoped && after_member && !name.empty()) {
+            const auto receiver_end = skip_space(text, before - 1);
+            const auto receiver = walk(receiver_end);
+            const sema::Struct* owner = nullptr;
+            if (const auto* object = receiver.found()) {
+                const auto type = analysis_.type_of(*object);
+                if (type) {
+                    owner = type->as_struct();
                 }
-                if (const auto* const* e = std::get_if<const sema::Enum*>(&*symbol)) {
-                    for (const auto& c : (*e)->cases()) {
-                        items.add(c->name(), CompletionKind::EnumMember);
+            }
+            if (owner == nullptr && current_ != nullptr && current_->has_this() &&
+                is_leading_dot(text, before - 1)) {
+                owner = current_->owner();
+            }
+            if (owner != nullptr && group_members(*owner, name, items)) {
+                return items.take();
+            }
+        }
+        if (!scoped && !optional && is_leading_dot(text, separator) && current_ != nullptr &&
+            current_->has_this() && current_->owner() != nullptr) {
+            instance_members(*current_->owner(), current_->owner()->type(), items);
+            return items.take();
+        }
+        const auto scope = walk(end);
+        const auto* object = scope.found();
+        if (object != nullptr) {
+            if (const auto* ne = ast::dyn_cast<ast::NameExpr>(object)) {
+                if (const auto symbol = analysis_.symbol_of(*ne)) {
+                    if (const auto* st = std::get_if<const sema::Struct*>(&*symbol)) {
+                        static_members(**st, items);
+                        return items.take();
                     }
-                    return items.take();
+                    if (const auto* e = std::get_if<const sema::Enum*>(&*symbol)) {
+                        enum_members(**e, items);
+                        return items.take();
+                    }
                 }
             }
         }
-        auto type = analysis_.type_of(*object);
-        if (!type) {
+        if (scoped) {
+            std::optional<std::uint32_t> target = module_;
+            if (after_scope || after_member) {
+                const auto prefix_end = skip_space(text, before - (after_scope ? 2U : 1U));
+                const auto prefix = name_start(text, prefix_end);
+                target = module_target(text.substr(prefix, prefix_end - prefix));
+            }
+            if (target) {
+                for (const auto& st : analysis_.structs()) {
+                    if (st->module() == *target && st->name() == name &&
+                        (*target == module_ || st->is_public())) {
+                        static_members(*st, items);
+                    }
+                }
+                for (const auto& e : analysis_.enums()) {
+                    if (e->module() == *target && e->name() == name &&
+                        (*target == module_ || e->is_public())) {
+                        enum_members(*e, items);
+                    }
+                }
+            }
             return items.take();
         }
-        if (type->is_optional() && optional_chain) {
-            type = type->element();
+        auto type = object == nullptr ? std::optional<sema::Type>{} : analysis_.type_of(*object);
+        if ((!type || type->is_error()) && !after_member && !after_scope) {
+            for (const auto* var : std::views::reverse(scope.variables())) {
+                if (var->name().name == name) {
+                    type = var->type();
+                    break;
+                }
+            }
         }
-        value_members(*type, items);
+        if (type) {
+            if (type->is_optional() && optional) {
+                type = type->element();
+            }
+            value_members(*type, items);
+        }
         return items.take();
     }
 
-    // 名前の補完。
     std::vector<CompletionItem> names(std::uint32_t offset) {
         Items items;
         if (file() == nullptr) {
             return items.take();
         }
-        ScopeWalker scope{analysis_, offset};
-        for (const ast::Decl* decl : file()->decls) {
-            scope.decl(decl);
-        }
-        const auto& vars = scope.variables();
-        for (const sema::Variable* v : std::views::reverse(vars)) {
-            items.add(v->name().name, CompletionKind::Variable, type_name(v->type()));
-        }
-        if (const sema::Function* fn = scope.function(); fn != nullptr && fn->owner() != nullptr) {
-            if (fn->has_this()) {
-                instance_members(*fn->owner(), fn->owner()->type(), items);
+        const auto scope = walk(offset);
+        current_ = scope.function();
+        for (const auto* v : std::views::reverse(scope.variables())) {
+            if (!v->name().name.starts_with("kirxInitValue")) {
+                items.add(v->name().name, CompletionKind::Variable, type_name(v->type()));
             }
-            static_members(*fn->owner(), items);
+        }
+        if (current_ != nullptr && current_->owner() != nullptr) {
+            if (current_->has_this()) {
+                instance_members(*current_->owner(), current_->owner()->type(), items);
+            }
+            static_members(*current_->owner(), items);
         }
         for (const auto& fn : analysis_.functions()) {
-            if (fn->module() == module_ && !fn->is_duplicate()) {
+            if (fn->module() == module_ && fn->owner() == nullptr && !fn->is_duplicate() &&
+                !generated(*fn)) {
                 items.add_function(*fn, false);
             }
         }
@@ -556,24 +527,66 @@ public:
         imports(items);
         items.add("println", CompletionKind::Function, "void println(x)");
         items.add("print", CompletionKind::Function, "void print(x)");
-        for (const std::string_view name : kBuiltinTypes) {
+        for (const auto name : kBuiltinTypes) {
             items.add(name, CompletionKind::Struct);
         }
-        for (const std::string_view keyword : kKeywords) {
+        for (const auto keyword : kKeywords) {
             items.add(keyword, CompletionKind::Keyword);
         }
         return items.take();
     }
 
 private:
-    // file の i 番目の import の行き先のモジュール。
-    std::optional<std::uint32_t> import_target(std::size_t i) const {
-        if (input_ != nullptr && i < input_->imports.size()) {
-            if (const auto module = input_->imports.at(i).module) {
-                return module;
+    static bool is_leading_dot(std::string_view text, std::uint32_t dot) {
+        const auto end = skip_space(text, dot);
+        if (end == 0) {
+            return true;
+        }
+        const auto c = text.at(end - 1);
+        if (std::string_view{"({[;,=!:<>+-*/%&|^~"}.find(c) != std::string_view::npos) {
+            return true;
+        }
+        const auto start = name_start(text, end);
+        const auto keyword = text.substr(start, end - start);
+        return keyword == "return" || keyword == "if" || keyword == "while" ||
+               keyword == "match" || keyword == "in" || keyword == "ref";
+    }
+
+    bool generated(const sema::Function& fn) const {
+        return syntax_.generated_methods.contains(&fn.decl());
+    }
+
+    bool accessible(const sema::Struct& owner, ast::Access access) const {
+        if (access == ast::Access::Default || access == ast::Access::Public) {
+            return true;
+        }
+        const auto* caller = current_ == nullptr ? nullptr : current_->owner();
+        if (access == ast::Access::Private) {
+            return caller == &owner;
+        }
+        for (const auto* st = caller; st != nullptr; st = st->base()) {
+            if (st == &owner) {
+                return true;
             }
         }
-        const ast::ImportDecl& decl = file()->imports.subspan(i, 1).front();
+        return false;
+    }
+
+    ast::ModernSyntax::ImportView view(const ast::ImportDecl& decl) const {
+        const auto it = syntax_.import_views.find(ast::ModernSyntax::location(decl.span));
+        if (it != syntax_.import_views.end()) {
+            return it->second;
+        }
+        return {decl.path.back(), decl.names, decl.has_names};
+    }
+
+    std::optional<std::uint32_t> import_target(std::size_t i) const {
+        if (input_ != nullptr && i < input_->imports.size()) {
+            if (const auto target = input_->imports.at(i).module) {
+                return target;
+            }
+        }
+        const auto& decl = file()->imports.subspan(i, 1).front();
         for (std::uint32_t m = 0; m < analysis_.module_count(); ++m) {
             const auto& path = analysis_.module_path(m);
             if (path.size() == decl.path.size() &&
@@ -584,25 +597,37 @@ private:
         return std::nullopt;
     }
 
-    static bool is_std_import(const ast::ImportDecl& decl) {
-        return decl.path.size() == 2 && decl.path.front().name == "std";
+    std::optional<std::uint32_t> module_target(std::string_view alias) const {
+        const auto declarations = file()->imports;
+        for (std::size_t i = 0; i < declarations.size(); ++i) {
+            const auto& decl = declarations[i];
+            if (decl.path.empty() || !syntax_.import_visible(decl, file_id_)) {
+                continue;
+            }
+            const auto visible = view(decl);
+            if (!visible.has_names && visible.visible.name == alias) {
+                return import_target(i);
+            }
+        }
+        return std::nullopt;
     }
 
-    void imports(Items& items) {
-        const auto imports = file()->imports;
-        for (std::size_t i = 0; i < imports.size(); ++i) {
-            const ast::ImportDecl& decl = imports.subspan(i, 1).front();
-            if (decl.path.empty()) {
+    void imports(Items& items) const {
+        const auto declarations = file()->imports;
+        for (std::size_t i = 0; i < declarations.size(); ++i) {
+            const auto& decl = declarations[i];
+            if (decl.path.empty() || !syntax_.import_visible(decl, file_id_)) {
                 continue;
             }
-            if (!decl.has_names) {
-                items.add(decl.path.back().name, CompletionKind::Module);
+            const auto visible = view(decl);
+            if (!visible.has_names) {
+                items.add(visible.visible.name, CompletionKind::Module);
                 continue;
             }
-            const auto module = import_target(i);
-            for (const ast::Identifier& name : decl.names) {
-                if (module) {
-                    add_public(*module, name.name, items);
+            const auto target = import_target(i);
+            for (const auto& name : visible.selected) {
+                if (target) {
+                    add_public(*target, name.name, items);
                 } else {
                     items.add(name.name, CompletionKind::Variable);
                 }
@@ -610,10 +635,10 @@ private:
         }
     }
 
-    // モジュール module の公開された name を足す。
     void add_public(std::uint32_t module, std::string_view name, Items& items) const {
         for (const auto& fn : analysis_.functions()) {
-            if (fn->module() == module && fn->is_public() && fn->name() == name) {
+            if (fn->module() == module && fn->is_public() && fn->name() == name &&
+                fn->owner() == nullptr && !generated(*fn)) {
                 items.add_function(*fn, false);
                 return;
             }
@@ -632,25 +657,30 @@ private:
         }
     }
 
-    // alias が import したモジュールの別名なら、その名前を足して true。
     bool module_members(std::string_view alias, Items& items) const {
-        const auto imports = file()->imports;
-        for (std::size_t i = 0; i < imports.size(); ++i) {
-            const ast::ImportDecl& decl = imports.subspan(i, 1).front();
-            if (decl.has_names || decl.path.empty() || decl.path.back().name != alias) {
+        const auto declarations = file()->imports;
+        for (std::size_t i = 0; i < declarations.size(); ++i) {
+            const auto& decl = declarations[i];
+            if (decl.path.empty() || !syntax_.import_visible(decl, file_id_)) {
                 continue;
             }
-            if (is_std_import(decl) && !sema::is_source_module(alias)) {
-                for (const sema::NativeFunction& fn : sema::native_functions()) {
-                    if (fn.module == alias) {
-                        items.add(fn.name, CompletionKind::Function, native_detail(fn));
+            const auto visible = view(decl);
+            if (visible.has_names || visible.visible.name != alias) {
+                continue;
+            }
+            const auto physical = decl.path.back().name;
+            if (decl.path.size() == 2 && decl.path.front().name == "std" &&
+                !sema::is_source_module(physical)) {
+                for (const auto& fn : sema::native_functions()) {
+                    if (fn.module == physical) {
+                        items.add(fn.name, CompletionKind::Function, std::string{fn.signature});
                     }
                 }
-                if (alias == "thread") {
+                if (physical == "thread") {
                     items.add("scope", CompletionKind::Function);
                     items.add("Scope", CompletionKind::Struct);
                     items.add("Handle", CompletionKind::Struct);
-                } else if (alias == "json") {
+                } else if (physical == "json") {
                     items.add("Value", CompletionKind::Struct);
                 }
                 return true;
@@ -660,7 +690,8 @@ private:
                 return true;
             }
             for (const auto& fn : analysis_.functions()) {
-                if (fn->module() == *module && fn->is_public() && !fn->is_duplicate()) {
+                if (fn->module() == *module && fn->owner() == nullptr && fn->is_public() &&
+                    !fn->is_duplicate() && !generated(*fn)) {
                     items.add_function(*fn, false);
                 }
             }
@@ -679,46 +710,89 @@ private:
         return false;
     }
 
-    static bool is_plain_method(const sema::Function& fn) {
-        return !fn.is_constructor() && !fn.is_destructor() && !fn.op();
+    static void enum_members(const sema::Enum& e, Items& items) {
+        for (const auto& c : e.cases()) {
+            items.add(c->name(), CompletionKind::EnumMember);
+        }
     }
 
-    // receiver（st の値の型）から使えるフィールドとメソッド。基底 class のものも。
+    bool plain(const sema::Function& fn) const {
+        return !generated(fn) && !fn.is_constructor() && !fn.is_destructor() && !fn.op();
+    }
+
+    // 名前付き impl の内部名を、宣言されたグループとメソッド名に戻す。
+    bool group_members(const sema::Struct& st, std::string_view requested, Items& items) const {
+        bool found = false;
+        for (const auto* owner = &st; owner != nullptr; owner = owner->base()) {
+            const auto key = ast::ModernSyntax::location(owner->decl().name().span);
+            for (const auto& group : syntax_.groups) {
+                if (ast::ModernSyntax::location(group.owner.span) != key ||
+                    (!requested.empty() && requested != group.name.name)) {
+                    continue;
+                }
+                const auto prefix = std::format("kirxGroup{}_{}_", group.name.name.size(),
+                                                group.name.name);
+                for (const auto& method : owner->methods()) {
+                    if (!generated(*method) || !method->name().starts_with(prefix) ||
+                        !accessible(*owner, method->decl().modifiers().access)) {
+                        continue;
+                    }
+                    found = true;
+                    if (requested.empty()) {
+                        items.add(group.name.name, CompletionKind::Module);
+                    } else {
+                        items.add(method->name().substr(prefix.size()), CompletionKind::Method,
+                                  function_detail(*method));
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
     void instance_members(const sema::Struct& st, sema::Type receiver, Items& items) const {
-        for (const sema::Struct* s = &st; s != nullptr; s = s->base()) {
-            for (const sema::Field* field : s->fields()) {
-                items.add(field->name(), CompletionKind::Field,
-                          type_name(analysis_.member_type(field->type(), receiver)));
+        for (const auto* s = &st; s != nullptr; s = s->base()) {
+            for (const auto* field : s->fields()) {
+                if (accessible(*s, field->decl().access)) {
+                    items.add(field->name(), CompletionKind::Field,
+                              type_name(analysis_.member_type(field->type(), receiver)));
+                }
             }
             for (const auto& method : s->methods()) {
-                if (!method->is_static() && is_plain_method(*method)) {
+                if (!method->is_static() && plain(*method) &&
+                    accessible(*s, method->decl().modifiers().access)) {
                     items.add_function(*method, true);
                 }
             }
-            for (const sema::Struct* iface : s->interfaces()) {
+            for (const auto* iface : s->interfaces()) {
                 interface_members(*iface, items);
             }
         }
+        group_members(st, {}, items);
     }
 
     void interface_members(const sema::Struct& iface, Items& items) const {
         for (const auto& method : iface.methods()) {
-            if (!method->is_static() && is_plain_method(*method)) {
+            if (!method->is_static() && plain(*method) &&
+                accessible(iface, method->decl().modifiers().access)) {
                 items.add_function(*method, true);
             }
         }
-        for (const sema::Struct* base : iface.interfaces()) {
+        for (const auto* base : iface.interfaces()) {
             interface_members(*base, items);
         }
     }
 
-    static void static_members(const sema::Struct& st, Items& items) {
-        for (const sema::Struct* s = &st; s != nullptr; s = s->base()) {
-            for (const sema::Field* field : s->static_fields()) {
-                items.add(field->name(), CompletionKind::Field, type_name(field->type()));
+    void static_members(const sema::Struct& st, Items& items) const {
+        for (const auto* s = &st; s != nullptr; s = s->base()) {
+            for (const auto* field : s->static_fields()) {
+                if (accessible(*s, field->decl().access)) {
+                    items.add(field->name(), CompletionKind::Field, type_name(field->type()));
+                }
             }
             for (const auto& method : s->methods()) {
-                if (method->is_static() && is_plain_method(*method)) {
+                if (method->is_static() && plain(*method) &&
+                    accessible(*s, method->decl().modifiers().access)) {
                     items.add_function(*method, true);
                 }
             }
@@ -726,31 +800,34 @@ private:
     }
 
     void value_members(sema::Type type, Items& items) const {
-        if (const sema::Struct* st = type.as_struct()) {
+        if (const auto* st = type.as_struct()) {
             instance_members(*st, type, items);
         }
         if (type.is_tuple()) {
             std::size_t i = 0;
-            for (const sema::Type element : type.elements()) {
+            for (const auto element : type.elements()) {
                 items.add(std::to_string(i++), CompletionKind::Field, type_name(element));
             }
         }
-        for (const sema::BuiltinMemberName& member : sema::builtin_member_names(type)) {
+        for (const auto& member : sema::builtin_member_names(type)) {
             items.add(member.name,
                       member.is_method ? CompletionKind::Method : CompletionKind::Property);
         }
-        const std::string_view name = type.name();
-        for (const sema::NativeFunction& fn : sema::native_functions()) {
-            if (fn.module.empty() && fn.receiver == name) {
-                items.add(fn.name, CompletionKind::Method, native_detail(fn));
+        for (const auto& fn : sema::native_functions()) {
+            if (fn.module.empty() && fn.receiver == type.name()) {
+                items.add(fn.name, CompletionKind::Method, std::string{fn.signature});
             }
         }
     }
 
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     const sema::Analysis& analysis_;
+    const ast::ModernSyntax& syntax_;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+    source::FileId file_id_;
     std::uint32_t module_ = 0;
     const sema::ModuleInput* input_ = nullptr;
+    const sema::Function* current_ = nullptr;
 };
 
 } // namespace
@@ -762,10 +839,12 @@ std::vector<CompletionItem> complete(const driver::ProgramAnalysis& program, sou
     }
     offset = std::min(offset, static_cast<std::uint32_t>(text.size()));
     Completer completer{program, file};
-    const std::uint32_t start = name_start(text, offset);
-    // `0..10` の `..` の後は名前の補完
+    const auto start = name_start(text, offset);
+    if (start >= 2 && text.substr(start - 2, 2) == "::") {
+        return completer.members(text, start - 2, true);
+    }
     if (start > 0 && text.at(start - 1) == '.' && (start < 2 || text.at(start - 2) != '.')) {
-        return completer.members(text, start - 1);
+        return completer.members(text, start - 1, false);
     }
     return completer.names(offset);
 }

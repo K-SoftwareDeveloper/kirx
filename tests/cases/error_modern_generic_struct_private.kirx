@@ -1,0 +1,18 @@
+// 生成された init のアクセス権が通常の関数に伝わらないこと。
+struct Box<T> {
+    private T value;
+};
+
+impl Box<T> {
+    pub init(.value);
+    pub const fn get() -> T => .value;
+};
+
+fn read_box<T>(box: Box<T>) -> T {
+    return box.value; // expect-error: E0337
+}
+
+fn main() {
+    auto box = Box<int>(42);
+    println(box.value); // expect-error: E0337
+}

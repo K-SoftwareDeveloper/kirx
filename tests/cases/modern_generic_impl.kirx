@@ -1,0 +1,18 @@
+class Container<T> {
+    List<T> items = [];
+};
+
+impl Container<T> {
+    pub fn push(value: T) {
+        .items.push(value);
+    }
+
+    pub const fn size() -> int => .items.len;
+};
+
+fn main() {
+    Container<int> values = Container<int>();
+    values.push(10);
+    values.push(20);
+    println(values.size()); // expect: 2
+}

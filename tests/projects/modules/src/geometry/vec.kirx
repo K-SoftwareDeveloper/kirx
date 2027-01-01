@@ -14,3 +14,12 @@ public enum Dir { Up, Down }
 int scale() => 10;
 
 public Vec2 scaled(Vec2 v) => Vec2{v.x * scale(), v.y * scale()};
+
+pub struct Holder<T> {
+    private T value;
+};
+
+impl Holder<T> {
+    pub init(.value);
+    pub const fn get() -> T => .value;
+};

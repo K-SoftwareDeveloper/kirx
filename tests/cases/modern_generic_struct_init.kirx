@@ -1,0 +1,46 @@
+// ジェネリックな struct の明示的な型引数、推論、名前付き引数。
+struct Box<T> {
+    private T value;
+};
+
+impl Box<T> {
+    pub init(.value);
+
+    pub const fn get() -> T => .value;
+};
+
+struct Pair<A, B> {
+    A first;
+    B second;
+};
+
+impl Pair<A, B> {
+    pub init(.first, .second);
+};
+
+struct Tagged<T> {
+    private T value;
+    private int tag = 0;
+};
+
+impl Tagged<T> {
+    pub init(.value, tag: int) {
+        .tag = tag;
+    }
+
+    pub const fn get() -> T => .value;
+    pub const fn get_tag() -> int => .tag;
+};
+
+fn main() {
+    Box<int> number = Box<int>(42);
+    println(number.get());                 // expect: 42
+    auto word = Box("kirx");
+    println(word.get());                   // expect: kirx
+    auto pair = Pair<int, string>(second: "ok", first: 7);
+    println(pair.first);                   // expect: 7
+    println(pair.second);                  // expect: ok
+    auto tagged = Tagged<string>("private", 9);
+    println(tagged.get());                 // expect: private
+    println(tagged.get_tag());             // expect: 9
+}

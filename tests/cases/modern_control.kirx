@@ -1,0 +1,44 @@
+// 括弧を省略した制御構文と従来構文の共存。
+enum State {
+    Idle,
+    Ready,
+};
+
+fn describe(state: State) -> string {
+    return match state {
+        State::Idle => "idle",
+        State::Ready => "ready",
+    };
+}
+
+fn main() {
+    int total = 0;
+    for auto i in 0..5 {
+        total += i;
+    }
+    println(total); // expect: 10
+
+    while total > 7 {
+        total -= 1;
+    }
+    if total == 7 {
+        println("ok"); // expect: ok
+    } else {
+        println("unexpected");
+    }
+
+    int? value = 42;
+    if int n = value {
+        println(n); // expect: 42
+    }
+
+    fn(int) -> int twice = (x: int) => x * 2;
+    println(twice(6)); // expect: 12
+    println(describe(State::Ready)); // expect: ready
+
+    int count = 0;
+    for (int j = 0; j < 3; j++) {
+        count++;
+    }
+    println(count); // expect: 3
+}

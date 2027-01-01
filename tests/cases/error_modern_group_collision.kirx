@@ -1,0 +1,9 @@
+class Player {
+    int combat = 10;
+};
+
+impl Player.combat { // expect-error: E0204
+    pub fn attack() {}
+};
+
+fn main() {}

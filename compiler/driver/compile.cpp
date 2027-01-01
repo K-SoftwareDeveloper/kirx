@@ -22,10 +22,12 @@
 #include <memory>
 #include <optional>
 #include <print>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <variant>
 #include <vector>
 
 namespace kirx::driver {
@@ -40,7 +42,6 @@ void check_entry_point(const sema::Analysis& analysis, const source::SourceFile&
                 .help(i18n::tr("プログラムは `void main() { ... }` から実行が始まる")));
         return;
     }
-
     const ast::FunctionDecl& decl = main->decl();
     const sema::Type ret = main->return_type();
     if (!ret.is_void() && ret.kind() != sema::TypeKind::I32) {
@@ -80,7 +81,6 @@ std::string join(const std::vector<std::string>& parts, std::string_view separat
     return out;
 }
 
-// path を overlays で探すときのキー。
 std::filesystem::path overlay_key(const std::filesystem::path& path) {
     std::error_code ec;
     std::filesystem::path absolute = std::filesystem::absolute(path, ec);
@@ -90,8 +90,8 @@ std::filesystem::path overlay_key(const std::filesystem::path& path) {
     return absolute.lexically_normal();
 }
 
-// パディングやヒープ領域を含めず、確実に分かる値部分だけを数える。
-// しきい値に達したら打ち切り、巨大な入れ子でもオーバーフローさせない。
+#include "driver/modern.inc"
+
 constexpr std::uint64_t kLargeCopy = 1024;
 
 struct CopySize {
@@ -140,7 +140,7 @@ void diagnose_copies(const kir::Module& module, const source::SourceManager& sou
         const auto& file = sources.file(span.file);
         const auto name = ref->local().name();
         if (name.empty() || file.text().substr(span.begin, span.size()) != name) {
-            continue; // flatten が作った一時変数など
+            continue;
         }
         const auto pos = file.line_column(span.begin);
         if (trace) {
@@ -173,7 +173,6 @@ void diagnose_copies(const kir::Module& module, const source::SourceManager& sou
     }
 }
 
-// compile_program と compile_program_files の本体。KIR まで作って generate に渡す。
 template <typename Generate>
 auto compile_with(std::span<const Package> packages, const std::filesystem::path& root_file,
                   source::SourceManager& sources, diag::DiagnosticEngine& diagnostics,
@@ -184,7 +183,6 @@ auto compile_with(std::span<const Package> packages, const std::filesystem::path
         return std::nullopt;
     }
     const sema::Analysis& analysis = *program->analysis;
-
     codegen::CppOptions cpp_options;
     if (options.library) {
         cpp_options.entry_point = false;
@@ -203,7 +201,6 @@ auto compile_with(std::span<const Package> packages, const std::filesystem::path
             return std::nullopt;
         }
     }
-
     const kir::Module module =
         program->checked_module ? std::move(*program->checked_module) : kir::lower(analysis);
     diagnose_copies(module, sources, diagnostics);
@@ -219,14 +216,14 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
                                                  const ProgramOptions& options) {
     auto program = std::make_unique<ProgramAnalysis>();
     ast::Arena& arena = program->arena;
-    // ast::File は ModuleInput から指すので、場所の変わらない deque に置く
     std::deque<ast::File>& files = program->files;
     std::vector<sema::ModuleInput>& modules = program->modules;
     std::vector<std::size_t>& module_package = program->module_package;
-    // モジュールのパス（`.` でつないだもの）→ modules の添字
     std::map<std::string, std::uint32_t> by_path;
+    std::map<std::filesystem::path, source::Span> part_owners;
+    std::set<std::filesystem::path> module_files;
 
-    const auto load = [&](const std::filesystem::path& path) -> const ast::File* {
+    const auto read_source = [&](const std::filesystem::path& path) -> const source::SourceFile* {
         const auto overlay = options.overlays.find(overlay_key(path));
         const auto id = overlay != options.overlays.end()
                             ? sources.add_file(path.string(), overlay->second)
@@ -235,12 +232,69 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             diagnostics.report(diag::load_error_diagnostic(id.error()));
             return nullptr;
         }
-        // 構文エラーがあっても意味解析は続ける（構文エラーの跡は意味解析が黙って扱う）。
-        // 一度に多くのエラーを報告するため
-        return &files.emplace_back(parser::parse_file(sources.file(*id), arena, diagnostics));
+        return &sources.file(*id);
     };
 
-    const ast::File* root = load(root_file);
+    const auto load = [&](const std::filesystem::path& path,
+                          const std::filesystem::path& src_dir) -> const ast::File* {
+        std::error_code error;
+        const auto canonical = std::filesystem::weakly_canonical(overlay_key(path), error);
+        if (!error) {
+            const auto existing = part_owners.find(canonical);
+            if (existing != part_owners.end()) {
+                modern_diagnostic(diagnostics, existing->second,
+                                  "構成ファイルを独立したモジュールとして import できない");
+                return nullptr;
+            }
+            module_files.insert(canonical);
+        }
+        const auto* main_source = read_source(path);
+        if (main_source == nullptr) {
+            return nullptr;
+        }
+        arena.syntax.load_part = [&](const source::SourceFile& parent,
+                                     ast::Identifier part) -> const source::SourceFile* {
+            const std::filesystem::path relative{part.name};
+            if (relative.empty() || relative.has_root_path() ||
+                relative.extension() != kirx::source::kExtension) {
+                modern_diagnostic(diagnostics, part.span, "part には相対パスの .kirx ファイルを指定する");
+                return nullptr;
+            }
+            std::error_code ec;
+            const auto root = std::filesystem::weakly_canonical(
+                overlay_key(src_dir.empty() ? std::filesystem::path{"."} : src_dir), ec);
+            if (ec) {
+                modern_diagnostic(diagnostics, part.span, "パッケージのソースルートを解決できない");
+                return nullptr;
+            }
+            const auto requested = std::filesystem::path{parent.path()}.parent_path() / relative;
+            const auto absolute = std::filesystem::absolute(requested, ec);
+            if (ec) {
+                modern_diagnostic(diagnostics, part.span, "構成ファイルのパスを解決できない");
+                return nullptr;
+            }
+            const auto resolved = std::filesystem::weakly_canonical(absolute, ec);
+            const auto within = resolved.lexically_relative(root);
+            if (ec || within.empty() || within.has_root_path() || *within.begin() == "..") {
+                modern_diagnostic(diagnostics, part.span, "ソースルートの外の part は読み込めない");
+                return nullptr;
+            }
+            if (module_files.contains(resolved)) {
+                modern_diagnostic(diagnostics, part.span, "独立したモジュールを part に指定できない");
+                return nullptr;
+            }
+            if (!part_owners.emplace(resolved, part.span).second) {
+                modern_diagnostic(diagnostics, part.span, "同じ構成ファイルを複数回所有できない");
+                return nullptr;
+            }
+            return read_source(requested);
+        };
+        auto parsed = parser::parse_file(*main_source, arena, diagnostics);
+        arena.syntax.load_part = {};
+        return &files.emplace_back(parsed);
+    };
+
+    const ast::File* root = load(root_file, packages.front().src_dir);
     if (root == nullptr) {
         return program;
     }
@@ -248,13 +302,11 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
     module_package.push_back(0);
     std::error_code ec;
     const std::filesystem::path root_canonical = std::filesystem::weakly_canonical(root_file, ec);
-    // import されていなくても読むモジュール（`kirx test`）
     for (const std::filesystem::path& extra : options.extra_modules) {
-        if (std::filesystem::weakly_canonical(extra, ec) == root_canonical) {
+        const auto canonical = std::filesystem::weakly_canonical(overlay_key(extra), ec);
+        if (canonical == root_canonical || part_owners.contains(canonical)) {
             continue;
         }
-        // 一時オブジェクトの参照を範囲 for に渡さない（C++23 より前の規則では、ループの前に
-        // 消える。GCC 14 はこの規則で動く）
         std::filesystem::path relative = extra.lexically_relative(packages.front().src_dir);
         relative.replace_extension();
         std::vector<std::string> path;
@@ -265,7 +317,7 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
         if (path.empty() || by_path.contains(key)) {
             continue;
         }
-        const ast::File* loaded = load(extra);
+        const ast::File* loaded = load(extra, packages.front().src_dir);
         if (loaded == nullptr) {
             continue;
         }
@@ -273,7 +325,6 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
         modules.push_back({.file = loaded, .path = std::move(path), .imports = {}});
         module_package.push_back(0);
     }
-    // import をたどって、届くモジュールを読む（modules に足しながら先頭から順に見る）
     for (std::size_t i = 0; i < modules.size(); ++i) {
         const std::size_t package = module_package.at(i);
         std::vector<sema::ImportTarget> targets;
@@ -282,8 +333,6 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
                 targets.push_back({.module = std::nullopt, .expected_file = {}});
                 continue;
             }
-            // ソースで提供する標準モジュールは同梱先だけから読む。
-            // その他の std.* は意味解析が直接解決する。
             const bool std_source = import.path.size() == 2 && import.path.front().name == "std" &&
                                     sema::is_source_module(import.path.back().name);
             if (import.path.front().name == "std" && !std_source) {
@@ -294,17 +343,11 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             for (const ast::Identifier& part : import.path) {
                 written.emplace_back(part.name);
             }
-            // 行き先のパッケージ。パスの先頭が依存するパッケージの名前なら、そのパッケージの
-            // モジュール（`import mathlib.vec;` は mathlib の src/vec.kirx、`import mathlib;` は
-            // src/lib.kirx）。そうでなければ、同じパッケージのモジュール
             std::size_t target_package = package;
             std::vector<std::string> rest = written;
-            // span の一時オブジェクトから参照を取らない（Clang の -Wdangling-gsl）
             const std::span<const Package> current = packages.subspan(package, 1);
             const auto& deps = current.front().dependencies;
             if (const auto dep = deps.find(written.front()); !std_source && dep != deps.end()) {
-                // 同梱パッケージが増えても既存の src/math/ops.kirx などを隠さない。
-                // kirx.toml で明示した依存は従来どおり優先する。
                 bool local = false;
                 if (packages.subspan(dep->second, 1).front().bundled) {
                     auto candidate = current.front().src_dir;
@@ -322,6 +365,7 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             }
             const Package& target = packages.subspan(target_package, 1).front();
             std::filesystem::path module_file = target.src_dir;
+            std::filesystem::path source_root = target.src_dir;
             if (std_source) {
                 const auto lib = bundled_dir();
                 if (!lib) {
@@ -330,6 +374,7 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
                     continue;
                 }
                 module_file = *lib;
+                source_root = *lib;
             }
             if (rest.empty()) {
                 module_file /= "lib";
@@ -343,13 +388,11 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
                 path.push_back(target.name);
             }
             path.insert(path.end(), rest.begin(), rest.end());
-
             const std::string key = (std_source ? "@stdlib/" : "") + join(path, ".");
             if (const auto found = by_path.find(key); found != by_path.end()) {
                 targets.push_back({.module = found->second, .expected_file = {}});
                 continue;
             }
-            // 入口のパッケージのファイルは src/ からのパスで示す
             std::string display = module_file.string();
             if (!std_source && target_package == 0) {
                 display =
@@ -358,7 +401,6 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             }
             if (!std::filesystem::is_regular_file(module_file, ec) &&
                 !options.overlays.contains(overlay_key(module_file))) {
-                // 意味解析が E0013 を報告する
                 targets.push_back({.module = std::nullopt, .expected_file = display});
                 continue;
             }
@@ -373,7 +415,7 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
                 targets.push_back({.module = std::nullopt, .expected_file = display});
                 continue;
             }
-            const ast::File* loaded = load(module_file);
+            const ast::File* loaded = load(module_file, source_root);
             if (loaded == nullptr) {
                 targets.push_back({.module = std::nullopt, .expected_file = display});
                 continue;
@@ -387,7 +429,6 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
         modules.at(i).imports = std::move(targets);
     }
     if (diagnostics.has_errors()) {
-        // 読み込みのエラー（E0001 など）があれば、意味解析の E0013 を重ねない
         bool load_failed = false;
         for (const diag::Diagnostic& d : diagnostics.diagnostics()) {
             load_failed = load_failed || d.code == diag::Code::CannotReadFile ||
@@ -397,8 +438,7 @@ std::unique_ptr<ProgramAnalysis> analyze_program(std::span<const Package> packag
             return program;
         }
     }
-
-    program->analysis.emplace(sema::analyze(modules, diagnostics));
+    program->analysis.emplace(analyze_modern(modules, arena, diagnostics));
     if (!diagnostics.has_errors() && has_noalloc(*program->analysis)) {
         program->checked_module.emplace(kir::lower(*program->analysis));
         check_noalloc(*program->checked_module, diagnostics);

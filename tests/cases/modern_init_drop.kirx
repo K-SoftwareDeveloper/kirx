@@ -1,0 +1,32 @@
+class Enemy {
+    string name;
+    int hp = 10;
+    int level = 1;
+};
+
+impl Enemy {
+    pub init(.name, .hp = 50);
+
+    pub init(id: int) {
+        .name = "Enemy {id}";
+        .hp = 100;
+    }
+
+    pub const fn describe() -> string => "{.name} {.hp} {.level}";
+
+    drop {
+        println("drop {.name}");
+    }
+};
+
+fn main() {
+    Enemy a = Enemy("Slime");
+    Enemy b = Enemy("Dragon", hp: 1000);
+    Enemy c = Enemy(42);
+    println(a.describe()); // expect: Slime 50 1
+    println(b.describe()); // expect: Dragon 1000 1
+    println(c.describe()); // expect: Enemy 42 100 1
+    // expect: drop Enemy 42
+    // expect: drop Dragon
+    // expect: drop Slime
+}

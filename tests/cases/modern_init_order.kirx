@@ -1,0 +1,28 @@
+// フィールドの既定値は宣言順に一度だけ評価する。
+fn mark(value: int) -> int {
+    println(value);
+    return value;
+}
+
+class Record {
+    int first = mark(1);
+    int second = mark(2);
+    int third = mark(3);
+};
+
+impl Record {
+    pub init(.second);
+    pub init();
+
+    pub const fn sum() -> int => .first + .second + .third;
+};
+
+fn main() {
+    Record a = Record(20);    // expect: 1
+                              // expect: 3
+    println(a.sum());         // expect: 24
+    Record b = Record();      // expect: 1
+                              // expect: 2
+                              // expect: 3
+    println(b.sum());         // expect: 6
+}

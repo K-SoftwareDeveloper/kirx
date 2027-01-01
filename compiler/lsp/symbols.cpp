@@ -20,55 +20,71 @@ SymbolKind struct_kind(const ast::StructDecl& sd) {
     return sd.is_class() ? SymbolKind::Class : SymbolKind::Struct;
 }
 
-std::string_view slice(std::string_view text, source::Span span) {
-    if (span.begin > span.end || span.end > text.size()) {
+std::string_view slice(std::string_view text, source::Span span, source::FileId target) {
+    if (span.file != target || span.begin > span.end || span.end > text.size()) {
         return {};
     }
     return text.substr(span.begin, span.size());
 }
 
-// 範囲 a と b を両方含む範囲。
 source::Span cover(source::Span a, source::Span b) {
+    if (a.file != b.file) {
+        return b;
+    }
     return {.file = a.file, .begin = std::min(a.begin, b.begin), .end = std::max(a.end, b.end)};
 }
 
-// `(i32 a, i32 b) -> i32` のような関数の補足。
-std::string function_detail(const ast::FunctionDecl& fn, std::string_view text) {
+std::string function_detail(const ast::FunctionDecl& fn, std::string_view text,
+                            source::FileId target) {
     if (fn.is_constant()) {
-        // `extern cpp` の定数は型だけ
-        return fn.return_type() != nullptr ? std::string{slice(text, fn.return_type()->span())}
-                                           : std::string{};
+        return fn.return_type() != nullptr
+                   ? std::string{slice(text, fn.return_type()->span(), target)}
+                   : std::string{};
     }
     std::string params;
     for (const ast::Param& param : fn.params()) {
+        const auto written = slice(text, param.span, target);
         if (!params.empty()) {
             params += ", ";
         }
-        params += slice(text, param.span);
+        params += written.empty() ? param.name.name : written;
     }
     std::string detail = "(" + params + ")";
-    // コンストラクタ・デストラクタの戻り値の型（void）は書かれていない
     if (fn.function_kind() == ast::FunctionKind::Normal && fn.return_type() != nullptr) {
-        detail += " -> ";
-        detail += slice(text, fn.return_type()->span());
+        const auto result = slice(text, fn.return_type()->span(), target);
+        if (!result.empty() && result != "init" && result != "fn") {
+            detail += " -> ";
+            detail += result;
+        }
     }
     return detail;
 }
 
-DocumentSymbol function_symbol(const ast::FunctionDecl& fn, std::string_view text, bool is_method) {
+DocumentSymbol function_symbol(const ast::FunctionDecl& fn, std::string_view text,
+                               bool is_method, source::FileId target) {
     SymbolKind kind = is_method ? SymbolKind::Method : SymbolKind::Function;
     std::string name{fn.name().name};
+    const auto written = slice(text, fn.name().span, target);
     switch (fn.function_kind()) {
         case ast::FunctionKind::Constructor:
             kind = SymbolKind::Constructor;
+            if (written == "init") {
+                name = "init";
+            }
             break;
         case ast::FunctionKind::Destructor:
             kind = SymbolKind::Constructor;
-            name = "~" + name;
+            name = written == "drop" ? "drop" : "~" + name;
             break;
         case ast::FunctionKind::Normal:
             if (fn.is_constant()) {
                 kind = SymbolKind::Constant;
+            } else if (written == "init" &&
+                       (name == "kirxModernInit" || name.starts_with("kirxModernInit_"))) {
+                name = "init";
+                kind = SymbolKind::Constructor;
+            } else if (is_method && name.starts_with("kirxGroup") && !written.empty()) {
+                name = std::string{written};
             }
             break;
     }
@@ -77,7 +93,7 @@ DocumentSymbol function_symbol(const ast::FunctionDecl& fn, std::string_view tex
     }
     return {
         .name = std::move(name),
-        .detail = function_detail(fn, text),
+        .detail = function_detail(fn, text, target),
         .kind = kind,
         .range = cover(fn.span(), fn.name().span),
         .selection = fn.name().span,
@@ -87,54 +103,66 @@ DocumentSymbol function_symbol(const ast::FunctionDecl& fn, std::string_view tex
 
 } // namespace
 
-std::vector<DocumentSymbol> document_symbols(const ast::File& file, std::string_view text) {
+std::vector<DocumentSymbol> document_symbols(const ast::File& file, std::string_view text,
+                                              source::FileId target) {
     std::vector<DocumentSymbol> result;
+    const auto position = [](const DocumentSymbol& symbol) { return symbol.range.begin; };
     for (const ast::Decl* decl : file.decls) {
         if (decl == nullptr) {
             continue;
         }
         if (const auto* fn = ast::dyn_cast<ast::FunctionDecl>(decl)) {
-            if (!fn->name().name.empty()) {
-                result.push_back(function_symbol(*fn, text, false));
+            if (fn->name().span.file == target && !fn->name().name.empty()) {
+                result.push_back(function_symbol(*fn, text, false, target));
             }
         } else if (const auto* sd = ast::dyn_cast<ast::StructDecl>(decl)) {
-            if (sd->name().name.empty()) {
-                continue;
-            }
-            DocumentSymbol symbol{
-                .name = std::string{sd->name().name},
-                .detail = {},
-                .kind = struct_kind(*sd),
-                .range = cover(sd->span(), sd->name().span),
-                .selection = sd->name().span,
-                .children = {},
-            };
-            // フィールドとメソッドを、書かれた順に並べる
+            const bool local = sd->name().span.file == target && !sd->name().name.empty();
             std::vector<DocumentSymbol> members;
-            for (const ast::FieldDecl& field : sd->fields()) {
-                if (field.name.name.empty()) {
-                    continue;
+            if (local) {
+                for (const ast::FieldDecl& field : sd->fields()) {
+                    if (field.name.name.empty() || field.name.span.file != target) {
+                        continue;
+                    }
+                    members.push_back({
+                        .name = std::string{field.name.name},
+                        .detail = field.type != nullptr
+                                      ? std::string{slice(text, field.type->span(), target)}
+                                      : std::string{},
+                        .kind = SymbolKind::Field,
+                        .range = cover(field.span, field.name.span),
+                        .selection = field.name.span,
+                        .children = {},
+                    });
                 }
-                members.push_back({
-                    .name = std::string{field.name.name},
-                    .detail = field.type != nullptr ? std::string{slice(text, field.type->span())}
-                                                    : std::string{},
-                    .kind = SymbolKind::Field,
-                    .range = cover(field.span, field.name.span),
-                    .selection = field.name.span,
-                    .children = {},
-                });
             }
             for (const ast::FunctionDecl* method : sd->methods()) {
-                if (method != nullptr && !method->name().name.empty()) {
-                    members.push_back(function_symbol(*method, text, true));
+                if (method == nullptr || method->name().name.empty() ||
+                    method->name().span.file != target) {
+                    continue;
+                }
+                auto item = function_symbol(*method, text, true, target);
+                const auto span = sd->span();
+                if (local && span.file == target && span.begin <= item.range.begin &&
+                    item.range.end <= span.end) {
+                    members.push_back(std::move(item));
+                } else {
+                    // 親の range に収まらない impl は子にしない。
+                    result.push_back(std::move(item));
                 }
             }
-            std::ranges::sort(members, {}, [](const DocumentSymbol& s) { return s.range.begin; });
-            symbol.children = std::move(members);
-            result.push_back(std::move(symbol));
+            if (local) {
+                std::ranges::sort(members, {}, position);
+                result.push_back({
+                    .name = std::string{sd->name().name},
+                    .detail = {},
+                    .kind = struct_kind(*sd),
+                    .range = cover(sd->span(), sd->name().span),
+                    .selection = sd->name().span,
+                    .children = std::move(members),
+                });
+            }
         } else if (const auto* ed = ast::dyn_cast<ast::EnumDecl>(decl)) {
-            if (ed->name().name.empty()) {
+            if (ed->name().name.empty() || ed->name().span.file != target) {
                 continue;
             }
             DocumentSymbol symbol{
@@ -146,7 +174,7 @@ std::vector<DocumentSymbol> document_symbols(const ast::File& file, std::string_
                 .children = {},
             };
             for (const ast::EnumCaseDecl& c : ed->cases()) {
-                if (c.name.name.empty()) {
+                if (c.name.name.empty() || c.name.span.file != target) {
                     continue;
                 }
                 std::string detail;
@@ -155,7 +183,7 @@ std::vector<DocumentSymbol> document_symbols(const ast::File& file, std::string_
                         detail += ", ";
                     }
                     if (field.type != nullptr) {
-                        detail += slice(text, field.type->span());
+                        detail += slice(text, field.type->span(), target);
                     }
                     if (!field.name.name.empty()) {
                         detail += ' ';
@@ -174,6 +202,7 @@ std::vector<DocumentSymbol> document_symbols(const ast::File& file, std::string_
             result.push_back(std::move(symbol));
         }
     }
+    std::ranges::stable_sort(result, {}, position);
     return result;
 }
 

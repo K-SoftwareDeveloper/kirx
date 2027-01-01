@@ -1,0 +1,6 @@
+// fn の式形式でも文末のセミコロンが必要になる
+fn square(x: int) -> int => x * x // expect-error: E0200
+
+fn main() {
+    println(square(3));
+}

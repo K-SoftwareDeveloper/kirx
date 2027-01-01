@@ -1,0 +1,46 @@
+// ジェネリック型の静的メンバと比較・シフト右辺の先頭ドットを区別する。
+struct Box<T> {
+    static int count = 0;
+};
+
+struct Limits {
+    int minimum;
+    int maximum;
+    int shift;
+};
+
+impl Limits {
+    pub const fn clamp(value: int) -> int {
+        if value < .minimum {
+            return .minimum;
+        }
+        if value > .maximum {
+            return .maximum;
+        }
+        return value;
+    }
+
+    pub const fn shifted(value: int) -> int => value >> .shift;
+
+    pub const fn total() -> int => Box<int>.count + Box<Box<int>>.count;
+};
+
+fn main() {
+    Box<int>.count = 7;
+    Box<Box<int>>.count = 11;
+    Limits limits = Limits{2, 10, 2};
+    println(limits.clamp(1));
+    // expect: 2
+    println(limits.clamp(5));
+    // expect: 5
+    println(limits.clamp(18));
+    // expect: 10
+    println(limits.shifted(32));
+    // expect: 8
+    println(limits.total());
+    // expect: 18
+    println(Box<int>::count);
+    // expect: 7
+    println(Box<Box<int>>::count);
+    // expect: 11
+}

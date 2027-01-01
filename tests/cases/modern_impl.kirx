@@ -1,0 +1,42 @@
+// 型と実装を別々に宣言する。宣言前の impl も同じ型に結合する。
+impl Player {
+    pub fn damage(amount: int) {
+        .hp -= amount;
+    }
+};
+
+pub class Player {
+    int hp = 100;
+
+    pub const fn health() -> int => .hp;
+};
+
+impl Player {
+    pub const fn alive() -> bool => .hp > 0;
+
+    pub fn heal(amount: int) {
+        .hp += amount;
+    }
+
+    pub static fn initial_health() -> int => 100;
+};
+
+struct Point {
+    int x;
+    int y;
+};
+
+impl Point {
+    pub const fn sum() -> int => .x + .y;
+};
+
+fn main() {
+    Player player = Player();
+    player.damage(30);
+    player.heal(10);
+    println(player.health()); // expect: 80
+    println(player.alive()); // expect: true
+    println(Player::initial_health()); // expect: 100
+    Point point = Point{3, 4};
+    println(point.sum()); // expect: 7
+}

@@ -1,0 +1,5 @@
+// fn の本体でも変数宣言のセミコロンは省略できない
+fn main() {
+    int x = 10 // expect-error: E0200
+    println(x);
+}

@@ -1,19 +1,45 @@
-// 複数のモジュールに分かれたプログラム（入口は src/main.kirx）
-import geometry.vec;
-import util.text { show, Counter };
+// 新旧の修飾構文、別名、選択読み込み、分割した impl を同時に検証する。
+import geometry::vec as geo;
+import geometry::vec { Holder };
+import util::text { show, Counter };
 import util.text;
+part "player/combat.kirx";
 
-void main() {
-    vec.Vec2 a = vec.Vec2{1, 2};
-    vec.Vec2 b = a + vec.Vec2{x: 3, y: 4};
+class Player {
+    int hp = 100;
+};
+
+impl Player {
+    pub const fn health() -> int => .hp;
+};
+
+// 構成ファイルだけで選択した dot と重複しない。
+fn dot(value: int) -> int => value + 1;
+
+fn main() {
+    geo::Vec2 a = geo::Vec2{1, 2};
+    geo::Vec2 b = a + geo::Vec2{x: 3, y: 4};
     println(show(b));                           // expect: (4, 6)
-    println(vec.dot(a, b));                     // expect: 16
-    println(text.dot(5));                       // expect: 25
-    println(show(vec.scaled(a)));               // expect: (10, 20)
+    println(geo::dot(a, b));                    // expect: 16
+    println(text::dot(5));                      // expect: 25
+    println(show(geo.scaled(a)));               // expect: (10, 20)
     Counter c = Counter();
     c.bump();
     c.bump();
     println(c.value());                         // expect: 2
-    vec.Dir d = vec.Dir.Down;
-    println(d == vec.Dir.Up);                   // expect: false
+    geo::Dir d = geo::Dir::Down;
+    println(d == geo::Dir::Up);                 // expect: false
+    Player player = Player();
+    player.combat.damage(30);
+    println(player.health());                   // expect: 70
+    player.combat.damage_squared(3);
+    println(player.health());                   // expect: 61
+    println(dot(3));                            // expect: 4
+    println(player.combat.parameter_shadow(5)); // expect: 6
+    println(player.combat.local_shadow(5));     // expect: 27
+    println(player.combat.nested_shadow(5));    // expect: 33
+    auto qualified = geo::Holder<int>(17);
+    println(qualified.get());                   // expect: 17
+    auto selected = Holder("module");
+    println(selected.get());                    // expect: module
 }

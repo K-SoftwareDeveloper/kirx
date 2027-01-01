@@ -110,7 +110,8 @@ Token Lexer::next() {
             interpolations_.pop_back();
             return lex_string_rest(pos_, top.string_begin, top.multiline, false, false);
         }
-        if (c == ':') {
+        // 補間式の二重コロンは修飾名の一部。単独のコロンだけが書式指定を始める。
+        if (c == ':' && peek(1) != ':') {
             return lex_format_spec();
         }
     }

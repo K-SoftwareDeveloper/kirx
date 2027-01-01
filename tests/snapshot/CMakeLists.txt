@@ -129,6 +129,11 @@ if(KIRX_TEST_DXC AND KIRX_TEST_GLSLC)
     add_test(NAME example/shader-build
         COMMAND kirx_snapshot_runner $<TARGET_FILE:kirx> ${PROJECT_SOURCE_DIR}/examples/shader_build)
     set_tests_properties(example/shader-build PROPERTIES LABELS snapshot TIMEOUT 120)
+    cmake_path(GET KIRX_TEST_DXC PARENT_PATH kirx_dxc_dir)
+    cmake_path(GET KIRX_TEST_GLSLC PARENT_PATH kirx_glslc_dir)
+    set_property(TEST example/shader-build APPEND PROPERTY ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:${kirx_glslc_dir}"
+        "PATH=path_list_prepend:${kirx_dxc_dir}")
 endif()
 
 # vcpkg から取得した C/C++ ライブラリを使うプロジェクト（tests/projects-vcpkg/<名前>/）。

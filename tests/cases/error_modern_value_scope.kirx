@@ -1,0 +1,8 @@
+class Player {
+    pub fn attack() {}
+};
+
+fn main() {
+    Player p = Player();
+    p::attack(); // expect-error: E0204
+}

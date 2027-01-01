@@ -1,0 +1,10 @@
+import std::math as m;
+
+class Values {
+    pub static fn answer() -> int => 42;
+};
+
+fn main() {
+    println("answer={Values::answer()}"); // expect: answer=42
+    println("root={m::sqrt(9.0):.2}"); // expect: root=3.00
+}

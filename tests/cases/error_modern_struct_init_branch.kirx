@@ -1,0 +1,17 @@
+// expect-error: E0310
+struct Health {
+    int value;
+};
+
+impl Health {
+    pub init(amount: int) {
+        if amount > 0 {
+            .value = amount;
+        }
+    }
+};
+
+fn main() {
+    auto health = Health(1);
+    println(health.value);
+}

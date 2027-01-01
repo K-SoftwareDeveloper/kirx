@@ -1,0 +1,17 @@
+// expect-error: E0310
+struct Size {
+    int width;
+    int height;
+};
+
+impl Size {
+    pub init(side: int) {
+        .height = .width;
+        .width = side;
+    }
+};
+
+fn main() {
+    auto size = Size(10);
+    println(size.height);
+}

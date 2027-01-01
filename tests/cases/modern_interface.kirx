@@ -1,0 +1,19 @@
+interface Readable {
+    const fn read() -> int;
+};
+
+class Counter {
+    int value = 12;
+};
+
+impl Counter as Readable {
+    const fn read() -> int => .value;
+};
+
+fn get_value(obj: Readable) -> int => obj.read();
+
+fn main() {
+    Counter counter = Counter();
+    println(counter.read()); // expect: 12
+    println(get_value(counter)); // expect: 12
+}
