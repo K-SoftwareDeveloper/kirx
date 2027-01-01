@@ -22,24 +22,27 @@
   :group 'kirx)
 
 (defconst kirx-keywords
-  '("auto" "break" "case" "class" "const" "continue" "default" "defer" "else" "enum"
-    "escaping" "extern" "fn" "for" "if" "import" "in" "interface" "match" "override"
-    "panic" "private" "protected" "public" "ref" "return" "self" "shared" "static"
-    "struct" "super" "this" "unique" "unsafe" "virtual" "weak" "while" "operator")
-  "kirx の予約語。")
+  '("as" "async" "auto" "await" "break" "case" "class" "const" "continue" "cpp"
+    "default" "defer" "drop" "else" "enum" "escaping" "extern" "fn" "for" "if"
+    "impl" "import" "in" "init" "interface" "match" "noalloc" "operator" "override"
+    "panic" "part" "private" "protected" "pub" "public" "ref" "return" "self"
+    "shared" "static" "struct" "super" "this" "unique" "unsafe" "virtual" "weak"
+    "while")
+  "kirx の色付けに使うキーワード。")
 
 (defconst kirx-builtin-types
   '("void" "bool" "char" "string" "int" "uint" "float" "double"
     "i8" "i16" "i32" "i64" "isize" "u8" "u16" "u32" "u64" "usize" "f32" "f64"
-    "List" "Map" "Set" "Result" "Mutex" "Atomic" "Channel")
+    "List" "Slice" "Span" "Map" "Set" "Result" "Mutex" "Atomic" "Channel")
   "kirx の組み込みの型。")
 
 (defconst kirx-font-lock-keywords
   `((,(regexp-opt kirx-keywords 'symbols) . font-lock-keyword-face)
     (,(regexp-opt kirx-builtin-types 'symbols) . font-lock-type-face)
     (,(regexp-opt '("true" "false" "null") 'symbols) . font-lock-constant-face)
-    ("\\_<\\(?:struct\\|class\\|interface\\|enum\\)\\s-+\\([A-Za-z_][A-Za-z0-9_]*\\)"
+    ("\\_<\\(?:struct\\|class\\|interface\\|enum\\|impl\\)\\s-+\\([A-Za-z_][A-Za-z0-9_]*\\)"
      1 font-lock-type-face)
+    ("\\_<fn\\s-+\\([A-Za-z_][A-Za-z0-9_]*\\)" 1 font-lock-function-name-face)
     ("\\_<\\([A-Za-z_][A-Za-z0-9_]*\\)\\s-*(" 1 font-lock-function-name-face)
     ("\\_<[A-Z][A-Za-z0-9_]*\\_>" . font-lock-type-face))
   "kirx の色付けの規則。")

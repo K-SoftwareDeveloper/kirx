@@ -5,6 +5,8 @@
   (method_declaration)
   (constructor_declaration)
   (destructor_declaration)
+  (init_declaration)
+  (drop_declaration)
   (lambda_expression)
   (block)
   (for_statement)
@@ -13,6 +15,9 @@
 ] @local.scope
 
 (parameter
+  name: (identifier) @local.definition)
+
+(field_parameter
   name: (identifier) @local.definition)
 
 (lambda_parameter

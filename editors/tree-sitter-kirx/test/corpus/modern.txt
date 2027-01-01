@@ -1,0 +1,138 @@
+==================
+Modern function and named parameters
+==================
+
+pub fn add(a: int, b: int) -> int => a + b;
+
+---
+
+(source_file
+  (function_declaration
+    (visibility)
+    (identifier)
+    (parameter_list
+      (parameter (identifier) (type_identifier))
+      (parameter (identifier) (type_identifier)))
+    (type_identifier)
+    (binary_expression (identifier) (identifier))))
+
+==================
+Module alias and part
+==================
+
+import game::player as actor;
+part "player/combat.kirx";
+
+---
+
+(source_file
+  (import_declaration
+    (module_path (identifier) (identifier))
+    (identifier))
+  (part_declaration
+    (string_literal (string_content))))
+
+==================
+Initializers and drop
+==================
+
+impl Player {
+    pub init(.name, .hp = 100);
+    drop {}
+};
+
+---
+
+(source_file
+  (impl_declaration
+    (type_identifier)
+    (impl_body
+      (init_declaration
+        (access_modifier)
+        (init_parameters
+          (field_parameter (identifier))
+          (field_parameter (identifier) (integer_literal))))
+      (drop_declaration (block)))))
+
+==================
+Named implementation
+==================
+
+impl Player.combat {
+    pub fn damage(amount: int) {
+        .hp -= amount;
+    }
+};
+
+---
+
+(source_file
+  (impl_declaration
+    (type_identifier)
+    (identifier)
+    (impl_body
+      (method_declaration
+        (access_modifier)
+        (identifier)
+        (parameter_list
+          (parameter (identifier) (type_identifier)))
+        (block
+          (expression_statement
+            (assignment_expression
+              (implicit_member_expression (identifier))
+              (identifier))))))))
+
+==================
+Bare control statements
+==================
+
+fn main() {
+    if ready { run(); }
+    while running { break; }
+    for auto i in 0..10 { println(i); }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (block
+      (if_statement
+        (identifier)
+        (block (expression_statement (call_expression (identifier) (argument_list)))))
+      (while_statement (identifier) (block (break_statement)))
+      (for_in_statement
+        (auto)
+        (identifier)
+        (integer_literal)
+        (integer_literal)
+        (block
+          (expression_statement
+            (call_expression (identifier) (argument_list (argument (identifier))))))))))
+
+==================
+Optional binding with and without parentheses
+==================
+
+fn main() {
+    if int n = value { println(n); }
+    if (int n = value) { println(n); }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (block
+      (if_statement
+        (binding (type_identifier) (identifier) (identifier))
+        (block (expression_statement
+          (call_expression (identifier) (argument_list (argument (identifier)))))))
+      (if_statement
+        (binding (type_identifier) (identifier) (identifier))
+        (block (expression_statement
+          (call_expression (identifier) (argument_list (argument (identifier))))))))))

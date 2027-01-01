@@ -24,6 +24,9 @@
 
 (module_path (identifier) @module)
 
+(import_declaration
+  alias: (identifier) @module)
+
 (import_list (identifier) @variable)
 
 (type_parameter
@@ -54,6 +57,9 @@
 (parameter
   name: (identifier) @variable.parameter)
 
+(field_parameter
+  name: (identifier) @variable.parameter)
+
 (lambda_parameter
   name: (identifier) @variable.parameter)
 
@@ -68,6 +74,12 @@
 
 (member_expression
   member: (identifier) @property)
+
+(implicit_member_expression
+  member: (identifier) @property)
+
+(impl_declaration
+  group: (identifier) @property)
 
 (tuple_index) @property
 
@@ -98,6 +110,10 @@
 
 (call_expression
   function: (member_expression
+    member: (identifier) @function.method.call))
+
+(call_expression
+  function: (implicit_member_expression
     member: (identifier) @function.method.call))
 
 ((call_expression
@@ -153,9 +169,11 @@
   "class"
   "interface"
   "enum"
+  "impl"
 ] @keyword.type
 
 [
+  "pub"
   "public"
   "private"
   "protected"
@@ -175,8 +193,8 @@
 
 (visibility) @keyword.modifier
 
-"fn" @keyword.function
-["async" "await"] @keyword
+["fn" "init" "drop"] @keyword.function
+["async" "await" "as"] @keyword
 
 "operator" @keyword.operator
 
@@ -200,6 +218,7 @@
 
 [
   "import"
+  "part"
   "cpp"
 ] @keyword.import
 
@@ -261,4 +280,5 @@
   ","
   "."
   ":"
+  "::"
 ] @punctuation.delimiter
