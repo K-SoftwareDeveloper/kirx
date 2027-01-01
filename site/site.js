@@ -169,7 +169,90 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('pre, .table, .sig').forEach(el => scrollers.observe(el));
   }
 
-  // Version links also work as ordinary section anchors without JavaScript.
+  // Keep the development preview separate from published releases.
+  // Retire it automatically when the latest release changes.
+  const release = document.querySelector('.home .intro a.release');
+  if (release?.textContent.includes('v0.7.0')) {
+    const preview = document.createElement('a');
+    preview.className = 'release';
+    preview.href = 'changelog.html#v0.8.0';
+    const version = document.createElement('strong');
+    version.textContent = 'v0.8.0';
+    preview.append(version, ja ? '開発中 ↗' : 'In development ↗');
+    release.after(' ', preview);
+  }
+
+  const latest = document.querySelector('.history .versions a');
+  const stableSection = document.getElementById('v0.7.0');
+  if (latest?.hash === '#v0.7.0' && stableSection && !document.getElementById('v0.8.0')) {
+    const previewLink = document.createElement('a');
+    previewLink.href = '#v0.8.0';
+    const status = document.createElement('span');
+    status.textContent = ja ? '開発中' : 'Preview';
+    previewLink.append('v0.8.0', status);
+    previewLink.setAttribute('aria-label', ja ? 'v0.8.0 開発中' : 'v0.8.0 in development');
+    latest.after(previewLink);
+
+    const previewSection = document.createElement('section');
+    previewSection.id = 'v0.8.0';
+    previewSection.hidden = true;
+    previewSection.innerHTML = ja ? `
+      <div class="version-meta"><strong>v0.8.0</strong><span>開発中・未リリース</span></div>
+      <h2>ゲームの性能計測とデバッグをもっと手軽に</h2>
+      <p>ゲームループの処理時間やメモリ使用量を調べ、描画を続けながらシェーダーを編集できるようになります。</p>
+      <div class="note"><b>開発版について</b><p>以下は <code>main</code> ブランチに反映済みの機能です。現在の最新リリースは <a href="#v0.7.0">v0.7.0</a> です。正式公開までに仕様が変わる場合があります。</p></div>
+      <h3>並列処理と性能計測</h3>
+      <ul>
+        <li>ジョブシステムとワーカーごとのメモリアリーナを追加しました。並列処理で使う一時メモリをワーカー単位で管理できます。</li>
+        <li>ゲームループのベンチマークで、フレームごとの処理時間を計測できます。</li>
+        <li>増分ビルドのベンチマークで、ソースを変更してから再ビルドが完了するまでの時間を調べられます。</li>
+        <li>フレーム単位の CPU 処理時間とメモリの計測結果を CSV に出力できます。</li>
+      </ul>
+      <p><a href="https://github.com/K-SoftwareDeveloper/kirx/blob/main/docs/game-performance.md">ゲームの性能計測ガイド ↗</a></p>
+      <h3>ビルドとデバッグ</h3>
+      <ul>
+        <li>Release ビルドでリンク時最適化（LTO）とプロファイルに基づく最適化（PGO）を設定できます。</li>
+        <li><code>KIRX_RELEASE_DEBUG=1</code> を指定すると、デバッグ情報を含む Release ビルドを作成できます。</li>
+        <li>Vulkan と DirectX 12 の GPU デバッグを支援する機能を追加しました。</li>
+        <li>Vulkan の三角形サンプルで、実行中にシェーダーと背景色を再読み込みできます。</li>
+      </ul>
+      <p><a href="https://github.com/K-SoftwareDeveloper/kirx/blob/main/docs/debugging.md">デバッグガイド ↗</a> · <a href="https://github.com/K-SoftwareDeveloper/kirx/tree/main/examples/gfx/triangle">三角形サンプル ↗</a></p>
+      <div class="note warn"><b>既知の問題と今後の対応</b><ul>
+        <li><a href="https://github.com/K-SoftwareDeveloper/kirx/issues/218">#218</a> ゲームループ内の不要なコピーと参照カウント操作を削減する最適化は未反映です。</li>
+        <li><a href="https://github.com/K-SoftwareDeveloper/kirx/issues/239">#239</a> Vulkan のホットリロード試験で終了時に報告された 128 バイトのメモリリークを調査しています。</li>
+      </ul></div>
+      <a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/main">GitHub で開発版のソースを見る ↗</a>
+    ` : `
+      <div class="version-meta"><strong>v0.8.0</strong><span>In development · Unreleased</span></div>
+      <h2>Profile game loops and debug rendering</h2>
+      <p>Measure frame times and memory use, then edit shaders while your application continues to render.</p>
+      <div class="note"><b>Development preview</b><p>These features are available on the <code>main</code> branch. The latest published release is <a href="#v0.7.0">v0.7.0</a>. Details may change before release.</p></div>
+      <h3>Parallel processing and performance measurement</h3>
+      <ul>
+        <li>Use the job system and per-worker memory arenas to manage temporary storage for parallel workloads.</li>
+        <li>Measure frame times with the game loop benchmark.</li>
+        <li>Measure the time required to rebuild a project after source changes with the incremental build benchmark.</li>
+        <li>Export per-frame CPU timing and memory measurements to CSV.</li>
+      </ul>
+      <p><a href="https://github.com/K-SoftwareDeveloper/kirx/blob/main/docs/game-performance.md">Game performance guide ↗</a></p>
+      <h3>Builds and debugging</h3>
+      <ul>
+        <li>Configure link-time optimization (LTO) and profile-guided optimization (PGO) for Release builds.</li>
+        <li>Set <code>KIRX_RELEASE_DEBUG=1</code> to retain debugging information in Release builds.</li>
+        <li>Use the new GPU debugging support for Vulkan and DirectX 12.</li>
+        <li>Reload shaders and background colors while the Vulkan triangle example is running.</li>
+      </ul>
+      <p><a href="https://github.com/K-SoftwareDeveloper/kirx/blob/main/docs/debugging.md">Debugging guide ↗</a> · <a href="https://github.com/K-SoftwareDeveloper/kirx/tree/main/examples/gfx/triangle">Triangle example ↗</a></p>
+      <div class="note warn"><b>Known issues and remaining work</b><ul>
+        <li><a href="https://github.com/K-SoftwareDeveloper/kirx/issues/218">#218</a> Optimizations to reduce unnecessary copies and reference count operations in game loops are still pending.</li>
+        <li><a href="https://github.com/K-SoftwareDeveloper/kirx/issues/239">#239</a> A 128-byte memory leak reported at shutdown during Vulkan hot-reload testing is under investigation.</li>
+      </ul></div>
+      <a class="source" href="https://github.com/K-SoftwareDeveloper/kirx/tree/main">Development source on GitHub ↗</a>
+    `;
+    stableSection.after(previewSection);
+  }
+
+  // Published versions also work as ordinary section anchors without JavaScript.
   const versions = [...document.querySelectorAll('.versions a')];
   if (versions.length) {
     const selectVersion = () => {

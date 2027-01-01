@@ -1,6 +1,5 @@
-# サイト（site/）を GitHub Pages に公開する。
-#
-# 使う前に、リポジトリの Settings → Pages で Source を「GitHub Actions」にする。
+# サイト（site/）とリリース情報を GitHub Pages に公開する。
+# リポジトリの Settings → Pages で Source を GitHub Actions に設定する。
 # 公開先: https://k-softwaredeveloper.github.io/kirx/
 
 name: Pages
@@ -8,13 +7,18 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths:
+      - "site/**"
+      - "tools/build_release_site.py"
+      - "tools/release_docs.py"
+      - "tests/test_release_site.py"
+      - "tests/test_release_docs.py"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# 公開は 1 つずつ。進行中の公開は止めない
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -33,9 +37,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Test release pages
+        run: python3 tests/test_release_site.py
+      - name: Test tutorials and reference documentation
+        run: python3 tests/test_release_docs.py
+      - name: Build English and Japanese release pages
+        run: python3 tools/build_release_site.py --source site --output _site
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: site
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
