@@ -1,0 +1,77 @@
+import std.memory;
+
+List<int> fallback() {
+    println("fallback");
+    return [9];
+}
+
+void borrowed(ref List<int>? frame) {
+    auto copy = frame.unwrap();
+    copy[0] = 77;
+    println(copy[0]);
+}
+
+class Tracked {
+    public Tracked() {}
+    ~Tracked() { println("drop"); }
+}
+
+void main() {
+    Result<List<int>, string> a = Ok([1]);
+    Result<List<int>, string> b = Ok([2]);
+    Result<string, List<int>> c = Err([3]);
+    Result<List<int>, string> d = Ok([4]);
+    List<int>? e = [5];
+    List<int>? f = [6];
+    memory.reset_cow_stats();
+    auto one = a.unwrap();
+    auto two = b.expect("ok");
+    auto three = c.unwrap_err();
+    auto four = d.unwrap_or(fallback()); // expect: fallback
+    auto five = e.unwrap();
+    auto six = f.expect("value");
+    one[0] += 1;
+    two[0] += 1;
+    three[0] += 1;
+    four[0] += 1;
+    five[0] += 1;
+    six[0] += 1;
+    println(one[0] + two[0] + three[0] + four[0] + five[0] + six[0]); // expect: 27
+    auto stats = memory.list_cow_stats();
+    println("{stats.0} {stats.1}"); // expect: 0 0
+
+    // 再使用する値は書き換え時に分離する。
+    memory.reset_cow_stats();
+    Result<List<int>, string> retained = Ok([8]);
+    auto copy = retained.unwrap();
+    copy[0] = 10;
+    println(retained.unwrap()[0]); // expect: 8
+    println(memory.list_cow_stats().0); // expect: 1
+
+    // 参照引数から取り出しても呼び出し元の値を保持する。
+    List<int>? original = [42];
+    borrowed(ref original); // expect: 77
+    println(original.unwrap()[0]); // expect: 42
+
+    Result<List<int>, string> failed = Err("failure");
+    println(failed.unwrap_or(fallback())[0]); // expect: fallback
+    // expect: 9
+
+    // 後続の周回で使う値は途中で移動しない。
+    List<int>? repeated = [12];
+    for (int i = 0; i < 2; i++) {
+        auto local = repeated.unwrap();
+        local[0] += i;
+        println(local[0]); // expect: 12
+        // expect: 13
+    }
+    println(repeated.unwrap()[0]); // expect: 12
+
+    // 内側のスコープを抜けても元の所有者がオブジェクトを保持する。
+    Tracked? owner = Tracked();
+    {
+        auto inner = owner.unwrap();
+    }
+    println("end"); // expect: end
+}
+// expect: drop

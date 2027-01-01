@@ -1,0 +1,11 @@
+public int update(Result<List<int>, string> frame, int value) {
+    List<int> items = frame.unwrap();
+    items[0] = value;
+    return items[0] + items.len;
+}
+
+public int optional_update(List<int>? frame, int value) {
+    List<int> items = frame.expect("missing frame");
+    items[0] = value;
+    return items[0] + items.len;
+}

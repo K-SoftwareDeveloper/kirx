@@ -536,6 +536,22 @@ private:
                         consider(nth(args, 1), out);
                         consider(nth(args, 2), out);
                         break;
+                    case Builtin::ResultUnwrap:
+                    case Builtin::ResultUnwrapErr:
+                    case Builtin::ResultExpect:
+                    case Builtin::ResultUnwrapOr:
+                    case Builtin::OptionalUnwrap:
+                    case Builtin::OptionalExpect: {
+                        // 取り出し元の最後の使用なら、中身をコピーせずに移せる。
+                        // 非コピー型の消費は意味解析の扱いを変えないように除外する。
+                        // 既定値やメッセージの評価順も変えない。
+                        Expr* const receiver = nth(args, 0);
+                        if (receiver != nullptr && sema::Analysis::is_copyable(receiver->type()) &&
+                            sema::Analysis::is_copyable(e.type())) {
+                            consider(receiver, out);
+                        }
+                        break;
+                    }
                     case Builtin::OptionalWrap:
                     case Builtin::Box:
                         consider(nth(args, 0), out);
