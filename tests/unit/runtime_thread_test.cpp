@@ -7,10 +7,11 @@
 
 #include <atomic>
 #include <chrono>
-#include <semaphore>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <semaphore>
+#include <thread>
 #include <vector>
 
 using kirx::rt::Atomic;
@@ -94,6 +95,41 @@ TEST_CASE("thread: spawn and join return results", "[runtime][thread]") {
         return a.join() + b.join();
     });
     CHECK(result == 42);
+}
+
+TEST_CASE("thread: finish and join can wait concurrently", "[runtime][thread]") {
+    for (int iteration = 0; iteration < 100; ++iteration) {
+        const ThreadScope scope{ThreadScope::Make{}};
+        std::counting_semaphore<2> started{0};
+        std::binary_semaphore proceed{0};
+        std::atomic<bool> done{false};
+        std::atomic<int> observed{0};
+
+        // 子の起動直後から、別々のスレッドで同じスコープの終了を待つ。
+        const auto finish = [&] {
+            started.acquire();
+            scope.finish();
+            if (done.load()) {
+                observed.fetch_add(1);
+            }
+        };
+        std::thread first{finish};
+        std::thread second{finish};
+        const auto task = scope.spawn([&] {
+            started.release(2);
+            proceed.acquire();
+            done.store(true);
+            return 42;
+        });
+        proceed.release();
+        const int result = task.join();
+        first.join();
+        second.join();
+
+        CHECK(result == 42);
+        CHECK(observed.load() == 2);
+        scope.finish();
+    }
 }
 
 TEST_CASE("thread: parallel list methods", "[runtime][thread]") {

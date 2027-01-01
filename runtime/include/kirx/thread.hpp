@@ -429,9 +429,10 @@ public:
                                "spawn on a finished thread.scope"),
                       loc);
             }
+            // finish が起動途中の std::thread に触れないよう、登録と起動をまとめる。
             state_->threads.push_back(thread);
+            thread->start(std::move(f));
         }
-        thread->start(std::move(f));
         return ThreadHandle<T>{std::move(thread)};
     }
 
@@ -456,13 +457,13 @@ public:
 
     // 中で起動したスレッドがすべて終わるのを待つ（thread_scope が呼ぶ）。
     void finish() const {
-        std::vector<std::shared_ptr<detail::Joinable>> threads;
         {
             const std::scoped_lock lock{state_->mutex};
             state_->finished = true;
-            threads = state_->threads;
         }
-        for (const auto& thread : threads) {
+        // finished 以降は spawn / async が一覧を変更できない。
+        // 一覧のコピーを省き、複数の finish も同じ対象をロックの外で待つ。
+        for (const auto& thread : state_->threads) {
             thread->wait();
         }
     }
@@ -562,8 +563,9 @@ template <typename T, typename F>
 // `xs.par_for_each(f)`: for_each の並列版（呼ぶ順は決まらない）。
 template <typename T, typename F>
 void list_par_for_each(const List<T>& xs, F&& f) {
+    const std::size_t n = xs.size();
     const T* items = xs.begin();
-    detail::parallel_chunks(xs.size(), [&](std::size_t begin, std::size_t end) {
+    detail::parallel_chunks(n, [&](std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
             f(items[i]); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         }

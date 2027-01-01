@@ -1964,7 +1964,7 @@ TEST_CASE("モジュール", "[sema][module]") {
                         vec}) == Codes{Code::DuplicateDefinition});
     // 入口の main は入口のモジュールのものだけ
     const auto main_analysis = module_codes({{"", "void main() {}"}, {"a", "void main() {}"}});
-    CHECK(main_analysis == Codes{});
+    CHECK(main_analysis.empty());
 }
 
 TEST_CASE("import の循環", "[sema][module]") {
